@@ -1,4 +1,5 @@
 node_modules
+/.taskflow-tools/
 electron/generated
 .next
 coverage
