@@ -75,13 +75,21 @@ flowchart LR
 .\setup-windows.cmd
 ```
 
-脚本会下载项目内的 Node.js、按 `package.json` 安装指定版本的 pnpm、根据锁文件安装依赖，并下载 Electron 和验证预编译的 SQLite 模块。首次运行需要联网，可重复运行以复用已有下载。整个过程使用当前用户权限，工具放在 `.taskflow-tools`，无需提前安装 Node.js、pnpm 或 Visual Studio。
+脚本会下载项目内的 Node.js 和 Electron，按 `package.json` 安装指定版本的 pnpm，根据锁文件安装依赖，并用 Node.js 验证预编译的 SQLite 模块。首次运行需要联网，可重复运行以复用已有下载。整个过程使用当前用户权限，工具放在 `.taskflow-tools`，无需提前安装 Node.js、pnpm 或 Visual Studio。
 
-配置完成后，运行以下命令构建内置页面并打开桌面预览。首次使用可以直接在本地工作区创建任务。
+在 PowerShell 中使用项目内的 `pnpm.cmd` 检查版本。运行本文后续命令时，也可将开头的 `pnpm` 换成这个入口。
+
+```powershell
+.\.taskflow-tools\pnpm.cmd --version
+```
+
+配置完成后脚本会退出。需要打开桌面预览时，在项目根目录手动运行以下命令。首次预览会构建内置页面，可以直接在本地工作区创建任务。
 
 ```powershell
 .\.taskflow-tools\pnpm.cmd desktop:preview
 ```
+
+如果预览提示 Windows 无法启动 Electron，可在 Windows 事件查看器的 `CodeIntegrity/Operational` 日志中查找提示中运行时路径对应的事件 `3077`。如果策略名为 `VerifiedAndReputableDesktop`，说明被 Windows 智能应用控制拦截，可以使用通过该策略的签名版应用。对于组织管理的其他应用控制策略，请联系设备管理员确认运行要求。
 
 如需构建可直接运行的 Windows x64 目录，使用同一份已下载的 Electron。首次打包时 electron-builder 会下载额外的打包工具。
 
