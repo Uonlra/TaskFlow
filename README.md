@@ -67,6 +67,28 @@ flowchart LR
 
 ## 快速开始
 
+### Windows 桌面端一键配置
+
+将仓库克隆或解压到可写目录，然后在 Windows 10 或 11 x64 的项目根目录运行以下命令。
+
+```powershell
+.\setup-windows.cmd
+```
+
+脚本会下载项目内的 Node.js、按 `package.json` 安装指定版本的 pnpm、根据锁文件安装依赖，并下载 Electron 和验证预编译的 SQLite 模块。首次运行需要联网，可重复运行以复用已有下载。整个过程使用当前用户权限，工具放在 `.taskflow-tools`，无需提前安装 Node.js、pnpm 或 Visual Studio。
+
+配置完成后，运行以下命令构建内置页面并打开桌面预览。首次使用可以直接在本地工作区创建任务。
+
+```powershell
+.\.taskflow-tools\pnpm.cmd desktop:preview
+```
+
+如需构建可直接运行的 Windows x64 目录，使用同一份已下载的 Electron。首次打包时 electron-builder 会下载额外的打包工具。
+
+```powershell
+.\.taskflow-tools\pnpm.cmd desktop:pack --config.npmRebuild=false --config.electronDist=dist/electron-cache
+```
+
 ### 环境要求
 
 - Node.js 22 或更高版本
