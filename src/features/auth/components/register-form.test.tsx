@@ -64,7 +64,7 @@ describe("RegisterForm", () => {
     expect(screen.getByText("至少 8 个字符")).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("密码"), "password");
-    expect(screen.getByText("已满足至少 8 个字符")).toBeInTheDocument();
+    expect(screen.getByText("密码强度：弱")).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("确认密码"), "different");
     expect(screen.getByText("两次输入的密码不一致")).toBeInTheDocument();
@@ -105,6 +105,22 @@ describe("RegisterForm", () => {
       }),
     );
     expect(screen.getByRole("alert")).toHaveTextContent("该邮箱已注册。");
+  });
+
+  it("密码强度随内容更新，并渲染对应分段进度条", async () => {
+    const user = userEvent.setup();
+
+    renderRegisterForm();
+
+    const password = screen.getByLabelText("密码");
+
+    await user.type(password, "Abc12345");
+    expect(screen.getByText("密码强度：一般")).toBeInTheDocument();
+    expect(document.querySelector('.auth-strength[data-score="2"]')).toBeInTheDocument();
+
+    await user.type(password, "!xyz");
+    expect(screen.getByText("密码强度：强")).toBeInTheDocument();
+    expect(document.querySelector('.auth-strength[data-score="3"]')).toBeInTheDocument();
   });
 
   it("为邮箱异步提示预留反馈空间，避免输入时布局跳动", () => {

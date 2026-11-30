@@ -12,6 +12,7 @@ import { AuthInput } from "@/features/auth/components/auth-input";
 import { useAuthAccountLookup } from "@/features/auth/hooks/use-auth-account-lookup";
 import { registerSchema, type RegisterFormValues } from "@/features/auth/schemas/register-schema";
 import { getAuthReturnPath } from "@/features/auth/utils/get-auth-return-path";
+import { getPasswordStrength } from "@/features/auth/utils/password-strength";
 import { apiFetch } from "@/shared/lib/api/client";
 import { hasAppwritePublicEnv } from "@/shared/lib/appwrite/env";
 
@@ -34,6 +35,7 @@ export function RegisterForm() {
   });
   const [email, password, confirmation] = useWatch({ control, name: ["email", "password", "confirmPassword"] });
   const accountStatus = useAuthAccountLookup(email);
+  const passwordStrength = getPasswordStrength(password);
   const meetsPasswordLength = password.length >= 8;
   const passwordsMatch = confirmation.length > 0 && confirmation === password;
 
@@ -104,6 +106,7 @@ export function RegisterForm() {
             ) : undefined
           }
           reserveFeedback
+          feedbackLive
         />
         <AuthInput
           label="密码"
@@ -112,8 +115,9 @@ export function RegisterForm() {
           placeholder="设置登录密码"
           registration={register("password")}
           error={errors.password?.message}
-          supportingContent={meetsPasswordLength ? "已满足至少 8 个字符" : "至少 8 个字符"}
-          supportingStatus={meetsPasswordLength ? "success" : undefined}
+          supportingContent={meetsPasswordLength ? `密码强度：${passwordStrength.label}` : "至少 8 个字符"}
+          supportingStatus={passwordStrength.score === 3 ? "success" : undefined}
+          strength={password ? passwordStrength.score : undefined}
           reserveFeedback
         />
         <AuthInput

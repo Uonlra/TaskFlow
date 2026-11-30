@@ -14,8 +14,8 @@ export function AuthExhibitionShell({ children }: { children: ReactNode }) {
         </div>
         <aside className="auth-showcase" aria-label="工作台示例">
           <div className="auth-intro">
-            <h2>个人任务工作台</h2>
-            <p>把待办、日程和进度放在同一页。</p>
+            <p className="auth-intro-title">个人任务工作台</p>
+            <p className="auth-intro-description">把待办、日程和进度放在同一页。</p>
           </div>
           <AuthNotebook />
         </aside>
