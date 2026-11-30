@@ -38,6 +38,7 @@
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit",
     "postinstall": "electron-builder install-app-deps",
+    "prepush": "pnpm run prepush:check",
     "prepush:check": "node scripts/pre-push-check.mjs",
     "appwrite:backfill-task-search": "node --env-file=.env.local scripts/backfill-task-search.mjs",
     "appwrite:ensure-task-sync-column": "node --env-file=.env.local scripts/ensure-task-sync-column.mjs",

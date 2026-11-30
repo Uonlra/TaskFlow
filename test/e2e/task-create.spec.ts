@@ -25,15 +25,7 @@ test.describe("创建任务", () => {
     },
   });
 
-  test("登录用户可以创建任务并在列表中看到它", async ({ context, page }) => {
-    await context.addCookies([
-      {
-        name: "taskflow-session",
-        value: "mock-session",
-        url: "http://127.0.0.1:3000",
-      },
-    ]);
-
+  test("登录用户可以创建任务并在列表中看到它", async ({ page }) => {
     await page.route("**/api/auth/me", async (route) => {
       await route.fulfill({
         status: 200,
@@ -107,6 +99,7 @@ test.describe("创建任务", () => {
     await page.setViewportSize({ width: 1440, height: 620 });
 
     await expect(page.getByRole("heading", { name: "任务", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "打开账号菜单" })).toContainText("E2E User");
 
     await page.getByRole("button", { name: "新建任务", exact: true }).click();
 

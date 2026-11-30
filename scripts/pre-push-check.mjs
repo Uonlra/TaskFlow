@@ -17,7 +17,7 @@ for (const [label, script] of checks) {
   const result = spawnSync(packageManagerCommand, packageManagerArgs, {
     stdio: "inherit",
     shell: false,
-    env: process.env,
+    env: script === "test:e2e:mock" ? { ...process.env, PLAYWRIGHT_USE_BUILD: "1" } : process.env,
   });
 
   if (result.error) {

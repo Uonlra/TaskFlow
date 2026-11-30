@@ -1,6 +1,10 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("登录表单", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.route("**/api/auth/lookup?**", (route) => route.fulfill({ json: { status: "registered" } }));
+  });
+
   test("空提交显示字段校验错误", async ({ page }) => {
     await page.goto("/login");
 
@@ -40,7 +44,6 @@ test.describe("登录表单", () => {
       }),
     );
     await page.route("**/api/tasks", (route) => route.fulfill({ json: { tasks: [] } }));
-    await page.route("**/api/auth/lookup?**", (route) => route.fulfill({ json: { status: "registered" } }));
     await page.goto("/login?next=%2Ftasks%3Fview%3Dlist");
     await page.getByLabel("邮箱", { exact: true }).fill("demo@example.com");
     await page.getByLabel("密码", { exact: true }).fill("password123");
