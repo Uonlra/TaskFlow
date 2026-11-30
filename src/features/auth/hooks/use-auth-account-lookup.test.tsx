@@ -19,21 +19,21 @@ describe("useAuthAccountLookup", () => {
     vi.restoreAllMocks();
   });
 
-  it("空邮箱保持 idle 且不请求接口", () => {
+  it("空邮箱没有查询结果且不请求接口", () => {
     const fetchMock = vi.spyOn(global, "fetch").mockResolvedValue(new Response());
 
     const { result } = renderHook(() => useAuthAccountLookup(""));
 
-    expect(result.current).toBe("idle");
+    expect(result.current).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("非法邮箱保持 idle 且不请求接口", () => {
+  it("非法邮箱没有查询结果且不请求接口", () => {
     const fetchMock = vi.spyOn(global, "fetch").mockResolvedValue(new Response());
 
     const { result } = renderHook(() => useAuthAccountLookup("invalid-email"));
 
-    expect(result.current).toBe("idle");
+    expect(result.current).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -54,7 +54,7 @@ describe("useAuthAccountLookup", () => {
 
     const { result } = renderHook(() => useAuthAccountLookup(" demo@example.com "));
 
-    expect(result.current).toBe("idle");
+    expect(result.current).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
 
     await act(async () => {
@@ -71,7 +71,7 @@ describe("useAuthAccountLookup", () => {
     );
   });
 
-  it("接口请求失败时更新为 unknown", async () => {
+  it("接口请求失败时没有查询结果", async () => {
     vi.spyOn(global, "fetch").mockRejectedValue(new Error("Network unavailable"));
 
     const { result } = renderHook(() => useAuthAccountLookup("demo@example.com"));
@@ -80,6 +80,6 @@ describe("useAuthAccountLookup", () => {
       await vi.advanceTimersByTimeAsync(450);
     });
 
-    expect(result.current).toBe("unknown");
+    expect(result.current).toBeNull();
   });
 });

@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { loginSchema } from "@/features/auth/schemas/login-schema";
 import { hasAppwriteAuthEnv } from "@/shared/lib/appwrite/env";
-import { createEmailPasswordSession, AppwriteRequestError } from "@/shared/lib/appwrite/server";
+import { createEmailPasswordSession } from "@/shared/lib/appwrite/server";
 import { attachAppwriteSessionCookie } from "@/shared/lib/appwrite/session";
 
 export async function POST(request: NextRequest) {
@@ -23,20 +23,12 @@ export async function POST(request: NextRequest) {
       request,
     });
     const response = NextResponse.json(result.envelope);
-    attachAppwriteSessionCookie(
-      response,
-      {
-        secret: result.secret,
-        expire: result.expire,
-      },
-      request,
-    );
+    attachAppwriteSessionCookie(response, result, request);
     return response;
   } catch (error) {
     return NextResponse.json(
       {
-        message:
-          error instanceof AppwriteRequestError || error instanceof Error ? error.message : "登录失败，请稍后再试。",
+        message: error instanceof Error ? error.message : "登录失败，请稍后再试。",
       },
       { status: 401 },
     );
