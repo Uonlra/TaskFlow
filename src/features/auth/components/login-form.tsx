@@ -10,8 +10,9 @@ import { useAuthEmailDraft } from "@/features/auth/components/auth-email-draft";
 import { AuthFormShell } from "@/features/auth/components/auth-form-shell";
 import { AuthInput } from "@/features/auth/components/auth-input";
 import { useAuthAccountLookup } from "@/features/auth/hooks/use-auth-account-lookup";
-import { useAuth, type AuthEnvelope } from "@/features/auth/providers/auth-provider";
+import { useAuth } from "@/features/auth/providers/auth-provider";
 import { loginSchema, type LoginFormValues } from "@/features/auth/schemas/login-schema";
+import { isAuthEnvelope } from "@/features/auth/types/auth.types";
 import { getAuthReturnPath } from "@/features/auth/utils/get-auth-return-path";
 import { useTaskStore } from "@/features/tasks/store/task-store";
 import { useDesktopRuntime } from "@/shared/hooks/use-desktop-runtime";
@@ -126,8 +127,4 @@ export function LoginForm() {
       </form>
     </AuthFormShell>
   );
-}
-
-function isAuthEnvelope(value: Partial<AuthEnvelope> | null): value is AuthEnvelope {
-  return Boolean(value?.user?.id && value.profile);
 }

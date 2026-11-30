@@ -6,7 +6,7 @@ import { apiFetch } from "@/shared/lib/api/client";
 import { hasAppwritePublicEnv } from "@/shared/lib/appwrite/env";
 
 const emailSchema = z.email();
-type Status = "registered" | "available" | "unknown";
+type Status = "registered" | "available" | null;
 
 export function useAuthAccountLookup(email: string) {
   const key = email.trim();
@@ -15,7 +15,7 @@ export function useAuthAccountLookup(email: string) {
     if (!hasAppwritePublicEnv || !emailSchema.safeParse(key).success) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
-      let status: Status = "unknown";
+      let status: Status = null;
       try {
         const response = await apiFetch(`/api/auth/lookup?email=${encodeURIComponent(key)}`, {
           signal: controller.signal,
@@ -34,5 +34,5 @@ export function useAuthAccountLookup(email: string) {
       controller.abort();
     };
   }, [key]);
-  return result?.email === key ? result.status : "idle";
+  return result?.email === key ? result.status : null;
 }

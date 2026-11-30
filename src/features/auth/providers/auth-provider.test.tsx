@@ -8,7 +8,7 @@ import { AuthProvider, useAuth } from "@/features/auth/providers/auth-provider";
 import type { TaskflowDesktopBridge } from "@/shared/lib/desktop/bridge";
 
 const mocks = vi.hoisted(() => ({
-  clearTasks: vi.fn(),
+  hydrateGuestTasks: vi.fn(),
   syncTasks: vi.fn(),
 }));
 
@@ -17,13 +17,7 @@ vi.mock("@/shared/lib/appwrite/env", () => ({
 }));
 
 vi.mock("@/features/tasks/store/task-store", () => ({
-  useTaskStore: (
-    selector: (state: { clearTasks: typeof mocks.clearTasks; syncTasks: typeof mocks.syncTasks }) => unknown,
-  ) =>
-    selector({
-      clearTasks: mocks.clearTasks,
-      syncTasks: mocks.syncTasks,
-    }),
+  useTaskStore: (selector: (state: typeof mocks) => unknown) => selector(mocks),
 }));
 
 const authEnvelope = {
@@ -45,7 +39,7 @@ const authEnvelope = {
 };
 
 function AuthStateProbe() {
-  const { user, profile, isLoading, isAuthenticated } = useAuth();
+  const { user, profile, session, isLoading, isAuthenticated } = useAuth();
 
   return (
     <div>
@@ -53,6 +47,7 @@ function AuthStateProbe() {
       <span data-testid="authenticated">{String(isAuthenticated)}</span>
       <span data-testid="email">{user?.email ?? "guest"}</span>
       <span data-testid="profile">{profile?.fullName ?? "no-profile"}</span>
+      <span data-testid="session-expire">{session?.expire}</span>
     </div>
   );
 }
@@ -66,7 +61,7 @@ function renderAuthProvider() {
 }
 
 function AuthActionsProbe() {
-  const { user, profile, isAuthenticated, signOut, refreshProfile, saveProfile } = useAuth();
+  const { user, profile, isAuthenticated, signOut, saveProfile } = useAuth();
 
   return (
     <div>
@@ -75,9 +70,6 @@ function AuthActionsProbe() {
       <span data-testid="action-email">{user?.email ?? "guest"}</span>
       <button type="button" onClick={() => void signOut()}>
         退出测试
-      </button>
-      <button type="button" onClick={() => void refreshProfile()}>
-        刷新资料
       </button>
       <button
         type="button"
@@ -145,7 +137,7 @@ describe("AuthProvider", () => {
       }),
     );
 
-    expect(mocks.clearTasks).not.toHaveBeenCalled();
+    expect(mocks.hydrateGuestTasks).not.toHaveBeenCalled();
   });
 
   it("桌面启动只恢复本地账户，计时与联网恢复不触发云端请求", async () => {
@@ -160,6 +152,7 @@ describe("AuthProvider", () => {
       renderAuthProvider();
     });
     expect(screen.getByTestId("authenticated")).toHaveTextContent("true");
+    expect(screen.getByTestId("session-expire")).toHaveTextContent(authEnvelope.session.expire);
     expect(mocks.syncTasks).toHaveBeenCalledTimes(1);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(90_000);
@@ -194,7 +187,7 @@ describe("AuthProvider", () => {
     expect(screen.getByTestId("authenticated")).toHaveTextContent("false");
     expect(screen.getByTestId("email")).toHaveTextContent("guest");
     expect(screen.getByTestId("profile")).toHaveTextContent("no-profile");
-    expect(mocks.clearTasks).toHaveBeenCalledTimes(1);
+    expect(mocks.hydrateGuestTasks).toHaveBeenCalledTimes(1);
   });
 
   it("signOut 结束会话并清空认证与任务状态", async () => {
@@ -218,34 +211,7 @@ describe("AuthProvider", () => {
 
     expect(fetchMock).toHaveBeenCalledWith("/api/auth/logout", { method: "POST", credentials: "include" });
     expect(screen.getByTestId("action-email")).toHaveTextContent("guest");
-    expect(mocks.clearTasks).toHaveBeenCalledTimes(1);
-  });
-
-  it("refreshProfile 重新读取资料并同步用户名称", async () => {
-    const user = userEvent.setup();
-    const refreshedProfile = {
-      ...authEnvelope.profile,
-      fullName: "刷新用户",
-    };
-    const fetchMock = vi
-      .spyOn(global, "fetch")
-      .mockResolvedValueOnce(new Response(JSON.stringify(authEnvelope), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ profile: refreshedProfile }), { status: 200 }));
-
-    renderAuthActions();
-
-    await waitFor(() => {
-      expect(screen.getByTestId("action-authenticated")).toHaveTextContent("true");
-    });
-
-    await user.click(screen.getByRole("button", { name: "刷新资料" }));
-
-    await waitFor(() => {
-      expect(screen.getByTestId("action-name")).toHaveTextContent("刷新用户");
-    });
-
-    expect(fetchMock).toHaveBeenCalledWith("/api/profile", { cache: "no-store", credentials: "include" });
-    expect(screen.getByTestId("action-email")).toHaveTextContent("demo@example.com");
+    expect(mocks.hydrateGuestTasks).toHaveBeenCalledTimes(1);
   });
 
   it("saveProfile 保存资料并更新当前用户显示", async () => {

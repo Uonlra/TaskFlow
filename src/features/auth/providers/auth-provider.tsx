@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import type { AuthSession, AuthUser } from "@/features/auth/types/auth.types";
+import { isAuthEnvelope, type AuthEnvelope, type AuthUser } from "@/features/auth/types/auth.types";
 import type { Profile, ProfileFormValues } from "@/features/auth/types/profile.types";
 import { apiFetch } from "@/shared/lib/api/client";
 import { hasAppwritePublicEnv } from "@/shared/lib/appwrite/env";
@@ -11,7 +11,7 @@ import { getDesktopBridge, isDesktopRuntime } from "@/shared/lib/desktop/bridge"
 
 type AuthContextValue = {
   user: AuthUser | null;
-  session: AuthSession | null;
+  session: AuthEnvelope["session"];
   profile: Profile | null;
   isLoading: boolean;
   isProfileLoading: boolean;
@@ -19,22 +19,15 @@ type AuthContextValue = {
   isAuthenticated: boolean;
   applyAuthEnvelope: (envelope: AuthEnvelope) => void;
   signOut: () => Promise<void>;
-  refreshProfile: () => Promise<void>;
   saveProfile: (values: ProfileFormValues) => Promise<Profile | null>;
-};
-
-export type AuthEnvelope = {
-  user: AuthUser;
-  profile: Profile;
-  session: AuthSession | null;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const hydrateGuestTasks = useTaskStore((state) => state.hydrateGuestTasks ?? state.clearTasks);
+  const hydrateGuestTasks = useTaskStore((state) => state.hydrateGuestTasks);
   const syncTasks = useTaskStore((state) => state.syncTasks);
-  const [session, setSession] = useState<AuthSession | null>(null);
+  const [session, setSession] = useState<AuthEnvelope["session"]>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [isLoading, setIsLoading] = useState(hasAppwritePublicEnv);
@@ -50,15 +43,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 4000);
 
+    async function restoreLocalOrGuestAuth() {
+      const stored = await readDesktopAuthEnvelope();
+      if (!mounted) return;
+
+      setSession(stored?.session ?? null);
+      setUser(stored?.user ?? null);
+      setProfile(stored?.profile ?? null);
+      if (stored) void syncTasks(stored.user.id);
+      else hydrateGuestTasks();
+    }
+
     void (async () => {
       try {
         if (isDesktopRuntime()) {
           const stored = await readDesktopAuthEnvelope();
           await syncTasks(stored?.user.id);
-          if (!mounted) return;
-          setIsLoading(false);
-          if (!stored) return;
-          setSession(stored.session);
+          if (!mounted || !stored) return;
+          setSession(stored.session ?? null);
           setUser(stored.user);
           setProfile(stored.profile);
           return;
@@ -69,51 +71,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         if (!response.ok) {
           if (response.status === 401 || response.status === 403) {
-            void getDesktopBridge()
-              ?.auth.clear()
-              .catch(() => undefined);
             setSession(null);
             setUser(null);
             setProfile(null);
             hydrateGuestTasks();
           } else {
-            const stored = await readDesktopAuthEnvelope();
-            if (stored) {
-              setSession(stored.session);
-              setUser(stored.user);
-              setProfile(stored.profile);
-              void syncTasks(stored.user.id);
-            } else {
-              setSession(null);
-              setUser(null);
-              setProfile(null);
-              hydrateGuestTasks();
-            }
+            await restoreLocalOrGuestAuth();
           }
           return;
         }
 
-        const payload = (await response.json()) as { user: AuthUser; profile: Profile; session: AuthSession | null };
+        const payload = (await response.json()) as AuthEnvelope;
+        if (!mounted) return;
         setSession(payload.session ?? null);
         setUser(payload.user);
         setProfile(payload.profile);
-        void getDesktopBridge()
-          ?.auth.set(payload)
-          .catch(() => undefined);
       } catch {
-        if (!mounted) return;
-        const stored = await readDesktopAuthEnvelope();
-        if (stored) {
-          setSession(stored.session);
-          setUser(stored.user);
-          setProfile(stored.profile);
-          void syncTasks(stored.user.id);
-        } else {
-          setSession(null);
-          setUser(null);
-          setProfile(null);
-          hydrateGuestTasks();
-        }
+        if (mounted) await restoreLocalOrGuestAuth();
       } finally {
         window.clearTimeout(timeoutId);
         if (mounted) setIsLoading(false);
@@ -161,30 +135,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             await apiFetch("/api/auth/logout", { method: "POST" });
           }
         } finally {
-          await getDesktopBridge()
-            ?.auth.clear()
-            .catch(() => undefined);
           setSession(null);
           setUser(null);
           setProfile(null);
           hydrateGuestTasks();
-        }
-      },
-      refreshProfile: async () => {
-        if (!hasAppwritePublicEnv || !user) return;
-
-        setIsProfileLoading(true);
-        try {
-          const response = await apiFetch("/api/profile", { cache: "no-store" });
-          if (!response.ok) throw new Error("无法刷新当前资料。");
-
-          const payload = (await response.json()) as { profile: Profile };
-          setProfile(payload.profile);
-          setUser((current) =>
-            current ? { ...current, name: payload.profile.fullName, email: payload.profile.email } : current,
-          );
-        } finally {
-          setIsProfileLoading(false);
         }
       },
       saveProfile: async (values) => {
@@ -231,12 +185,6 @@ async function readDesktopAuthEnvelope(): Promise<AuthEnvelope | null> {
   } catch {
     return null;
   }
-}
-
-function isAuthEnvelope(value: unknown): value is AuthEnvelope {
-  if (!value || typeof value !== "object") return false;
-  const candidate = value as Partial<AuthEnvelope>;
-  return Boolean(candidate.user?.id && candidate.profile && typeof candidate.profile === "object");
 }
 
 export function useAuth() {

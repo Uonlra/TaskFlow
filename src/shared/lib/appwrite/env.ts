@@ -13,5 +13,3 @@ export const hasAppwritePublicEnv = Boolean(appwriteEndpoint && appwriteProjectI
 export const hasAppwriteAuthEnv = Boolean(hasAppwritePublicEnv && appwriteApiKey);
 
 export const hasAppwriteDatabaseEnv = Boolean(hasAppwriteAuthEnv && appwriteDatabaseId && appwriteTasksTableId);
-
-export const hasAppwriteEnv = hasAppwritePublicEnv;

@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { registerSchema } from "@/features/auth/schemas/register-schema";
 import { hasAppwriteAuthEnv } from "@/shared/lib/appwrite/env";
-import { AppwriteRequestError, registerEmailPasswordAccount } from "@/shared/lib/appwrite/server";
+import { registerEmailPasswordAccount } from "@/shared/lib/appwrite/server";
 
 export async function POST(request: NextRequest) {
   const payload = await request.json().catch(() => null);
@@ -17,14 +17,14 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const result = await registerEmailPasswordAccount({
+    const envelope = await registerEmailPasswordAccount({
       ...parsed.data,
       request,
     });
 
     return NextResponse.json(
       {
-        ...result.envelope,
+        ...envelope,
         message: "账号已创建，请登录。",
       },
       { status: 201 },
@@ -32,8 +32,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     return NextResponse.json(
       {
-        message:
-          error instanceof AppwriteRequestError || error instanceof Error ? error.message : "注册失败，请稍后再试。",
+        message: error instanceof Error ? error.message : "注册失败，请稍后再试。",
       },
       { status: 400 },
     );

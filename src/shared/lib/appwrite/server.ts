@@ -2,7 +2,7 @@ import "server-only";
 
 import type { NextRequest } from "next/server";
 
-import type { AuthSession, AuthUser } from "@/features/auth/types/auth.types";
+import type { AuthEnvelope } from "@/features/auth/types/auth.types";
 import type { Profile } from "@/features/auth/types/profile.types";
 import { hasAppwriteAuthEnv } from "@/shared/lib/appwrite/env";
 import { appwriteFetch } from "@/shared/lib/appwrite/request";
@@ -11,7 +11,6 @@ import { getAppwriteSessionSecret } from "@/shared/lib/appwrite/session";
 export { AppwriteRequestError } from "@/shared/lib/appwrite/request";
 
 type AppwriteSessionResponse = {
-  $id: string;
   expire?: string;
   secret?: string;
 };
@@ -25,18 +24,7 @@ type AppwriteAccountResponse = {
 };
 
 type AppwriteUsersListResponse = {
-  total?: number;
   users?: AppwriteAccountResponse[];
-};
-
-type AuthEnvelope = {
-  user: AuthUser;
-  profile: Profile;
-  session: AuthSession;
-};
-
-type RegisterResult = {
-  envelope: AuthEnvelope;
 };
 
 export async function getCurrentAuthEnvelope() {
@@ -52,7 +40,7 @@ export async function getCurrentAuthEnvelope() {
 
   try {
     const account = await getCurrentAccount(sessionSecret);
-    return toAuthEnvelope(account, account?.email ?? "", undefined);
+    return toAuthEnvelope(account, account.email ?? "");
   } catch {
     return null;
   }
@@ -103,9 +91,7 @@ export async function registerEmailPasswordAccount(input: {
     },
   });
 
-  return {
-    envelope: toAuthEnvelope(account, input.email, undefined),
-  } satisfies RegisterResult;
+  return toAuthEnvelope(account, input.email);
 }
 
 export async function destroyCurrentSession(sessionSecret: string, request?: NextRequest) {
@@ -194,7 +180,7 @@ export function toProfile(account: AppwriteAccountResponse, fallbackEmail = ""):
   };
 }
 
-export function toAuthEnvelope(account: AppwriteAccountResponse, fallbackEmail = "", expire?: string): AuthEnvelope {
+function toAuthEnvelope(account: AppwriteAccountResponse, fallbackEmail: string, expire?: string): AuthEnvelope {
   const email = account.email ?? fallbackEmail;
   const name = account.name ?? "";
 
