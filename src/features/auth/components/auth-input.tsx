@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState, type ReactNode } from "react";
-import { Eye, EyeOff, LockKeyhole, Mail, UserRound } from "lucide-react";
+import { Check, Eye, EyeOff, LockKeyhole, Mail, UserRound } from "lucide-react";
 import type { UseFormRegisterReturn } from "react-hook-form";
 
 type AuthInputProps = {
@@ -12,6 +12,8 @@ type AuthInputProps = {
   error?: string;
   registration: UseFormRegisterReturn;
   supportingContent?: ReactNode;
+  supportingStatus?: "success";
+  reserveFeedback?: boolean;
 };
 
 export function AuthInput({
@@ -22,6 +24,8 @@ export function AuthInput({
   error,
   registration,
   supportingContent,
+  supportingStatus,
+  reserveFeedback = false,
 }: AuthInputProps) {
   const id = useId();
   const [visible, setVisible] = useState(false);
@@ -29,6 +33,7 @@ export function AuthInput({
   const Icon = isPassword ? LockKeyhole : type === "email" ? Mail : UserRound;
   const ToggleIcon = visible ? EyeOff : Eye;
   const feedback = error || supportingContent;
+  const success = Boolean(!error && feedback && supportingStatus === "success");
   return (
     <div className="auth-field">
       <label htmlFor={id}>{label}</label>
@@ -54,8 +59,15 @@ export function AuthInput({
           </button>
         )}
       </div>
-      {feedback && (
-        <div id={id + "-hint"} className={error ? "auth-error" : "auth-hint"} aria-live="polite">
+      {(feedback || reserveFeedback) && (
+        <div
+          id={id + "-hint"}
+          className={error ? "auth-error" : "auth-hint"}
+          data-reserved={reserveFeedback || undefined}
+          data-success={success || undefined}
+          aria-live="polite"
+        >
+          {success && <Check size={15} aria-hidden="true" />}
           {feedback}
         </div>
       )}
