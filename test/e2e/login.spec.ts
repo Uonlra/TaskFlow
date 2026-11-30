@@ -73,3 +73,70 @@ test.describe("登录表单", () => {
     await expect(page.getByRole("button", { name: "显示密码" })).toHaveAttribute("aria-pressed", "false");
   });
 });
+
+test.describe("找回密码", () => {
+  const resetLink = "/reset-password?userId=recovery-user&secret=mock-recovery-secret";
+
+  test("从登录页带入邮箱并申请重置邮件", async ({ page }) => {
+    await page.route("**/api/auth/lookup?**", (route) => route.fulfill({ json: { status: "registered" } }));
+    await page.route("**/api/auth/recovery", (route) =>
+      route.fulfill({ json: { message: "如果该邮箱关联账号，你将收到重置邮件。" } }),
+    );
+
+    await page.goto("/login");
+    const email = "recovery@example.com";
+    await page.getByLabel("邮箱", { exact: true }).fill(email);
+    await page.getByRole("link", { name: "忘记密码？" }).click();
+
+    await expect(page).toHaveURL("/forgot-password");
+    await expect(page.getByLabel("邮箱", { exact: true })).toHaveValue(email);
+    const submitted = page.waitForRequest(
+      (request) => request.method() === "POST" && new URL(request.url()).pathname === "/api/auth/recovery",
+    );
+    await page.getByRole("button", { name: "发送重置邮件" }).click();
+
+    expect((await submitted).postDataJSON()).toEqual({ email });
+    await expect(page.getByRole("status").filter({ hasText: "如果该邮箱关联账号，你将收到重置邮件。" })).toBeVisible();
+  });
+
+  test("从邮件链接设置新密码，成功后可返回登录", async ({ page }) => {
+    await page.route("**/api/auth/recovery", (route) => route.fulfill({ json: { message: "密码已重置。" } }));
+
+    await page.goto(resetLink);
+    const password = "new-mock-password";
+    await page.getByLabel("新密码", { exact: true }).fill(password);
+    await page.getByLabel("确认新密码", { exact: true }).fill(password);
+    const submitted = page.waitForRequest(
+      (request) => request.method() === "PUT" && new URL(request.url()).pathname === "/api/auth/recovery",
+    );
+    await page.getByRole("button", { name: "重置密码", exact: true }).click();
+
+    expect((await submitted).postDataJSON()).toEqual({
+      userId: "recovery-user",
+      secret: "mock-recovery-secret",
+      password,
+      confirmPassword: password,
+    });
+    await expect(page.getByRole("heading", { name: "密码已重置" })).toBeVisible();
+    await page.getByRole("link", { name: "返回登录" }).click();
+    await expect(page).toHaveURL("/login?reason=password-reset");
+  });
+
+  test("邮件链接失效后可重新申请", async ({ page }) => {
+    await page.route("**/api/auth/recovery", (route) =>
+      route.fulfill({
+        status: 400,
+        json: { code: "invalid_recovery_link", message: "重置链接无效或已过期。" },
+      }),
+    );
+
+    await page.goto(resetLink);
+    await page.getByLabel("新密码", { exact: true }).fill("new-mock-password");
+    await page.getByLabel("确认新密码", { exact: true }).fill("new-mock-password");
+    await page.getByRole("button", { name: "重置密码", exact: true }).click();
+
+    await expect(page.getByRole("heading", { name: "重置链接已失效" })).toBeVisible();
+    await page.getByRole("link", { name: "重新申请链接" }).click();
+    await expect(page).toHaveURL("/forgot-password");
+  });
+});

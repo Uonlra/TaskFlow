@@ -14,13 +14,24 @@ const mocks = vi.hoisted(() => {
 
   return {
     applyAuthEnvelope,
+    isDesktop: false,
+    searchParams: new URLSearchParams(),
     syncTasks,
     useTaskStore,
   };
 });
 
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => mocks.searchParams,
+}));
+
+vi.mock("@/shared/hooks/use-desktop-runtime", () => ({
+  useDesktopRuntime: () => mocks.isDesktop,
+}));
+
+vi.mock("@/shared/lib/api/runtime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/shared/lib/api/runtime")>()),
+  apiBaseUrl: "https://taskflow.example",
 }));
 
 vi.mock("@/shared/lib/appwrite/env", () => ({
@@ -48,6 +59,28 @@ function renderLoginForm() {
 describe("LoginForm", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.isDesktop = false;
+    mocks.searchParams.delete("reason");
+  });
+
+  it("网页和桌面端分别打开站内找回页和托管找回页", () => {
+    const { rerender } = renderLoginForm();
+    expect(screen.getByRole("link", { name: "忘记密码？" })).toHaveAttribute("href", "/forgot-password");
+
+    mocks.isDesktop = true;
+    rerender(<LoginForm />);
+
+    const link = screen.getByRole("link", { name: "忘记密码？" });
+    expect(link).toHaveAttribute("href", "https://taskflow.example/forgot-password");
+    expect(link).toHaveAttribute("target", "_blank");
+  });
+
+  it("在密码重置后的登录页提示使用新密码", () => {
+    mocks.searchParams.set("reason", "password-reset");
+
+    renderLoginForm();
+
+    expect(screen.getByText("密码已重置，请使用新密码登录。")).toBeInTheDocument();
   });
 
   it("空提交时显示邮箱和密码校验错误", async () => {

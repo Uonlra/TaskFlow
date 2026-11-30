@@ -278,9 +278,23 @@ html[data-theme="dark"] .auth-page {
   display: grid;
   gap: 6px;
 }
+.auth-field-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .auth-field label {
   font-size: 14px;
   font-weight: 600;
+}
+.auth-forgot-password {
+  color: var(--auth-blue);
+  font-size: 14px;
+  font-weight: 600;
+}
+.auth-forgot-password:hover {
+  text-decoration: underline;
 }
 .auth-control {
   display: flex;

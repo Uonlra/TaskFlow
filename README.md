@@ -125,6 +125,10 @@ NEXT_PUBLIC_SITE_URL=http://localhost:3000
 
 `APPWRITE_API_KEY` 仅供服务端使用，绝不能添加 `NEXT_PUBLIC_` 前缀，也不应提交到版本库。未配置 Appwrite 的公开变量时，应用将以本地存储模式运行。
 
+密码找回邮件由 Appwrite 发送。部署时将 `NEXT_PUBLIC_SITE_URL` 设为用户可访问的 HTTPS 站点地址，并在 Appwrite 项目中将该主机名添加为 Web 平台。邮件链接会打开该站点的 `/reset-password`。桌面安装包使用 `NEXT_PUBLIC_API_BASE_URL` 指向的网页找回密码。
+
+使用测试 Appwrite 项目和专用测试账号验收。申请邮件后打开链接、设置新密码，再确认旧密码无法登录、新密码可以登录，且原链接再次使用时提示重新申请。
+
 在 Appwrite 中创建 `tasks` 表后，请启用 Row Security，并确保每条任务仅授予创建者读、更新和删除权限。
 
 ## 常用命令

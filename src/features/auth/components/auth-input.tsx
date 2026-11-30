@@ -8,6 +8,7 @@ import type { PasswordStrengthScore } from "@/features/auth/utils/password-stren
 
 type AuthInputProps = {
   label: string;
+  labelAction?: ReactNode;
   type: "email" | "password" | "text";
   autoComplete: string;
   placeholder: string;
@@ -24,6 +25,7 @@ type AuthInputProps = {
 
 export function AuthInput({
   label,
+  labelAction,
   type,
   autoComplete,
   placeholder,
@@ -46,7 +48,10 @@ export function AuthInput({
 
   return (
     <div className="auth-field">
-      <label htmlFor={id}>{label}</label>
+      <div className="auth-field-heading">
+        <label htmlFor={id}>{label}</label>
+        {labelAction}
+      </div>
       <div className="auth-control" data-invalid={Boolean(error)}>
         <Icon size={17} aria-hidden="true" />
         <input

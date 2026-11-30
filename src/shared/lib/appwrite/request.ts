@@ -6,11 +6,13 @@ import { appwriteApiKey, appwriteEndpoint, appwriteProjectId } from "@/shared/li
 
 export class AppwriteRequestError extends Error {
   status: number;
+  type?: string;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, type?: string) {
     super(message);
     this.name = "AppwriteRequestError";
     this.status = status;
+    this.type = type;
   }
 }
 
@@ -76,9 +78,9 @@ export async function appwriteFetch<T = unknown>(options: AppwriteFetchOptions):
   });
 
   if (!response.ok) {
-    const errorPayload = (await safeJson<{ message?: string }>(response)) ?? {};
+    const errorPayload = (await safeJson<{ message?: string; type?: string }>(response)) ?? {};
     const fallback = options.errorMessage ?? `Appwrite request failed with status ${response.status}.`;
-    throw new AppwriteRequestError(response.status, errorPayload.message || fallback);
+    throw new AppwriteRequestError(response.status, errorPayload.message || fallback, errorPayload.type);
   }
 
   if (response.status === 204) {
