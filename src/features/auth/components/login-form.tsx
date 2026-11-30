@@ -99,6 +99,7 @@ export function LoginForm() {
           error={errors.email?.message}
           supportingContent={accountStatus === "available" ? "若为首次使用，请先注册账号。" : undefined}
           reserveFeedback
+          feedbackLive
         />
         <AuthInput
           label="密码"

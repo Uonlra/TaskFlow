@@ -37,7 +37,6 @@ export function AuthNotebook() {
                 type="button"
                 className="auth-agenda-task"
                 data-state={done ? "done" : inProgress ? "active" : "pending"}
-                aria-label={title}
                 aria-pressed={done}
                 onClick={() => toggleTask(time)}
               >
@@ -50,7 +49,7 @@ export function AuthNotebook() {
                     {category} · {status}
                   </small>
                 </span>
-                <time>{time}</time>
+                <time dateTime={time}>{time}</time>
               </button>
             </li>
           );
@@ -70,6 +69,7 @@ export function AuthNotebook() {
         aria-valuenow={completed.length}
         aria-valuemin={0}
         aria-valuemax={agenda.length}
+        aria-valuetext={`${completed.length} / ${agenda.length} 已完成`}
       >
         <span style={{ transform: `scaleX(${completed.length / agenda.length})` }} />
       </div>
