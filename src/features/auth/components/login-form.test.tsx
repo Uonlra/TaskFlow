@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,14 +9,12 @@ import { LoginForm } from "@/features/auth/components/login-form";
 const mocks = vi.hoisted(() => {
   const applyAuthEnvelope = vi.fn();
   const syncTasks = vi.fn().mockResolvedValue(undefined);
-  const showToast = vi.fn();
 
   const useTaskStore = { getState: () => ({ error: null, syncTasks }) };
 
   return {
     applyAuthEnvelope,
     syncTasks,
-    showToast,
     useTaskStore,
   };
 });
@@ -32,12 +30,6 @@ vi.mock("@/shared/lib/appwrite/env", () => ({
 vi.mock("@/features/auth/providers/auth-provider", () => ({
   useAuth: () => ({
     applyAuthEnvelope: mocks.applyAuthEnvelope,
-  }),
-}));
-
-vi.mock("@/shared/providers/toast-provider", () => ({
-  useToast: () => ({
-    showToast: mocks.showToast,
   }),
 }));
 
@@ -106,12 +98,36 @@ describe("LoginForm", () => {
       }),
     );
 
-    expect(mocks.showToast).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: "登录失败",
-        tone: "error",
-      }),
-    );
+    expect(screen.getByRole("alert")).toHaveTextContent("邮箱或密码不正确。");
+
+    vi.restoreAllMocks();
+  });
+
+  it("为邮箱异步提示预留反馈空间，避免输入时布局跳动", () => {
+    renderLoginForm();
+
+    const emailField = screen.getByLabelText("邮箱").closest(".auth-field");
+    const slot = emailField?.querySelector('[data-reserved="true"]');
+
+    expect(slot).toBeInTheDocument();
+    expect(slot).toBeEmptyDOMElement();
+  });
+
+  it("提交中按钮进入忙碌状态并保持禁用", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(global, "fetch").mockImplementation(() => new Promise<Response>(() => undefined));
+
+    renderLoginForm();
+
+    await user.type(screen.getByLabelText("邮箱"), "demo@example.com");
+    await user.type(screen.getByLabelText("密码"), "password123");
+    await user.click(screen.getByRole("button", { name: /^登录$/ }));
+
+    await waitFor(() => {
+      const busyButton = screen.getByRole("button", { name: /正在登录/ });
+      expect(busyButton).toHaveAttribute("aria-busy", "true");
+      expect(busyButton).toBeDisabled();
+    });
 
     vi.restoreAllMocks();
   });
