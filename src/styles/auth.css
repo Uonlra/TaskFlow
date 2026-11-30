@@ -306,13 +306,6 @@ html[data-theme="dark"] .auth-page {
   background: transparent;
   font-size: 16px;
 }
-.auth-control input::placeholder {
-  color: #6b7075;
-  opacity: 1;
-}
-html[data-theme="dark"] .auth-control input::placeholder {
-  color: #98a2b3;
-}
 .auth-control:focus-within {
   border-color: var(--auth-blue);
   box-shadow: 0 0 0 3px var(--auth-focus-ring);

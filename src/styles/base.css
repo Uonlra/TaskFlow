@@ -171,7 +171,14 @@ textarea {
 
 input::placeholder,
 textarea::placeholder {
-  color: #8e8e8e;
+  color: #6b7075;
+  opacity: 1;
+}
+
+html[data-theme="dark"] input::placeholder,
+html[data-theme="dark"] textarea::placeholder,
+html[data-theme="dark"] .task-field::placeholder {
+  color: #98a2b3;
 }
 
 input,
@@ -207,7 +214,7 @@ textarea:focus {
 }
 
 .task-field::placeholder {
-  color: #8e8e8e;
+  color: #6b7075;
   font-weight: 400;
 }
 
