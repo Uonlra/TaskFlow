@@ -6,8 +6,9 @@ import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
-import { AuthInput } from "@/features/auth/components/auth-input";
+import { useAuthEmailDraft } from "@/features/auth/components/auth-email-draft";
 import { AuthFormShell } from "@/features/auth/components/auth-form-shell";
+import { AuthInput } from "@/features/auth/components/auth-input";
 import { useAuthAccountLookup } from "@/features/auth/hooks/use-auth-account-lookup";
 import { useAuth, type AuthEnvelope } from "@/features/auth/providers/auth-provider";
 import { loginSchema, type LoginFormValues } from "@/features/auth/schemas/login-schema";
@@ -16,24 +17,24 @@ import { useTaskStore } from "@/features/tasks/store/task-store";
 import { useDesktopRuntime } from "@/shared/hooks/use-desktop-runtime";
 import { apiFetch } from "@/shared/lib/api/client";
 import { hasAppwritePublicEnv } from "@/shared/lib/appwrite/env";
-import { useToast } from "@/shared/providers/toast-provider";
 
 export function LoginForm() {
   const isDesktop = useDesktopRuntime();
   const params = useSearchParams();
   const nextPath = getAuthReturnPath(params.get("next"));
   const { applyAuthEnvelope } = useAuth();
-  const { showToast } = useToast();
+  const emailDraft = useAuthEmailDraft();
   const [error, setError] = useState("");
   const [signedIn, setSignedIn] = useState(false);
   const {
     register,
+    getValues,
     handleSubmit,
     control,
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { email: "", password: "" },
+    defaultValues: { email: emailDraft?.email ?? "", password: "" },
   });
   const email = useWatch({ control, name: "email" });
   const accountStatus = useAuthAccountLookup(email);
@@ -63,7 +64,6 @@ export function LoginForm() {
       const message =
         cause instanceof Error && !(cause instanceof TypeError) ? cause.message : "连接失败，请检查网络后重试。";
       setError(message);
-      showToast({ title: "登录失败", description: message, tone: "error" });
     }
   }
 
@@ -79,7 +79,13 @@ export function LoginForm() {
       }
       footer={
         <>
-          还没有账号？ <Link href={`/register?next=${encodeURIComponent(nextPath)}`}>立即注册</Link>
+          还没有账号？{" "}
+          <Link
+            href={`/register?next=${encodeURIComponent(nextPath)}`}
+            onNavigate={() => emailDraft?.setEmail(getValues("email"))}
+          >
+            立即注册
+          </Link>
         </>
       }
     >
@@ -92,6 +98,7 @@ export function LoginForm() {
           registration={register("email")}
           error={errors.email?.message}
           supportingContent={accountStatus === "available" ? "若为首次使用，请先注册账号。" : undefined}
+          reserveFeedback
         />
         <AuthInput
           label="密码"
@@ -111,7 +118,7 @@ export function LoginForm() {
             进入工作台
           </a>
         ) : (
-          <button className="auth-submit" type="submit" disabled={isSubmitting || signedIn}>
+          <button className="auth-submit" type="submit" disabled={isSubmitting || signedIn} aria-busy={isSubmitting}>
             {signedIn ? "正在进入工作台…" : isSubmitting ? "正在登录…" : "登录"}
           </button>
         )}

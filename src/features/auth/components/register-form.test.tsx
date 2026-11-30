@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RegisterForm } from "@/features/auth/components/register-form";
 
 const mocks = vi.hoisted(() => ({
-  showToast: vi.fn(),
   replace: vi.fn(),
   refresh: vi.fn(),
 }));
@@ -22,12 +21,6 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@/shared/lib/appwrite/env", () => ({
   hasAppwritePublicEnv: true,
-}));
-
-vi.mock("@/shared/providers/toast-provider", () => ({
-  useToast: () => ({
-    showToast: mocks.showToast,
-  }),
 }));
 
 vi.mock("@/features/auth/hooks/use-auth-account-lookup", () => ({
@@ -111,10 +104,37 @@ describe("RegisterForm", () => {
         }),
       }),
     );
-    expect(mocks.showToast).toHaveBeenCalledWith({
-      title: "注册失败",
-      description: "该邮箱已注册。",
-      tone: "error",
+    expect(screen.getByRole("alert")).toHaveTextContent("该邮箱已注册。");
+  });
+
+  it("为邮箱异步提示预留反馈空间，避免输入时布局跳动", () => {
+    renderRegisterForm();
+
+    const emailField = screen.getByLabelText("邮箱").closest(".auth-field");
+    const slot = emailField?.querySelector('[data-reserved="true"]');
+
+    expect(slot).toBeInTheDocument();
+    expect(slot).toBeEmptyDOMElement();
+  });
+
+  it("提交中按钮进入忙碌状态并保持禁用", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(global, "fetch").mockImplementation(() => new Promise<Response>(() => undefined));
+
+    renderRegisterForm();
+
+    await user.type(screen.getByLabelText("昵称"), "测试用户");
+    await user.type(screen.getByLabelText("邮箱"), "demo@example.com");
+    await user.type(screen.getByLabelText("密码"), "password123");
+    await user.type(screen.getByLabelText("确认密码"), "password123");
+    await user.click(screen.getByRole("button", { name: /^创建账号$/ }));
+
+    await waitFor(() => {
+      const busyButton = screen.getByRole("button", { name: /创建中/ });
+      expect(busyButton).toHaveAttribute("aria-busy", "true");
+      expect(busyButton).toBeDisabled();
     });
+
+    vi.restoreAllMocks();
   });
 });
