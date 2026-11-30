@@ -144,6 +144,7 @@ test("both channels pass the actual artifact verifier; wrong channel files and a
   const script = fileURLToPath(new URL("./verify-desktop-release.mjs", import.meta.url));
   for (const version of ["2.2.0-beta.2", "2.2.0"]) {
     const root = await mkdtemp(path.join(os.tmpdir(), "taskflow-release-verifier-"));
+    const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
     try {
       const p = getReleasePolicy(version);
       const out = path.join(root, "out");
@@ -160,6 +161,21 @@ test("both channels pass the actual artifact verifier; wrong channel files and a
       await writeFile(path.join(root, "package.json"), JSON.stringify(fixturePkg));
       await writeFile(path.join(source, "package.json"), JSON.stringify(fixturePkg));
       await writeFile(path.join(source, "electron/main.cjs"), "// verifier fixture; never executed");
+      await writeFile(path.join(root, ".gitignore"), "/out/\n");
+      git("init", "-q");
+      git("add", "--", ".gitignore", "package.json", "app");
+      git(
+        "-c",
+        "user.name=TaskFlow Test",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-qm",
+        "fixture",
+      );
+      const sourceCommit = git("rev-parse", "HEAD");
       await asar.createPackage(source, path.join(resources, "app.asar"));
       const installer = releaseAssetNames(p)[0];
       // A known executable avoids OS-specific signature errors; this is not an NSIS install test.
@@ -177,7 +193,7 @@ test("both channels pass the actual artifact verifier; wrong channel files and a
       const invoke = () =>
         spawnSync(process.execPath, [script, out], {
           cwd: root,
-          env: { ...process.env, GITHUB_SHA: "a".repeat(40) },
+          env: { ...process.env, GITHUB_SHA: sourceCommit },
           encoding: "utf8",
         });
       const valid = invoke();
@@ -185,6 +201,8 @@ test("both channels pass the actual artifact verifier; wrong channel files and a
       const manifest = JSON.parse(await readFile(path.join(out, "release-manifest.json"), "utf8"));
       assert.equal(manifest.channel, p.channel);
       assert.equal(manifest.version, version);
+      assert.equal(manifest.sourceCommit, sourceCommit);
+      assert.equal(manifest.sourceDirty, false);
       assert.equal(manifest.files.length, 3);
       await writeFile(path.join(out, p.oppositeMetadataFile), "version: wrong");
       assert.notEqual(invoke().status, 0, "Mixed metadata must fail");
