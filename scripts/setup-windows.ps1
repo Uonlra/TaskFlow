@@ -144,17 +144,24 @@ try {
         Set-Content -LiteralPath $electronPathFile -Value 'electron.exe' -NoNewline -Encoding Ascii
     }
 
-    Write-Host 'Checking Electron and the SQLite binding...'
-    $previousRunAsNode = $env:ELECTRON_RUN_AS_NODE
-    try {
-        $env:ELECTRON_RUN_AS_NODE = '1'
-        $sqliteCheck = "const db = new (require('better-sqlite3-multiple-ciphers'))(':memory:'); db.pragma('cipher = sqlcipher'); db.prepare('select 1').get(); db.close();"
-        Invoke-Checked $electronExe @('-e', $sqliteCheck) | Out-Host
-    } finally {
-        $env:ELECTRON_RUN_AS_NODE = $previousRunAsNode
+    Write-Host 'Checking the prebuilt SQLite binding with Node.js...'
+    $sqliteCheck = @'
+const Database = require('better-sqlite3-multiple-ciphers');
+const db = new Database(':memory:');
+try {
+    db.pragma('cipher = sqlcipher');
+    if (db.pragma('cipher', { simple: true }) !== 'sqlcipher') {
+        throw new Error('Could not enable SQLCipher');
     }
+    db.prepare('select 1').get();
+} finally {
+    db.close();
+}
+'@
+    Invoke-Checked $node @('-e', $sqliteCheck)
 
-    Write-Host 'Desktop setup complete. Run .\.taskflow-tools\pnpm.cmd desktop:preview from this checkout.'
+    Write-Host 'Desktop dependencies installed.'
+    Write-Host 'To start TaskFlow manually, run .\.taskflow-tools\pnpm.cmd desktop:preview'
 } catch {
     [Console]::Error.WriteLine("TaskFlow setup failed. $($_.Exception.Message)")
     exit 1

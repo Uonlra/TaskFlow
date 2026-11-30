@@ -37,8 +37,19 @@ try {
   const localRuntime = path.join(root, "dist/tray-electron-runtime/electron.exe");
   const executable = existsSync(localRuntime) ? localRuntime : require("electron");
   await mkdir(profile, { recursive: true });
-  console.log("正在打开 TaskFlow 桌面预览，数据保存在 dist/preview-profile。");
-  await run(executable, [path.join(root, "scripts/fixtures/desktop-controls-test-main.cjs")]);
+  console.log("TaskFlow 桌面预览使用 dist/preview-profile 作为数据目录。");
+  await run(executable, [path.join(root, "scripts/fixtures/desktop-controls-test-main.cjs")]).catch((error) => {
+    if (error.code !== "UNKNOWN" && error.code !== "EACCES") throw error;
+    throw new Error(
+      [
+        `Windows 无法启动 Electron（${error.code}）。`,
+        `运行时路径 ${executable}`,
+        "请在事件查看器的 CodeIntegrity/Operational 日志中查找该文件对应的事件 3077。",
+        "如果策略名为 VerifiedAndReputableDesktop，请使用 Windows 信任的签名版应用。",
+      ].join("\n"),
+      { cause: error },
+    );
+  });
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;
