@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 
 import { LoginForm } from "@/features/auth/components/login-form";
 
+import { SignedOut } from "../signed-out";
+
 export const metadata: Metadata = {
   title: "登录",
   description: "登录 U's Task Personal workspace。",
@@ -10,8 +12,10 @@ export const metadata: Metadata = {
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={<p className="auth-form-message">正在准备登录表单...</p>}>
-      <LoginForm />
-    </Suspense>
+    <SignedOut>
+      <Suspense fallback={<p className="auth-form-message">正在准备登录表单...</p>}>
+        <LoginForm />
+      </Suspense>
+    </SignedOut>
   );
 }

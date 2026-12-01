@@ -44,6 +44,33 @@ test.describe("认证页布局与视觉回归", () => {
     });
   }
 
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 1280, height: 720 },
+  ]) {
+    test(`登录与注册来回切换时任务本保持原位（${viewport.width} × ${viewport.height}）`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.goto("/login?next=%2Fstats");
+      const notebook = page.getByRole("region", { name: "今日计划示例" });
+      const top = () => notebook.evaluate((el) => el.getBoundingClientRect().top);
+      const initialTop = await top();
+      const task = notebook.getByRole("button", { name: /完成项目设计稿/ });
+      await task.press("Space");
+      await expect(notebook.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "2");
+
+      await page.getByRole("link", { name: "立即注册" }).click();
+      await expect(page.getByRole("heading", { name: "创建账号" })).toBeVisible();
+      expect(await top()).toBeCloseTo(initialTop, 0);
+      await expect(task).toHaveAttribute("aria-pressed", "true");
+
+      await page.getByRole("link", { name: "去登录" }).click();
+      await expect(page.getByRole("heading", { name: "欢迎回来" })).toBeVisible();
+      expect(await top()).toBeCloseTo(initialTop, 0);
+      await task.press("Enter");
+      await expect(notebook.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "1");
+    });
+  }
+
   test("登录与注册页都只有一个 h1，且没有标题层级跳跃", async ({ page }) => {
     for (const [path, title] of [
       ["/login", "欢迎回来"],

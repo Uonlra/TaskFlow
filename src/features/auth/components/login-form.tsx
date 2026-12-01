@@ -17,12 +17,15 @@ import { getAuthReturnPath } from "@/features/auth/utils/get-auth-return-path";
 import { useTaskStore } from "@/features/tasks/store/task-store";
 import { useDesktopRuntime } from "@/shared/hooks/use-desktop-runtime";
 import { apiFetch } from "@/shared/lib/api/client";
+import { apiBaseUrl } from "@/shared/lib/api/runtime";
 import { hasAppwritePublicEnv } from "@/shared/lib/appwrite/env";
 
 export function LoginForm() {
   const isDesktop = useDesktopRuntime();
   const params = useSearchParams();
   const nextPath = getAuthReturnPath(params.get("next"));
+  const reason = params.get("reason");
+  const defaultDescription = isDesktop ? "本地使用无需登录。登录后可在设置中连接云端。" : "登录后，继续你的任务计划。";
   const { applyAuthEnvelope } = useAuth();
   const emailDraft = useAuthEmailDraft();
   const [error, setError] = useState("");
@@ -72,11 +75,11 @@ export function LoginForm() {
     <AuthFormShell
       title="欢迎回来"
       description={
-        params.get("reason") === "registered"
+        reason === "registered"
           ? "账号已创建，登录后即可进入工作台。"
-          : isDesktop
-            ? "本地使用无需登录。登录后可在设置中连接云端。"
-            : "登录后，继续你的任务计划。"
+          : reason === "password-reset"
+            ? "密码已重置，请使用新密码登录。"
+            : defaultDescription
       }
       footer={
         <>
@@ -104,6 +107,26 @@ export function LoginForm() {
         />
         <AuthInput
           label="密码"
+          labelAction={
+            isDesktop ? (
+              <a
+                className="auth-forgot-password"
+                href={`${apiBaseUrl}/forgot-password`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                忘记密码？
+              </a>
+            ) : (
+              <Link
+                className="auth-forgot-password"
+                href="/forgot-password"
+                onNavigate={() => emailDraft?.setEmail(getValues("email"))}
+              >
+                忘记密码？
+              </Link>
+            )
+          }
           type="password"
           autoComplete="current-password"
           placeholder="输入你的密码"

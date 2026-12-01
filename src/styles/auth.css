@@ -15,12 +15,13 @@
   --auth-split: 50%;
   --auth-alert-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7.5v5.5'/%3E%3Cpath d='M12 16.5h.01'/%3E%3C/svg%3E");
   display: grid;
-  place-items: center;
+  place-items: start center;
   min-height: 100svh;
-  padding: clamp(20px, 5vw, 80px);
+  /* Anchor both routes to the same viewport position as the form grows. */
+  padding: max(24px, calc((100svh - 720px) / 2)) clamp(20px, 5vw, 80px) 24px;
   background: var(--page-background);
   color: var(--foreground);
-  font-family: var(--font-sans);
+  font: 14px/1.6 var(--font-sans);
 }
 html[data-theme="dark"] .auth-page {
   color-scheme: dark;
@@ -38,10 +39,10 @@ html[data-theme="dark"] .auth-page {
 }
 .auth-frame {
   width: min(100%, 1096px);
-  min-height: min(660px, 82svh);
+  min-height: min(720px, calc(100svh - 48px));
   display: grid;
   grid-template-columns: var(--auth-split) 1fr;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: max-content 1fr;
   border: 1px solid var(--border-soft);
   border-radius: 20px;
   overflow: hidden;
@@ -72,9 +73,8 @@ html[data-theme="dark"] .auth-page {
   grid-area: 2 / 1;
   display: flex;
   flex-direction: column;
-  justify-content: center;
   gap: clamp(30px, 4vw, 55px);
-  padding-block: 40px 60px;
+  padding-block: clamp(32px, calc(20svh - 104px), 76px) 60px;
   color: var(--auth-ink);
 }
 .auth-showcase::before {
@@ -138,6 +138,7 @@ html[data-theme="dark"] .auth-page {
   padding-block: 20px 15px;
   border-bottom: 1px solid var(--border-soft);
   font-weight: 650;
+  font-size: 16px;
 }
 .auth-notebook-header svg {
   color: var(--auth-blue);
@@ -163,7 +164,8 @@ html[data-theme="dark"] .auth-page {
   align-items: center;
   width: 100%;
   gap: 9px;
-  padding: 12px 0;
+  min-height: 60px;
+  padding: 8px 0;
   border: 0;
   border-radius: 5px;
   background: transparent;
@@ -199,19 +201,24 @@ html[data-theme="dark"] .auth-page {
   font-variant-numeric: tabular-nums;
 }
 .auth-agenda-icon {
-  width: 24px;
-  height: 24px;
+  justify-self: center;
+  width: 20px;
+  height: 20px;
   display: grid;
   place-items: center;
   color: var(--muted);
   border-radius: 50%;
+  scale: 0.82;
   transition:
     background-color 180ms ease-out,
-    color 180ms ease-out;
+    color 180ms ease-out,
+    scale 180ms ease-out;
 }
 .auth-agenda [data-state="done"] .auth-agenda-icon {
   background: var(--auth-success-soft);
   color: var(--auth-success);
+  scale: 1;
+  transition-timing-function: ease-out, ease-out, linear(0, 1.9 58%, 1);
 }
 .auth-agenda [data-state="done"] strong {
   text-decoration: line-through;
@@ -237,7 +244,7 @@ html[data-theme="dark"] .auth-page {
   height: 100%;
   background: var(--auth-blue);
   transform-origin: left;
-  transition: transform 180ms ease-out;
+  transition: transform 240ms ease-out;
 }
 .auth-form-panel {
   grid-area: 1 / 2 / 3;
@@ -271,16 +278,30 @@ html[data-theme="dark"] .auth-page {
 }
 .auth-form {
   display: grid;
-  gap: 17px;
-  margin: 28px 0 20px;
+  gap: 14px;
+  margin: 24px 0 10px;
 }
 .auth-field {
   display: grid;
-  gap: 6px;
+  gap: 4px;
+}
+.auth-field-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 .auth-field label {
   font-size: 14px;
   font-weight: 600;
+}
+.auth-forgot-password {
+  color: var(--auth-blue);
+  font-size: 14px;
+  font-weight: 600;
+}
+.auth-forgot-password:hover {
+  text-decoration: underline;
 }
 .auth-control {
   display: flex;
@@ -453,6 +474,11 @@ html[data-theme="dark"] .auth-page {
   text-align: center;
   font-size: 14px;
 }
+.auth-form-shell footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
 .auth-form-shell footer a,
 .auth-hint a {
   color: var(--auth-blue);
@@ -489,8 +515,18 @@ html[data-theme="dark"] .auth-page {
     animation-duration: 2s;
   }
 }
+@media (min-width: 781px) and (max-height: 780px) {
+  .auth-form-panel {
+    padding-block: 16px;
+  }
+  .auth-form {
+    gap: 11px;
+    margin-block: 16px 4px;
+  }
+}
 @media (max-width: 780px) {
   .auth-page {
+    place-items: center;
     padding: 24px;
   }
   .auth-frame {
@@ -529,6 +565,10 @@ html[data-theme="dark"] .auth-page {
     padding-top: max(28px, env(safe-area-inset-top));
   }
   .auth-form-panel {
-    padding-block: clamp(28px, 6svh, 64px) max(24px, env(safe-area-inset-bottom));
+    padding-block: 28px max(24px, env(safe-area-inset-bottom));
+  }
+  .auth-form {
+    gap: 13px;
+    margin-top: 22px;
   }
 }
