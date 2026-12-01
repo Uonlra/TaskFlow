@@ -4,7 +4,7 @@ import { useAuth } from "@/features/auth/providers/auth-provider";
 import { useTaskStore } from "../store/task-store";
 import { useToast } from "@/shared/providers/toast-provider";
 
-export function DesktopSyncButton() {
+export function DesktopSyncButton({ className, disabled = false }: { className?: string; disabled?: boolean } = {}) {
   const { user } = useAuth();
   const syncCloudTasks = useTaskStore((state) => state.syncCloudTasks);
   const busy = useTaskStore((state) => state.isCloudSyncing);
@@ -25,7 +25,13 @@ export function DesktopSyncButton() {
   };
 
   return (
-    <button type="button" onClick={() => void sync()} disabled={busy} aria-busy={busy}>
+    <button
+      type="button"
+      className={className}
+      onClick={() => void sync()}
+      disabled={disabled || busy}
+      aria-busy={busy}
+    >
       {busy ? "同步中…" : "立即同步"}
     </button>
   );

@@ -30,9 +30,8 @@ export function DesktopShortcutsPanel() {
   }, []);
   if (!desktop || !getDesktopBridge()?.shortcuts) return null;
   return (
-    <section className="settings-profile-panel desktop-shortcuts" aria-label="快速记录快捷键" data-auth-gate-bypass>
+    <section className="settings-card" aria-label="快速记录快捷键" data-auth-gate-bypass>
       <h2>快速记录</h2>
-      <p>应用运行时，即使正在使用其他软件，也能唤起独立记录窗口。</p>
       <form
         onSubmit={async (event) => {
           event.preventDefault();
@@ -48,34 +47,59 @@ export function DesktopShortcutsPanel() {
           }
         }}
       >
-        <label>
-          <input
-            type="checkbox"
-            checked={enabled}
-            disabled={saving}
-            onChange={(event) => setEnabled(event.target.checked)}
-          />
-          启用全局快捷键
-        </label>
-        <label>
-          快捷键
-          <input
-            type="text"
-            value={shortcut}
-            disabled={saving}
-            onChange={(event) => setShortcut(event.target.value)}
-            aria-describedby="shortcut-help"
-          />
-        </label>
-        <p id="shortcut-help">使用 Ctrl 或 Alt 搭配字母或数字，例如 Ctrl+Alt+N。关闭后仍可从应用菜单或托盘打开。</p>
-        <button type="submit" disabled={saving || !state}>
-          {saving ? "保存中…" : "保存快捷键"}
-        </button>
-        <p role="status">
+        <div className="settings-row">
+          <div>
+            <h3>全局快捷键</h3>
+            <p>应用运行时，可在其他窗口中唤起任务记录框。</p>
+          </div>
+          <label className="settings-actions">
+            <input
+              type="checkbox"
+              checked={enabled}
+              disabled={saving || !state}
+              onChange={(event) => setEnabled(event.target.checked)}
+            />
+            启用全局快捷键
+          </label>
+        </div>
+        <div className="settings-row">
+          <div>
+            <h3>
+              <label htmlFor="settings-shortcut">按键组合</label>
+            </h3>
+            <p id="shortcut-help">使用 Ctrl 或 Alt 搭配字母或数字，例如 Ctrl+Alt+N。</p>
+          </div>
+          <div className="settings-actions">
+            <input
+              id="settings-shortcut"
+              type="text"
+              value={shortcut}
+              disabled={saving || !state || !enabled}
+              onChange={(event) => setShortcut(event.target.value)}
+              aria-describedby="shortcut-help"
+            />
+            <button
+              type="submit"
+              className="settings-button"
+              disabled={
+                saving ||
+                !state ||
+                (state.enabled === enabled && state.shortcut === shortcut && !(state.enabled && !state.registered))
+              }
+            >
+              {saving ? "保存中…" : "保存快捷键"}
+            </button>
+          </div>
+        </div>
+        <p className="settings-note" role="status">
           {state?.message}
           {state?.registered ? ` · 当前快捷键：${state.shortcut}` : ""}
         </p>
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <p className="settings-note" role="alert">
+            {error}
+          </p>
+        )}
       </form>
     </section>
   );

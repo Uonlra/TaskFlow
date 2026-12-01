@@ -5,8 +5,10 @@ import { AuthProvider } from "@/features/auth/providers/auth-provider";
 import { LenisProvider } from "@/shared/providers/lenis-provider";
 import { ToastProvider } from "@/shared/providers/toast-provider";
 import { DesktopChrome } from "@/shared/components/layout/desktop-chrome";
+import { useRestoreTheme } from "@/features/settings/hooks/use-theme";
 
 export function AppProviders({ children }: { children: ReactNode }) {
+  useRestoreTheme();
   const pathname = usePathname();
   if (pathname.replace(/\/$/, "") === "/quick-create") return children;
   return (

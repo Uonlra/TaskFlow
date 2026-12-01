@@ -646,6 +646,8 @@
   .dashboard-shell--sidebar-collapsed .dashboard-sidebar {
     width: 72px;
     padding-inline: 12px;
+    /* Let the account menu open beside the rail; only navigation needs to scroll. */
+    overflow: visible;
   }
 
   .dashboard-shell--sidebar-collapsed .dashboard-main {
@@ -707,8 +709,23 @@
     padding-inline: 0;
   }
 
+  .dashboard-shell--sidebar-collapsed .dashboard-sidebar-account__panel {
+    right: auto;
+    bottom: 0;
+    left: calc(100% + 24px);
+    max-height: calc(100dvh - 5rem);
+    overflow-y: auto;
+  }
+
+  .dashboard-shell--sidebar-collapsed .dashboard-avatar-menu__name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .dashboard-shell--sidebar-collapsed .dashboard-sidebar-nav {
     gap: 8px;
+    min-height: 0;
+    overflow-y: auto;
   }
 
   .dashboard-shell--sidebar-collapsed .dashboard-sidebar-link {

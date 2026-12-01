@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TaskListClient } from "@/features/tasks/components/task-list-client";
+import { GUEST_TASKS_STORAGE_KEY } from "@/features/tasks/store/task-store";
 import { remoteTaskRepository } from "@/features/tasks/repositories/remote-task-repository";
 import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
 import type { TaskFilters } from "@/features/tasks/types/task-filters";
@@ -48,7 +49,8 @@ vi.mock("@/shared/providers/toast-provider", () => ({
   useToast: () => ({ showToast: vi.fn() }),
 }));
 
-vi.mock("@/features/tasks/store/task-store", () => ({
+vi.mock("@/features/tasks/store/task-store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/tasks/store/task-store")>()),
   useTaskStore: (selector: (state: typeof mocks.store) => unknown) => selector(mocks.store),
 }));
 
@@ -141,6 +143,7 @@ describe("TaskListClient loading flow", () => {
   });
 
   afterEach(() => {
+    window.sessionStorage.removeItem(GUEST_TASKS_STORAGE_KEY);
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -239,7 +242,7 @@ describe("TaskListClient loading flow", () => {
     exported.tags = ["工作", "备份"];
     if (mode === "guest") {
       mocks.auth.user = null;
-      mocks.store.tasks = [exported];
+      window.sessionStorage.setItem(GUEST_TASKS_STORAGE_KEY, JSON.stringify([exported]));
     }
     const remoteExport = vi.spyOn(remoteTaskRepository, "exportAll").mockResolvedValue([exported]);
     let downloaded: Blob | null = null;

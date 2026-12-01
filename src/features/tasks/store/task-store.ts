@@ -51,12 +51,16 @@ export const useTaskStore = create<TaskStore>()((set, get) => ({
   error: null,
   isCloudSyncing: false,
   lastLoadedUserId: null,
-  clearTasks: () => set({ tasks: [], error: null, lastLoadedUserId: null }),
+  clearTasks: () => {
+    taskLoadVersion++;
+    set({ tasks: [], error: null, lastLoadedUserId: null });
+  },
   hydrateGuestTasks: () => {
     if (isDesktopRuntime()) {
       void useTaskStore.getState().syncTasks();
       return;
     }
+    taskLoadVersion++;
     const tasks = readGuestTasks();
     set({ tasks, error: null, lastLoadedUserId: null, isLoading: false });
   },
@@ -94,17 +98,21 @@ export const useTaskStore = create<TaskStore>()((set, get) => ({
         if (version === taskLoadVersion)
           set({ tasks: tasks.map(normalizeTask), isLoading: false, error: null, lastLoadedUserId: userId ?? null });
       } catch (error) {
-        set({ isLoading: false, error: error instanceof Error ? error.message : "无法加载本地任务列表。" });
+        if (version === taskLoadVersion)
+          set({ isLoading: false, error: error instanceof Error ? error.message : "无法加载本地任务列表。" });
       }
       return;
     }
 
     try {
       await mergeGuestTasks();
+      if (version !== taskLoadVersion) return;
       const tasks = await repository.list();
-      set({ tasks: tasks.map(normalizeTask), isLoading: false, error: null, lastLoadedUserId: userId ?? null });
+      if (version === taskLoadVersion)
+        set({ tasks: tasks.map(normalizeTask), isLoading: false, error: null, lastLoadedUserId: userId ?? null });
     } catch (error) {
-      set({ isLoading: false, error: error instanceof Error ? error.message : "无法同步任务列表。" });
+      if (version === taskLoadVersion)
+        set({ isLoading: false, error: error instanceof Error ? error.message : "无法同步任务列表。" });
     }
   },
   syncCloudTasks: async (userId) => {
@@ -335,7 +343,7 @@ function taskToFormValues(task: Task): TaskFormValues {
   };
 }
 
-function readGuestTasks(): Task[] {
+export function readGuestTasks(): Task[] {
   if (typeof window === "undefined") return [];
 
   try {

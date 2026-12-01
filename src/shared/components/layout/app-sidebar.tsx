@@ -30,7 +30,7 @@ export function AppSidebar({ collapsed, onToggle }: AppSidebarProps) {
         </div>
       </div>
 
-      <nav className="dashboard-sidebar-nav" aria-label="主导航">
+      <nav className="dashboard-sidebar-nav" aria-label="主导航" data-lenis-prevent-wheel={collapsed || undefined}>
         {appNavigation.map((item) => {
           const isActive = isAppNavigationActive(pathname, item.href);
 

@@ -12,11 +12,8 @@ import type { TaskFilters } from "@/features/tasks/types/task-filters";
 import { TaskFormDialog } from "@/features/tasks/components/task-form-dialog";
 import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
 import type { Task } from "@/features/tasks/types/task.types";
-import {
-  createTaskExportPayload,
-  parseTaskImportPayload,
-  PartialTaskImportError,
-} from "@/features/tasks/utils/task-transfer";
+import { parseTaskImportPayload, PartialTaskImportError } from "@/features/tasks/utils/task-transfer";
+import { downloadTaskBackup } from "@/features/tasks/utils/download-task-backup";
 import { useToast } from "@/shared/providers/toast-provider";
 import { buildTaskCategoryCounts, type TaskCategoryCounts } from "@/features/tasks/utils/task-list-query";
 import { PageToolbar } from "@/shared/components/layout/page-toolbar";
@@ -221,16 +218,7 @@ export function DesktopTaskWorkbench({
       return;
     }
 
-    const payload = createTaskExportPayload(totalTasks);
-    const file = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(file);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `taskflow-tasks-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    downloadTaskBackup(totalTasks);
 
     showToast({
       title: "任务已导出",

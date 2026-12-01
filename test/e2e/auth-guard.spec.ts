@@ -1,6 +1,18 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("未登录访问工作区", () => {
+  test("收起侧边栏后头像菜单完整可见，访客可点击登录", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto("/settings");
+    await page.getByRole("button", { name: "收起侧边栏" }).click();
+    await page.getByRole("button", { name: "打开账号菜单" }).click();
+
+    const menu = page.getByRole("menu");
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    await menu.getByRole("menuitem", { name: "登录" }).click();
+    await expect(page).toHaveURL("/login?next=%2Fsettings");
+  });
+
   test("主页访客显示离线状态并可以进入登录页", async ({ context, page }) => {
     await context.clearCookies();
 

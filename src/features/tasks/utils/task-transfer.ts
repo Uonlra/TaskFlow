@@ -14,8 +14,7 @@ type TaskExportPayload = {
 };
 
 type LegacyTaskExportPayload = {
-  source: typeof LEGACY_TASK_EXPORT_SOURCE;
-  version: typeof TASK_EXPORT_VERSION;
+  format?: never;
   exportedAt: string;
   tasks: unknown[];
 };
@@ -55,7 +54,8 @@ export function createTaskExportPayload(tasks: Task[]): TaskExportPayload {
 }
 
 export function parseTaskImportPayload(input: unknown): TaskFormValues[] {
-  if (!isTaskExportPayload(input) && !isLegacyTaskExportPayload(input)) {
+  const legacy = isLegacyTaskExportPayload(input);
+  if (!legacy && !isTaskExportPayload(input)) {
     throw new Error("请选择由 TaskFlow 导出的任务 JSON 文件。");
   }
 
@@ -63,7 +63,7 @@ export function parseTaskImportPayload(input: unknown): TaskFormValues[] {
     throw new Error("导入文件中没有任务。");
   }
 
-  const tasks = isLegacyTaskExportPayload(input)
+  const tasks = legacy
     ? input.tasks.map((raw) => {
         if (!raw || typeof raw !== "object") return raw;
         const task = raw as Record<string, unknown>;
@@ -77,6 +77,10 @@ export function parseTaskImportPayload(input: unknown): TaskFormValues[] {
               ? task.tags.join(", ")
               : task.tags,
           dueDate: task.dueDate ?? "",
+          ...(task.plannedDate ? { plannedDate: task.plannedDate } : {}),
+          ...(task.evolution
+            ? { evolution: parseTaskEvolution(task.evolution, typeof task.id === "string" ? task.id : undefined) }
+            : {}),
         };
       })
     : input.tasks;
@@ -94,12 +98,19 @@ export function parseTaskImportPayload(input: unknown): TaskFormValues[] {
 
 function isLegacyTaskExportPayload(input: unknown): input is LegacyTaskExportPayload {
   if (!input || typeof input !== "object") return false;
-  const payload = input as Partial<LegacyTaskExportPayload>;
+  const payload = input as Record<string, unknown>;
+  if (typeof payload.exportedAt !== "string" || !Array.isArray(payload.tasks)) return false;
+  if ("source" in payload || "version" in payload || "format" in payload) {
+    return (
+      payload.source === LEGACY_TASK_EXPORT_SOURCE && payload.version === TASK_EXPORT_VERSION && !("format" in payload)
+    );
+  }
+  // The old mobile settings export saved raw Task records without a format or version.
   return (
-    payload.source === LEGACY_TASK_EXPORT_SOURCE &&
-    payload.version === TASK_EXPORT_VERSION &&
-    typeof payload.exportedAt === "string" &&
-    Array.isArray(payload.tasks)
+    !Number.isNaN(Date.parse(payload.exportedAt)) &&
+    payload.tasks.every(
+      (task) => task && typeof task.id === "string" && typeof task.createdAt === "string" && Array.isArray(task.tags),
+    )
   );
 }
 

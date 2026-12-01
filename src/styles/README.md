@@ -9,7 +9,7 @@
 - `dashboard-empty.css`: dashboard orbit scene and motion states.
 - `task-components.css`: shared task actions, badges, dialogs, and date composer, including mobile dialog rules.
 - `tasks.css`: task workbench, detail panel, loading states, and mobile task list.
-- `calendar.css`, `stats.css`, `settings.css`: page-specific styles and breakpoints. The settings mobile view remains in `responsive-settings.css`.
+- `calendar.css`, `stats.css`, `settings.css`: page-specific styles and breakpoints. `settings-profile.css` styles account fields and theme previews.
 
 Import `task-components.css` before the relevant page stylesheet when a page uses task dialogs or controls. Dashboard and calendar must not import `tasks.css` for shared components.
 
