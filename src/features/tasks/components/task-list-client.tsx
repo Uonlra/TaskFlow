@@ -11,10 +11,10 @@ import type { TaskPageInitialData } from "@/features/tasks/types/task.types";
 import { hasActiveTaskDateRangeFilter, parseTaskDateParam } from "@/features/tasks/utils/task-date-filters";
 import { DASHBOARD_RANGE_VALUES, TASK_QUERY_KEYS, type DashboardRangeValue } from "@/shared/lib/constants/query-params";
 import { useTaskPage } from "@/features/tasks/hooks/use-task-page";
-import { getTaskRepository } from "@/features/tasks/repositories/task-repository-selector";
+import { exportWorkspaceTasks } from "@/features/tasks/utils/download-task-backup";
 import { useToast } from "@/shared/providers/toast-provider";
 import { useTaskStore } from "@/features/tasks/store/task-store";
-import { createTaskExportPayload, PartialTaskImportError } from "@/features/tasks/utils/task-transfer";
+import { PartialTaskImportError } from "@/features/tasks/utils/task-transfer";
 import {
   DEFAULT_TASK_FILTERS,
   DEFAULT_TASK_PAGE_SIZE,
@@ -54,14 +54,12 @@ export function TaskListClient({
   const updateTask = useTaskStore((state) => state.updateTask);
   const updateTaskStatus = useTaskStore((state) => state.updateTaskStatus);
   const deleteTask = useTaskStore((state) => state.deleteTask);
-  const localTasks = useTaskStore((state) => state.tasks);
 
   const {
     pageData: visiblePageData,
     isLoading: visibleIsLoading,
     error: pageError,
     userId: activeUserId,
-    isGuest,
     reload: loadPage,
   } = useTaskPage({ filters, page, initialFilters: initialFiltersProp, initialData });
   const visibleTasks = visiblePageData?.tasks ?? [];
@@ -202,20 +200,7 @@ export function TaskListClient({
 
   const handleExportTasks = async () => {
     try {
-      let tasksToExport = localTasks;
-      if (!isGuest && activeUserId) tasksToExport = await getTaskRepository(activeUserId).exportAll();
-
-      const file = new Blob([JSON.stringify(createTaskExportPayload(tasksToExport), null, 2)], {
-        type: "application/json",
-      });
-      const url = URL.createObjectURL(file);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `taskflow-tasks-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
+      await exportWorkspaceTasks(activeUserId);
     } catch (error) {
       showToast({
         title: "导出失败",

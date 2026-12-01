@@ -61,6 +61,24 @@ afterEach(() => {
 });
 
 describe("task store", () => {
+  it("登出后迟到的账号列表不会覆盖当前标签页的访客任务", async () => {
+    let finish!: (tasks: Task[]) => void;
+    repositoryMocks.list.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const loading = useTaskStore.getState().syncTasks("old-account");
+    await vi.waitFor(() => expect(repositoryMocks.list).toHaveBeenCalled());
+    const guest = makeTask({ id: "guest-task" });
+    window.sessionStorage.setItem(GUEST_TASKS_STORAGE_KEY, JSON.stringify([guest]));
+    useTaskStore.getState().hydrateGuestTasks();
+    finish([makeTask({ id: "old-account-private-task" })]);
+    await loading;
+    expect(useTaskStore.getState().tasks).toEqual([guest]);
+    expect(useTaskStore.getState().lastLoadedUserId).toBeNull();
+  });
   it("saves both guest tasks together, restores their links and does not duplicate a retried transfer", async () => {
     const { task, command } = branchTransferFixture();
     useTaskStore.setState({ tasks: [task] });

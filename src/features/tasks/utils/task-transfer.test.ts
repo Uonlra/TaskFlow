@@ -62,6 +62,22 @@ describe("task transfer", () => {
     expect(parseTaskImportPayload(legacy)).toEqual(createTaskExportPayload(tasks).tasks);
   });
 
+  it("旧版手机设置导出的原始任务可恢复标签、计划日期和演进历史", () => {
+    const task = executeTaskEvolution(
+      { ...tasks[0], plannedDate: "2026-08-19" },
+      {
+        operationId: "branch",
+        expectedRevision: 0,
+        action: { type: "create_branch", title: "方案", question: "下一步？" },
+      },
+      "2026-11-10T00:00:00.000Z",
+    );
+    const backup = { exportedAt: "2026-11-11T00:00:00.000Z", tasks: [task] };
+    expect(parseTaskImportPayload(JSON.parse(JSON.stringify(backup)))).toEqual(createTaskExportPayload([task]).tasks);
+    expect(() => parseTaskImportPayload({ ...backup, version: 99 })).toThrow("TaskFlow");
+    expect(() => parseTaskImportPayload({ ...backup, tasks: [{ ...task, id: "another-task" }] })).toThrow("不匹配");
+  });
+
   it("拒绝非 TaskFlow 文件和不完整任务", () => {
     expect(() => parseTaskImportPayload({ tasks: [] })).toThrow("TaskFlow");
     expect(() =>
