@@ -17,6 +17,7 @@ export const appwriteTaskRowSchema = z.object({
   tags: z.array(z.string()).nullable().optional(),
   searchText: z.string().nullable().optional(),
   dueDate: z.string().nullable().optional(),
+  plannedDate: z.string().nullable().optional(),
   completedAt: z.string().nullable().optional(),
   taskName: z.string().nullable().optional(),
   taskId: z.number().nullable().optional(),

@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { CalendarDayAgenda } from "@/features/calendar/components/calendar-day-agenda";
 import { buildCalendarTaskSummaries } from "@/features/calendar/utils/calendar-task-summary";
+import { indexCalendarTasks } from "../utils/calendar-plan";
 import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
 import type { Task } from "@/features/tasks/types/task.types";
 
@@ -13,8 +14,10 @@ vi.mock("@/features/tasks/components/task-form-dialog", () => ({
   TaskFormDialog: ({
     createDefaults,
     onSubmitTask,
+    triggerLabel,
   }: {
     createDefaults: Partial<TaskFormValues>;
+    triggerLabel: string;
     onSubmitTask: (values: TaskFormValues) => void | Promise<void>;
   }) => (
     <button
@@ -27,10 +30,11 @@ vi.mock("@/features/tasks/components/task-form-dialog", () => ({
           priority: "medium",
           tags: "",
           dueDate: createDefaults.dueDate,
+          plannedDate: createDefaults.plannedDate,
         })
       }
     >
-      创建任务
+      {triggerLabel}
     </button>
   ),
 }));
@@ -74,7 +78,7 @@ function renderAgenda(dayTasks: Task[], isLoading = false) {
     <CalendarDayAgenda
       date={new Date(2026, 7, 29)}
       dateParam={dateParam}
-      tasks={dayTasks}
+      entries={indexCalendarTasks(dayTasks).get(dateParam) ?? []}
       summary={summary}
       isLoading={isLoading}
       onCreateTask={onCreateTask}
@@ -90,7 +94,7 @@ describe("CalendarDayAgenda", () => {
     expect(within(agenda).getByRole("heading", { name: /8月29日.*星期六/ })).toBeInTheDocument();
     expect(within(agenda).getByText("共 2 项 · 已完成 1 项")).toBeInTheDocument();
     expect(within(agenda).getAllByRole("listitem")).toHaveLength(2);
-    expect(within(agenda).getByRole("link", { name: "在任务页查看" })).toHaveAttribute(
+    expect(within(agenda).getByRole("link", { name: "查看当天截止任务" })).toHaveAttribute(
       "href",
       `/tasks?date=${dateParam}`,
     );
@@ -102,8 +106,10 @@ describe("CalendarDayAgenda", () => {
   it("空日期可以创建任务并带入选中日期", async () => {
     const { onCreateTask, agenda } = renderAgenda([]);
     expect(within(agenda).getByText("这一天还没有任务。")).toBeInTheDocument();
-    await userEvent.click(within(agenda).getByRole("button", { name: "创建任务" }));
-    expect(onCreateTask).toHaveBeenCalledWith(expect.objectContaining({ dueDate: dateParam }));
+    await userEvent.click(within(agenda).getByRole("button", { name: "按此日截止新建" }));
+    expect(onCreateTask).toHaveBeenLastCalledWith(expect.objectContaining({ dueDate: dateParam, plannedDate: "" }));
+    await userEvent.click(within(agenda).getByRole("button", { name: "新建计划任务" }));
+    expect(onCreateTask).toHaveBeenLastCalledWith(expect.objectContaining({ plannedDate: dateParam, dueDate: "" }));
   });
 
   it("同步期间不把尚未加载的日期展示为空日期", () => {

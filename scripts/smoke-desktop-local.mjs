@@ -80,7 +80,15 @@ try {
     if (workspace.syncEnabled || (await bridge.auth.get())) throw new Error("验收配置必须未登录且未启用同步。");
     const created = await bridge.localTasks.create({
       accountId: workspace.accountId,
-      task: { title, description: "离线创建", status: "todo", priority: "medium", tags: "验收", dueDate: "2026-11-04" },
+      task: {
+        title,
+        description: "离线创建",
+        status: "todo",
+        priority: "medium",
+        tags: "验收",
+        plannedDate: "2026-11-02",
+        dueDate: "2026-11-04",
+      },
     });
     await bridge.localTasks.update({
       accountId: workspace.accountId,
@@ -108,6 +116,20 @@ try {
     return bridge.localTasks.get({ accountId, taskId: id });
   }, task.id);
   if (restored.status !== "done" || restored.description !== "离线编辑") throw new Error("重启后任务内容未恢复。");
+  if (restored.plannedDate !== "2026-11-02" || restored.dueDate !== "2026-11-04")
+    throw new Error("重启后任务日期未恢复。");
+  await app.page.goto("app://taskflow/calendar/?date=2026-11-02");
+  for (const day of ["2026-11-03", "2026-11-04", "2026-11-02"]) {
+    const dateButton = app.page.locator(`[data-calendar-date="${day}"]`);
+    await dateButton.scrollIntoViewIfNeeded();
+    const before = await dateButton.boundingBox();
+    await dateButton.click();
+    await expect(dateButton).toHaveAttribute("aria-pressed", "true");
+    await expect(dateButton).toBeFocused();
+    const after = await dateButton.boundingBox();
+    if (!before || !after || Math.abs(before.y - after.y) > 1) throw new Error("连续选日时月历发生位移。");
+    await expect(app.page.getByRole("button", { name: "安排已有任务" })).toHaveCount(1);
+  }
   for (const route of ["dashboard", "calendar", "stats", "settings", `tasks/${task.id}`]) {
     await app.page.goto(`app://taskflow/${route}/`, { waitUntil: "domcontentloaded" });
     await expect(app.page.locator("body")).not.toBeEmpty();

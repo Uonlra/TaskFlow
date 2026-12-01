@@ -17,6 +17,19 @@ function task(input: Pick<Task, "id" | "status" | "dueDate">): Task {
 }
 
 describe("buildCalendarTaskSummaries", () => {
+  it("执行与截止跨日分别入日历，同日合并，逾期只计在截止日", () => {
+    const t = task({ id: "review", status: "todo", dueDate: "2026-08-10" });
+    const days = buildCalendarTaskSummaries(
+      [
+        { ...t, plannedDate: "2026-08-08" },
+        { ...t, id: "same", plannedDate: t.dueDate },
+        { ...t, id: "only", plannedDate: "2026-08-08", dueDate: undefined },
+      ],
+      new Date(2026, 7, 12),
+    );
+    expect(days["2026-08-08"]).toMatchObject({ total: 2, overdue: 0 });
+    expect(days["2026-08-10"]).toMatchObject({ total: 2, overdue: 2 });
+  });
   it("按截止日期聚合任务状态和总数", () => {
     const summaries = buildCalendarTaskSummaries(
       [

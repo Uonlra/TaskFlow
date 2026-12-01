@@ -91,6 +91,7 @@ export function useTaskPage({ filters, page, initialFilters, initialData }: Task
       task.status,
       task.priority,
       task.dueDate,
+      task.plannedDate,
       task.tags,
     ]),
   );

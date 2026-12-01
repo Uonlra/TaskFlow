@@ -411,7 +411,7 @@ function getTaskDateRange(filters: TaskFilters) {
 
 export async function listTasksByDueRange(
   sessionSecret: string,
-  range: { from?: string; to?: string; all?: boolean },
+  range: { from?: string; to?: string; all?: boolean; calendarFrom?: string; calendarTo?: string },
   request?: NextRequest,
 ) {
   const dueQueries = [queryIsNotNull("dueDate")];
@@ -428,17 +428,43 @@ export async function listTasksByDueRange(
   }
 
   dueQueries.push(queryOrderAsc("dueDate"), queryLimit(CALENDAR_QUERY_LIMIT));
+  async function readCalendarRows() {
+    if (!range.from || !range.to || !range.calendarFrom || !range.calendarTo) {
+      return appwriteTaskRequest<AppwriteRowsList>(
+        "",
+        { sessionSecret, request, searchParams: { queries: dueQueries } },
+        appwriteRowsListSchema,
+      );
+    }
+    const periods = [
+      [range.from, range.to],
+      [range.calendarFrom, range.calendarTo],
+    ];
+    const dates = queryOr(
+      periods.flatMap(([from, to]) =>
+        ["plannedDate", "dueDate"].map((field) =>
+          buildDateRangeQuery(field, toAppwriteDateTime(from)!, toAppwriteDateTime(to)!),
+        ),
+      ),
+    );
+    const rows: AppwriteTaskRow[] = [];
+    let cursor: string | undefined;
+    do {
+      const queries = [dates, queryOrderAsc("$id"), queryLimit(100)];
+      if (cursor) queries.push(buildQuery("cursorAfter", undefined, cursor));
+      const page = await appwriteTaskRequest<AppwriteRowsList>(
+        "",
+        { sessionSecret, request, searchParams: { queries } },
+        appwriteRowsListSchema,
+      );
+      rows.push(...page.rows);
+      cursor = page.rows.length === 100 ? page.rows.at(-1)?.$id : undefined;
+    } while (cursor);
+    return { rows };
+  }
 
   const [duePayload, anyTaskPayload, overdueCount, nearDueCount] = await Promise.all([
-    appwriteTaskRequest<AppwriteRowsList>(
-      "",
-      {
-        sessionSecret,
-        request,
-        searchParams: { queries: dueQueries },
-      },
-      appwriteRowsListSchema,
-    ),
+    readCalendarRows(),
     appwriteTaskRequest<AppwriteRowsList>(
       "",
       {
@@ -646,6 +672,7 @@ function taskForm(task: Task): TaskFormValues {
     status: task.status,
     tags: task.tags.join(", "),
     dueDate: task.dueDate ?? "",
+    plannedDate: task.plannedDate,
     evolution: task.evolution,
   };
 }
@@ -828,6 +855,7 @@ export function mapTaskRow(row: AppwriteTaskRow): Task {
     priority: row.priority,
     tags: row.tags ?? [],
     dueDate: normalizeDateOnly(row.dueDate),
+    plannedDate: normalizeDateOnly(row.plannedDate),
     createdAt: row.$createdAt,
     updatedAt: row.$updatedAt,
     syncClientUpdatedAt: row.syncClientUpdatedAt ?? undefined,
@@ -862,6 +890,7 @@ function buildTaskData(input: TaskFormValues, taskKey?: number, syncClientUpdate
     priority: input.priority,
     tags,
     dueDate: toAppwriteDateTime(input.dueDate),
+    ...(input.plannedDate !== undefined ? { plannedDate: toAppwriteDateTime(input.plannedDate) } : {}),
     completedAt: input.status === "done" ? new Date().toISOString() : null,
     syncClientUpdatedAt: syncClientUpdatedAt ?? null,
     deletedAt: null,

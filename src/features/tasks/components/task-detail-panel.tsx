@@ -62,6 +62,7 @@ export function TaskDetailPanel({
     priority: task.priority,
     tags: formatTagsInput(task.tags),
     dueDate: task.dueDate ?? "",
+    plannedDate: task.plannedDate ?? "",
   };
   const activityItems = buildTaskActivity(task);
 

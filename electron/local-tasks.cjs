@@ -37,6 +37,16 @@ function normalizeTaskInput(input) {
   if (!TASK_STATUSES.has(status)) throw new TypeError("任务状态不正确。");
   if (!TASK_PRIORITIES.has(priority)) throw new TypeError("任务优先级不正确。");
 
+  if (input.plannedDate != null && input.plannedDate !== "") {
+    if (typeof input.plannedDate !== "string") throw new TypeError("计划执行日无效。");
+    const day = new Date(input.plannedDate + "T00:00:00Z");
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(input.plannedDate) ||
+      !Number.isFinite(+day) ||
+      day.toISOString().slice(0, 10) !== input.plannedDate
+    )
+      throw new TypeError("计划执行日无效。");
+  }
   const tags = Array.from(
     new Set(
       (Array.isArray(input.tags) ? input.tags : String(input.tags ?? "").split(/[，,]/))
@@ -52,6 +62,7 @@ function normalizeTaskInput(input) {
     status,
     priority,
     tags,
+    plannedDate: input.plannedDate || undefined,
     dueDate: typeof input.dueDate === "string" && input.dueDate ? input.dueDate : undefined,
   };
 }
@@ -64,6 +75,7 @@ function mapTaskRow(row) {
     status: row.status,
     priority: row.priority,
     tags: JSON.parse(row.tags_json),
+    plannedDate: row.planned_date ?? undefined,
     dueDate: row.due_date ?? undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -81,6 +93,16 @@ function queueOperation(database, input) {
       .run(input.taskId, input.accountId);
     return;
   }
+  let payload = input.payload;
+  if (input.operation === "upsert" && payload.plannedDate === undefined) {
+    // The queue sends the newest snapshot. Carry a pending date clear through later unrelated edits.
+    const previous = database
+      .prepare("SELECT payload_json FROM sync_queue WHERE account_id=? AND task_id=? ORDER BY id DESC LIMIT 1")
+      .get(input.accountId, input.taskId);
+    if (input.clearedPlan || (previous && JSON.parse(previous.payload_json).plannedDate === "")) {
+      payload = { ...payload, plannedDate: "" };
+    }
+  }
   // Retain older entries until the newest snapshot is acknowledged. A new
   // edit can arrive while a previous snapshot is already in flight.
   database
@@ -94,7 +116,7 @@ function queueOperation(database, input) {
       accountId: input.accountId,
       taskId: input.taskId,
       operation: input.operation,
-      payloadJson: JSON.stringify(input.payload),
+      payloadJson: JSON.stringify(payload),
       clientUpdatedAt: input.clientUpdatedAt,
       createdAt: input.clientUpdatedAt,
     });
@@ -114,6 +136,7 @@ function createLocalTask(database, accountId, input, preparedTask) {
     priority: taskInput.priority,
     tags: taskInput.tags,
     dueDate: taskInput.dueDate,
+    plannedDate: taskInput.plannedDate,
     createdAt: now,
     updatedAt: now,
     completedAt: taskInput.status === "done" ? now : undefined,
@@ -125,8 +148,8 @@ function createLocalTask(database, accountId, input, preparedTask) {
     database
       .prepare(
         `INSERT INTO tasks
-          (id, account_id, title, description, status, priority, tags_json, due_date, completed_at, created_at, updated_at, sync_state, evolution_json)
-         VALUES (@id, @accountId, @title, @description, @status, @priority, @tagsJson, @dueDate, @completedAt, @createdAt, @updatedAt, 'pending', @evolutionJson)`,
+          (id, account_id, title, description, status, priority, tags_json, due_date, planned_date, completed_at, created_at, updated_at, sync_state, evolution_json)
+         VALUES (@id, @accountId, @title, @description, @status, @priority, @tagsJson, @dueDate, @plannedDate, @completedAt, @createdAt, @updatedAt, 'pending', @evolutionJson)`,
       )
       .run({
         id: task.id,
@@ -137,6 +160,7 @@ function createLocalTask(database, accountId, input, preparedTask) {
         priority: task.priority,
         tagsJson: JSON.stringify(task.tags),
         dueDate: task.dueDate ?? null,
+        plannedDate: task.plannedDate || null,
         completedAt: task.completedAt ?? null,
         createdAt: task.createdAt,
         updatedAt: task.updatedAt,
@@ -172,6 +196,7 @@ function updateLocalTask(database, accountId, taskId, input) {
     priority: taskInput.priority,
     tags: taskInput.tags,
     dueDate: taskInput.dueDate,
+    plannedDate: input.plannedDate === undefined ? (current.planned_date ?? undefined) : taskInput.plannedDate,
     createdAt: current.created_at,
     updatedAt: now,
     completedAt: taskInput.status === "done" ? (current.completed_at ?? now) : undefined,
@@ -183,7 +208,7 @@ function updateLocalTask(database, accountId, taskId, input) {
       .prepare(
         `UPDATE tasks
          SET title = @title, description = @description, status = @status, priority = @priority,
-             tags_json = @tagsJson, due_date = @dueDate, completed_at = @completedAt,
+             tags_json = @tagsJson, due_date = @dueDate, planned_date = @plannedDate, completed_at = @completedAt,
              updated_at = @updatedAt, deleted_at = NULL, sync_state = 'pending'
          WHERE id = @id AND account_id = @accountId AND deleted_at IS NULL`,
       )
@@ -196,11 +221,13 @@ function updateLocalTask(database, accountId, taskId, input) {
         priority: task.priority,
         tagsJson: JSON.stringify(task.tags),
         dueDate: task.dueDate ?? null,
+        plannedDate: task.plannedDate || null,
         completedAt: task.completedAt ?? null,
         updatedAt: task.updatedAt,
       });
 
     queueOperation(database, {
+      clearedPlan: Boolean(current.planned_date && !task.plannedDate),
       accountId: normalizedAccountId,
       taskId: task.id,
       operation: "upsert",
@@ -313,10 +340,10 @@ function upsertLocalTasks(database, accountId, tasks) {
   const transaction = database.transaction(() => {
     const statement = database.prepare(`
       INSERT INTO tasks
-        (id, account_id, title, description, status, priority, tags_json, due_date, completed_at,
+        (id, account_id, title, description, status, priority, tags_json, due_date, planned_date, completed_at,
          created_at, updated_at, deleted_at, remote_updated_at, sync_state, evolution_json)
       VALUES
-        (@id, @accountId, @title, @description, @status, @priority, @tagsJson, @dueDate, @completedAt,
+        (@id, @accountId, @title, @description, @status, @priority, @tagsJson, @dueDate, @plannedDate, @completedAt,
          @createdAt, @updatedAt, @deletedAt, @remoteUpdatedAt, 'synced', @evolutionJson)
       ON CONFLICT(id) DO UPDATE SET
         title = excluded.title,
@@ -325,6 +352,7 @@ function upsertLocalTasks(database, accountId, tasks) {
         priority = excluded.priority,
         tags_json = excluded.tags_json,
         due_date = excluded.due_date,
+        planned_date = excluded.planned_date,
         completed_at = excluded.completed_at,
         created_at = excluded.created_at,
         updated_at = excluded.updated_at,
@@ -369,6 +397,7 @@ function upsertLocalTasks(database, accountId, tasks) {
         priority: task.priority,
         tagsJson: JSON.stringify(task.tags),
         dueDate: task.dueDate ?? null,
+        plannedDate: task.plannedDate || null,
         completedAt: task.completedAt ?? null,
         createdAt: task.createdAt,
         updatedAt: task.updatedAt,

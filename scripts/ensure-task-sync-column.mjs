@@ -3,7 +3,7 @@ const projectId = process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID;
 const apiKey = process.env.APPWRITE_API_KEY;
 const databaseId = process.env.APPWRITE_DATABASE_ID;
 const tableId = process.env.APPWRITE_TASKS_TABLE_ID;
-const columnKeys = ["syncClientUpdatedAt", "deletedAt"];
+const columnKeys = ["syncClientUpdatedAt", "deletedAt", "plannedDate"];
 
 if (!endpoint || !projectId || !apiKey || !databaseId || !tableId) {
   throw new Error("缺少 Appwrite 环境变量，无法检查任务表同步字段。");

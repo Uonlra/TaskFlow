@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { DataEmptyState } from "@/shared/components/common/data-empty-state";
-import { PageToolbarTemporalContext } from "@/shared/components/layout/page-toolbar-context";
+import { CalendarToolbar, CalendarWeek, CalendarMonth } from "./calendar-schedule";
+import { CalendarScheduleExisting } from "./calendar-schedule-existing";
+import { calendarWeekStart, indexCalendarTasks } from "../utils/calendar-plan";
 
 import { CalendarDayAgenda } from "@/features/calendar/components/calendar-day-agenda";
 import { TaskQuickViewDialog } from "@/features/tasks/components/task-quick-view-dialog";
@@ -16,19 +17,13 @@ import {
   addTaskDays,
   formatTaskDateParam,
   hasTaskDueDate,
-  isTaskDueOnDate,
   parseTaskDateParam,
   parseTaskDueDate,
   startOfTaskDay,
 } from "@/features/tasks/utils/task-date-filters";
 import { getTaskDueMeta } from "@/features/tasks/utils/task-deadline";
+import { summarizeCalendarDay } from "../utils/calendar-task-summary";
 import {
-  buildCalendarTaskSummaries,
-  type CalendarDaySummary,
-  type CalendarStatus,
-} from "@/features/calendar/utils/calendar-task-summary";
-import {
-  buildCalendarHref,
   buildTasksHref,
   CALENDAR_QUERY_KEYS,
   DASHBOARD_RANGE_VALUES,
@@ -38,20 +33,10 @@ import {
 import { useToast } from "@/shared/providers/toast-provider";
 import { useCalendarTasks } from "@/features/calendar/hooks/use-calendar-tasks";
 import type { TaskAttentionCounts } from "@/features/tasks/types/task-query";
-import { PageToolbar } from "@/shared/components/layout/page-toolbar";
 
 type CalendarClientProps = {
   initialDate: string;
   initialRange: DashboardRangeValue;
-};
-
-type CalendarDay = {
-  dateParam: string;
-  dayLabel: string;
-  isToday: boolean;
-  isSelected: boolean;
-  isCurrentMonth: boolean;
-  summary: CalendarDaySummary;
 };
 
 const rangeOptions: Array<{ value: DashboardRangeValue; label: string }> = [
@@ -79,10 +64,18 @@ export function CalendarClient({ initialDate, initialRange }: CalendarClientProp
   const searchParams = useSearchParams();
   const dateParam = parseCalendarDate(searchParams.get(CALENDAR_QUERY_KEYS.date) ?? initialDate);
   const range = parseCalendarRange(searchParams.get(CALENDAR_QUERY_KEYS.range) ?? initialRange);
-  const pendingAgendaDate = useRef<string | null>(null);
+  const weekPanel = useRef<HTMLDivElement>(null);
   const previewTaskId = searchParams.get(CALENDAR_QUERY_KEYS.task);
   const selectedDate = useMemo(() => parseTaskDateParam(dateParam) ?? startOfTaskDay(new Date()), [dateParam]);
-  const monthGridStart = useMemo(() => getCalendarGridStart(selectedDate), [selectedDate]);
+  const todayParam = formatTaskDateParam(new Date());
+  const today = useMemo(() => parseTaskDateParam(todayParam)!, [todayParam]);
+  const weekStart = useMemo(() => calendarWeekStart(selectedDate, today), [selectedDate, today]);
+  const monthParam = searchParams.get("month") ?? dateParam.slice(0, 7);
+  const month = useMemo(
+    () => parseTaskDateParam(monthParam + "-01") ?? new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1),
+    [monthParam, selectedDate],
+  );
+  const monthGridStart = getCalendarGridStart(month);
   const rangeFrom = formatTaskDateParam(monthGridStart);
   const rangeTo = formatTaskDateParam(addTaskDays(monthGridStart, 42));
 
@@ -94,21 +87,24 @@ export function CalendarClient({ initialDate, initialRange }: CalendarClientProp
     error,
     reload,
     createTask,
+    listUnscheduled,
+    getCurrentTask,
     updateTask,
     updateTaskStatus,
     deleteTask,
     executeEvolution,
-  } = useCalendarTasks({ from: rangeFrom, to: rangeTo });
+  } = useCalendarTasks({
+    from: rangeFrom,
+    to: rangeTo,
+    calendarFrom: formatTaskDateParam(weekStart),
+    calendarTo: formatTaskDateParam(addTaskDays(weekStart, range === "all" ? 36 : 13)),
+  });
   const isSyncing = isLoading;
   const dueTasks = useMemo(() => tasks.filter(hasValidDueDate), [tasks]);
-  const selectedDayTasks = useMemo(
-    () => sortCalendarTasks(dueTasks.filter((task) => isTaskDueOnDate(task, selectedDate))),
-    [dueTasks, selectedDate],
-  );
-  const taskSummaries = useMemo(() => buildCalendarTaskSummaries(dueTasks), [dueTasks]);
-  const previewTask = useMemo(() => tasks.find((task) => task.id === previewTaskId) ?? null, [previewTaskId, tasks]);
-  const selectedDaySummary = taskSummaries[dateParam] ?? createEmptyCalendarDaySummary();
-  const monthDays = useMemo(() => buildMonthDays(selectedDate, taskSummaries), [selectedDate, taskSummaries]);
+  const index = useMemo(() => indexCalendarTasks(sortCalendarTasks(tasks)), [tasks]);
+  const entries = index.get(dateParam) ?? [];
+  const selectedDaySummary = summarizeCalendarDay(entries, today);
+  const previewTask = tasks.find((task) => task.id === previewTaskId) ?? null;
   const upcomingTasks = useMemo(
     () => buildUpcomingTasks(dueTasks, selectedDate, range),
     [dueTasks, range, selectedDate],
@@ -118,22 +114,25 @@ export function CalendarClient({ initialDate, initialRange }: CalendarClientProp
   const isAccountEmpty = !isLoading && !hasAnyTasks;
 
   useEffect(() => {
-    if (pendingAgendaDate.current !== dateParam || error) return;
-    pendingAgendaDate.current = null;
-    revealDayAgenda();
-  }, [dateParam, error]);
+    const panel = weekPanel.current;
+    if (!panel || typeof ResizeObserver === "undefined") return;
+    let width = panel.offsetWidth;
+    const observer = new ResizeObserver(() => {
+      if (width !== panel.offsetWidth) {
+        width = panel.offsetWidth;
+        panel.style.removeProperty("block-size");
+      }
+    });
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, [error]);
 
-  const handleSelectDay = (nextDate: string) => {
-    if (!window.matchMedia("(max-width: 1023px)").matches) return;
-    pendingAgendaDate.current = nextDate === dateParam ? null : nextDate;
-    if (nextDate === dateParam) revealDayAgenda();
-  };
-
-  const updateCalendar = (input: { date?: string; range?: DashboardRangeValue }) => {
-    pendingAgendaDate.current = null;
+  const updateCalendar = (input: { date?: string; month?: string; range?: DashboardRangeValue }) => {
     const params = new URLSearchParams(searchParams.toString());
     params.set(CALENDAR_QUERY_KEYS.date, input.date ?? dateParam);
     params.set(CALENDAR_QUERY_KEYS.range, input.range ?? range);
+    if (input.month) params.set("month", input.month);
+    else if (input.date) params.delete("month");
     params.delete(CALENDAR_QUERY_KEYS.drawer);
     params.delete(CALENDAR_QUERY_KEYS.task);
     router.replace(`${pathname}?${params.toString()}`, { scroll: false });
@@ -161,9 +160,7 @@ export function CalendarClient({ initialDate, initialRange }: CalendarClientProp
       const refreshed = await createTask(values);
       showToast({
         title: "任务已创建",
-        description: refreshed
-          ? `“${values.title}” 已添加到 ${values.dueDate || dateParam}。`
-          : "任务已保存，但日历刷新失败，请稍后重试。",
+        description: refreshed ? `“${values.title}” 已保存。` : "任务已保存，但日历刷新失败，请稍后重试。",
         tone: refreshed ? "success" : "info",
       });
     } catch (error) {
@@ -233,79 +230,133 @@ export function CalendarClient({ initialDate, initialRange }: CalendarClientProp
     }
   };
 
-  if (error) {
+  const navigateWeek = (day: string) => {
+    weekPanel.current?.style.removeProperty("block-size");
+    updateCalendar({ date: day });
+  };
+  const toolbar = (
+    <CalendarToolbar
+      start={weekStart}
+      onWeek={(delta) => navigateWeek(formatTaskDateParam(addTaskDays(selectedDate, delta * 7)))}
+      onToday={() => navigateWeek(todayParam)}
+    />
+  );
+  const pickMonthDay = (day: string) => {
+    const panel = weekPanel.current;
+    if (panel && (day < formatTaskDateParam(weekStart) || day > formatTaskDateParam(addTaskDays(weekStart, 6)))) {
+      panel.style.blockSize = panel.getBoundingClientRect().height + "px";
+    }
+    updateCalendar({ date: day, month: formatTaskDateParam(month).slice(0, 7) });
+  };
+  if (error)
     return (
-      <section className="calendar-shell calendar-shell--empty">
-        <CalendarToolbar
-          date={selectedDate}
-          dateParam={dateParam}
-          range={range}
-          rangeLabel={rangeLabel}
-          isSyncing={false}
-          isAccountEmpty={false}
-          selectedTaskCount={selectedDaySummary.total}
-          selectedDoneCount={selectedDaySummary.done}
-          upcomingCount={upcomingTasks.length}
-          overdueCount={attentionCounts.overdueCount}
-          nearDueCount={attentionCounts.nearDueCount}
-          onDateChange={(nextDate) => updateCalendar({ date: formatTaskDateParam(nextDate) })}
-          onRangeChange={(nextRange) => updateCalendar({ range: nextRange })}
-        />
+      <section className="calendar-shell">
+        {toolbar}
         <DataEmptyState
           title="日历加载失败"
           description={error}
           action={
-            <button type="button" className="tesla-action tesla-action--secondary" onClick={() => void reload()}>
+            <button className="tesla-action tesla-action--secondary" onClick={() => void reload()}>
               重试加载
             </button>
           }
         />
       </section>
     );
-  }
-
   return (
-    <section className="calendar-shell">
-      <CalendarToolbar
-        date={selectedDate}
-        dateParam={dateParam}
-        range={range}
-        rangeLabel={rangeLabel}
-        isSyncing={isSyncing}
-        isAccountEmpty={isAccountEmpty}
-        selectedTaskCount={selectedDaySummary.total}
-        selectedDoneCount={selectedDaySummary.done}
-        upcomingCount={upcomingTasks.length}
-        overdueCount={attentionCounts.overdueCount}
-        nearDueCount={attentionCounts.nearDueCount}
-        onDateChange={(nextDate) => updateCalendar({ date: formatTaskDateParam(nextDate) })}
-        onRangeChange={(nextRange) => updateCalendar({ range: nextRange })}
-      />
-      {attention ? <CalendarAttentionBar attention={attention} /> : null}
-      <div className="calendar-layout-grid">
-        <CalendarMonthGrid days={monthDays} range={range} selectedDate={selectedDate} onSelectDay={handleSelectDay} />
+    <section className="calendar-shell calendar-planner">
+      {toolbar}
+      <div className="calendar-week-viewport" ref={weekPanel} data-lenis-prevent-wheel="true">
+        <CalendarWeek
+          start={weekStart}
+          today={todayParam}
+          selected={dateParam}
+          index={index}
+          loading={isLoading}
+          emptyWorkspace={isAccountEmpty}
+          onPick={navigateWeek}
+          onPreview={openTaskPreview}
+          onMore={(day) => {
+            navigateWeek(day);
+            const agenda = document.getElementById("calendar-day-agenda");
+            agenda?.focus({ preventScroll: true });
+            agenda?.scrollIntoView({ block: "nearest" });
+          }}
+        />
+      </div>
+      <div className="calendar-detail-grid">
+        <CalendarMonth
+          month={month}
+          selected={dateParam}
+          today={todayParam}
+          index={index}
+          onPick={pickMonthDay}
+          onMonth={(delta) =>
+            updateCalendar({
+              month: formatTaskDateParam(new Date(month.getFullYear(), month.getMonth() + delta, 1)).slice(0, 7),
+            })
+          }
+        />
         <CalendarDayAgenda
           date={selectedDate}
           dateParam={dateParam}
-          tasks={selectedDayTasks}
+          entries={entries}
           summary={selectedDaySummary}
           isLoading={isLoading}
           onCreateTask={handleCreateTask}
           onPreviewTask={openTaskPreview}
+          scheduleAction={
+            <CalendarScheduleExisting
+              key={"schedule-" + dateParam}
+              day={dateParam}
+              load={listUnscheduled}
+              onSchedule={async (candidate) => {
+                const task = await getCurrentTask(candidate.id);
+                if (!task || task.status === "done" || task.plannedDate)
+                  throw new Error("任务已变更，请重新选择待安排任务。");
+                await handleUpdateTask(task, {
+                  title: task.title,
+                  description: task.description,
+                  status: task.status,
+                  priority: task.priority,
+                  tags: task.tags.join(", "),
+                  dueDate: task.dueDate,
+                  plannedDate: dateParam,
+                });
+              }}
+            />
+          }
         />
       </div>
-      <div className="calendar-layout-grid">
-        {range !== DASHBOARD_RANGE_VALUES.today && !isAccountEmpty ? (
-          <CalendarUpcomingPanel
-            tasks={upcomingTasks}
-            range={range}
-            rangeLabel={rangeLabel}
-            selectedDate={selectedDate}
-            isSyncing={isSyncing}
-          />
-        ) : null}
-        <CalendarQuickLinks />
-      </div>
+      <details className="calendar-reminders card-surface">
+        <summary>
+          任务提醒与筛选 {attentionCounts.overdueCount > 0 && <small>{attentionCounts.overdueCount} 项已逾期</small>}
+        </summary>
+        {attention && <CalendarAttentionBar attention={attention} />}
+        <div className="calendar-reminder-range" role="group" aria-label="截止提醒范围">
+          {rangeOptions.map((option) => (
+            <button
+              key={option.value}
+              aria-pressed={option.value === range}
+              onClick={() => updateCalendar({ range: option.value })}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+        <div className="calendar-layout-grid">
+          {range !== "today" && !isAccountEmpty && (
+            <CalendarUpcomingPanel
+              tasks={upcomingTasks}
+              range={range}
+              rangeLabel={rangeLabel}
+              selectedDate={selectedDate}
+              isSyncing={isSyncing}
+            />
+          )}
+          <CalendarQuickLinks />
+        </div>
+      </details>
       <TaskQuickViewDialog
         task={previewTask}
         onExecuteEvolution={(task, command) => executeEvolution(task.id, command)}
@@ -315,138 +366,6 @@ export function CalendarClient({ initialDate, initialRange }: CalendarClientProp
         onDelete={handleDeleteTask}
       />
     </section>
-  );
-}
-
-function revealDayAgenda() {
-  if (!window.matchMedia("(max-width: 1023px)").matches) return;
-  const agenda = document.getElementById("calendar-day-agenda");
-  agenda?.focus({ preventScroll: true });
-  agenda?.scrollIntoView({ block: "start" });
-}
-
-export function CalendarToolbar({
-  date,
-  dateParam,
-  range,
-  rangeLabel,
-  isSyncing,
-  isAccountEmpty,
-  selectedTaskCount = 0,
-  selectedDoneCount = 0,
-  upcomingCount = 0,
-  overdueCount = 0,
-  nearDueCount = 0,
-  onDateChange,
-  onRangeChange,
-}: {
-  date: Date;
-  dateParam: string;
-  range: DashboardRangeValue;
-  rangeLabel: string;
-  isSyncing: boolean;
-  isAccountEmpty: boolean;
-  selectedTaskCount?: number;
-  selectedDoneCount?: number;
-  upcomingCount?: number;
-  overdueCount?: number;
-  nearDueCount?: number;
-  onDateChange: (date: Date) => void;
-  onRangeChange: (range: DashboardRangeValue) => void;
-}) {
-  const statusLabel = isSyncing ? "同步中" : isAccountEmpty ? "暂无任务" : null;
-  const selectedProgress = selectedTaskCount ? Math.round((selectedDoneCount / selectedTaskCount) * 100) : 0;
-  const hasRisk = !isSyncing && overdueCount > 0;
-  const hasNearDue = !hasRisk && !isSyncing && nearDueCount > 0;
-  const loadSummary = isSyncing
-    ? "正在同步日程"
-    : selectedTaskCount
-      ? `${selectedDoneCount}/${selectedTaskCount} 项完成${upcomingCount ? ` · ${upcomingCount} 项即将到期` : ""}`
-      : "当前日期暂无安排";
-
-  return (
-    <PageToolbar
-      accessibleTitle="日历"
-      className={
-        hasRisk ? "calendar-toolbar is-risk" : hasNearDue ? "calendar-toolbar is-near-due" : "calendar-toolbar"
-      }
-      context={
-        <div className="calendar-toolbar__context">
-          <div className="calendar-toolbar__identity">
-            <span className="calendar-toolbar__eyebrow">CALENDAR FLOW</span>
-            <strong>日程安排</strong>
-          </div>
-          <PageToolbarTemporalContext
-            rangeLabel={rangeLabel}
-            statusLabel={statusLabel ?? undefined}
-            trailing={
-              <Link
-                className="calendar-toolbar__date-context"
-                href={buildCalendarHref({ date: dateParam, range })}
-                aria-label={`${dateParam} ${rangeLabel}`}
-              >
-                <time dateTime={dateParam}>{dateParam}</time>
-              </Link>
-            }
-          />
-        </div>
-      }
-      controls={
-        <div className="calendar-toolbar__controls">
-          <div className="calendar-toolbar__load" aria-live="polite">
-            <span className="calendar-toolbar__load-meter" aria-hidden="true">
-              <span style={{ width: `${selectedProgress}%` }} />
-            </span>
-            <span className="calendar-toolbar__load-summary">{loadSummary}</span>
-            {hasRisk ? <b className="calendar-toolbar__risk-label">{overdueCount} 项逾期</b> : null}
-            {!hasRisk && hasNearDue ? <b className="calendar-toolbar__near-label">{nearDueCount} 项临近</b> : null}
-          </div>
-          <div className="calendar-range-tabs" role="group" aria-label="日历范围">
-            {rangeOptions.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                className={
-                  range === option.value ? "calendar-range-tabs__button is-active" : "calendar-range-tabs__button"
-                }
-                aria-pressed={range === option.value}
-                onClick={() => onRangeChange(option.value)}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-          <div className="calendar-date-nav" role="group" aria-label="日期切换">
-            <button
-              type="button"
-              className="page-toolbar__icon-button"
-              onClick={() => onDateChange(shiftCalendarMonth(date, -1))}
-              aria-label="上个月"
-              title="上个月"
-            >
-              <ChevronLeft aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="page-toolbar__control"
-              aria-label="回到今天"
-              onClick={() => onDateChange(new Date())}
-            >
-              今天
-            </button>
-            <button
-              type="button"
-              className="page-toolbar__icon-button"
-              onClick={() => onDateChange(shiftCalendarMonth(date, 1))}
-              aria-label="下个月"
-              title="下个月"
-            >
-              <ChevronRight aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      }
-    />
   );
 }
 
@@ -489,91 +408,6 @@ function CalendarAttentionBar({ attention }: { attention: CalendarAttention }) {
   );
 }
 
-function CalendarMonthGrid({
-  days,
-  range,
-  selectedDate,
-  onSelectDay,
-}: {
-  days: CalendarDay[];
-  range: DashboardRangeValue;
-  selectedDate: Date;
-  onSelectDay: (dateParam: string) => void;
-}) {
-  return (
-    <section className="calendar-panel calendar-month-panel card-surface" aria-labelledby="calendar-month-heading">
-      <div className="calendar-panel__head calendar-panel__head--inline">
-        <h2 id="calendar-month-heading">{formatCalendarMonth(selectedDate)}</h2>
-        <CalendarStatusLegend />
-      </div>
-      <div className="calendar-weekday-row" aria-hidden="true">
-        {weekdayLabels.map((label) => (
-          <span key={label}>{label}</span>
-        ))}
-      </div>
-      <div className="calendar-month-grid" aria-label={`${formatCalendarMonth(selectedDate)}日期`}>
-        {days.map((day) => (
-          <Link
-            key={day.dateParam}
-            href={buildCalendarHref({ date: day.dateParam, range })}
-            scroll={false}
-            prefetch={false}
-            onNavigate={() => onSelectDay(day.dateParam)}
-            data-calendar-date={day.dateParam}
-            className={[
-              "calendar-month-day",
-              day.isSelected ? "is-selected" : "",
-              day.isToday ? "is-today" : "",
-              day.isCurrentMonth ? "" : "is-outside-month",
-            ]
-              .filter(Boolean)
-              .join(" ")}
-            aria-current={day.isSelected ? "date" : undefined}
-            aria-label={formatCalendarDayAriaLabel(day)}
-          >
-            <time className="calendar-month-day__number" dateTime={day.dateParam}>
-              {day.dayLabel}
-            </time>
-            {day.summary.total ? (
-              <span className="calendar-month-day__summary" aria-hidden="true">
-                <span className="calendar-status-dots">
-                  {day.summary.statusDots.map((status) => (
-                    <span key={status} className={`calendar-status-dot calendar-status-dot--${status}`} />
-                  ))}
-                </span>
-                <small className="calendar-month-day__count">
-                  {day.summary.total}
-                  <span> 项</span>
-                </small>
-              </span>
-            ) : null}
-          </Link>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-const calendarStatusLegend: Array<{ status: CalendarStatus; label: string }> = [
-  { status: "done", label: "已完成" },
-  { status: "in_progress", label: "进行中" },
-  { status: "todo", label: "待开始" },
-  { status: "overdue", label: "已逾期" },
-];
-
-function CalendarStatusLegend() {
-  return (
-    <div className="calendar-status-legend" aria-label="任务状态图例">
-      {calendarStatusLegend.map((item) => (
-        <span key={item.status}>
-          <span className={`calendar-status-dot calendar-status-dot--${item.status}`} aria-hidden="true" />
-          {item.label}
-        </span>
-      ))}
-    </div>
-  );
-}
-
 function CalendarUpcomingPanel({
   tasks,
   range,
@@ -592,7 +426,11 @@ function CalendarUpcomingPanel({
       <div className="calendar-panel__head calendar-panel__head--inline">
         <div>
           <span className="calendar-eyebrow">截止提醒</span>
-          <h2>{rangeLabel}即将到期</h2>
+          <h2>近期截止</h2>
+          <small>
+            {rangeLabel} · {formatTaskDateParam(addTaskDays(selectedDate, 1))} 至{" "}
+            {formatTaskDateParam(addTaskDays(selectedDate, range === "all" ? 29 : 6))}
+          </small>
         </div>
         <Link href={buildCalendarTasksHref(formatTaskDateParam(selectedDate), range)}>查看全部</Link>
       </div>
@@ -658,26 +496,6 @@ function buildCalendarTasksHref(dateParam: string, range: DashboardRangeValue, i
 
   return buildTasksHref({ ...input, date: dateParam });
 }
-const weekdayLabels = ["一", "二", "三", "四", "五", "六", "日"];
-
-function buildMonthDays(selectedDate: Date, summaries: Record<string, CalendarDaySummary>): CalendarDay[] {
-  const start = getCalendarGridStart(selectedDate);
-  const today = startOfTaskDay(new Date());
-
-  return Array.from({ length: 42 }, (_, index) => {
-    const date = addTaskDays(start, index);
-    const dateParam = formatTaskDateParam(date);
-    return {
-      dateParam,
-      dayLabel: String(date.getDate()),
-      isToday: isSameCalendarDay(date, today),
-      isSelected: isSameCalendarDay(date, selectedDate),
-      isCurrentMonth: date.getMonth() === selectedDate.getMonth() && date.getFullYear() === selectedDate.getFullYear(),
-      summary: summaries[dateParam] ?? createEmptyCalendarDaySummary(),
-    };
-  });
-}
-
 function getCalendarGridStart(date: Date) {
   const monthStart = new Date(date.getFullYear(), date.getMonth(), 1);
   const mondayOffset = monthStart.getDay() === 0 ? 6 : monthStart.getDay() - 1;
@@ -756,40 +574,4 @@ function parseCalendarDate(value: string | null | undefined) {
   }
 
   return value;
-}
-
-function formatCalendarMonth(value: Date) {
-  return new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long" }).format(value);
-}
-
-function shiftCalendarMonth(value: Date, amount: number) {
-  const originalDay = value.getDate();
-  const target = new Date(value.getFullYear(), value.getMonth() + amount, 1);
-  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
-
-  target.setDate(Math.min(originalDay, lastDay));
-  return startOfTaskDay(target);
-}
-
-function isSameCalendarDay(left: Date, right: Date) {
-  return startOfTaskDay(left).getTime() === startOfTaskDay(right).getTime();
-}
-
-function createEmptyCalendarDaySummary(): CalendarDaySummary {
-  return { total: 0, done: 0, inProgress: 0, todo: 0, overdue: 0, statusDots: [] };
-}
-
-function formatCalendarDayAriaLabel(day: CalendarDay) {
-  const { summary } = day;
-  const dateLabel = `${day.dateParam}${day.isToday ? "，今天" : ""}${day.isCurrentMonth ? "" : "，非本月"}`;
-  if (!summary.total) return `${dateLabel}，无任务`;
-
-  const details = [
-    summary.done ? `已完成 ${summary.done} 项` : "",
-    summary.inProgress ? `进行中 ${summary.inProgress} 项` : "",
-    summary.todo ? `待开始 ${summary.todo} 项` : "",
-    summary.overdue ? `其中逾期 ${summary.overdue} 项` : "",
-  ].filter(Boolean);
-
-  return `${dateLabel}，共 ${summary.total} 项任务，${details.join("，")}`;
 }

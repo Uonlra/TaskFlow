@@ -137,6 +137,7 @@ function TaskQuickViewContent({
     priority: task.priority,
     tags: formatTagsInput(task.tags),
     dueDate: task.dueDate ?? "",
+    plannedDate: task.plannedDate ?? "",
   };
 
   const handleToggleComplete = async () => {
@@ -246,6 +247,12 @@ function TaskQuickViewContent({
           {!isReading && task.evolution ? <TaskEvolutionPreview evolution={task.evolution} /> : null}
 
           <dl className="task-quick-view-dialog__meta">
+            {task.plannedDate && (
+              <div>
+                <dt>计划执行日</dt>
+                <dd>{task.plannedDate}</dd>
+              </div>
+            )}
             <div>
               <dt>截止日期</dt>
               <dd className={`is-${dueMeta.tone}`}>{dueMeta.label}</dd>

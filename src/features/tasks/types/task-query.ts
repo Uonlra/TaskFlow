@@ -7,6 +7,8 @@ export type TaskRequestOptions = {
 export type TaskDueRangeQuery = {
   from: string;
   to: string;
+  calendarFrom?: string;
+  calendarTo?: string;
 };
 
 export type TaskAttentionCounts = {

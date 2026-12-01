@@ -83,6 +83,7 @@ export function TaskDetailPropertyList({
           {priorityLabel[task.priority]}
         </span>
       </TaskDetailProperty>
+      {task.plannedDate && <TaskDetailProperty label="计划执行日">{task.plannedDate}</TaskDetailProperty>}
       <TaskDetailProperty label="截止时间">
         <span className={`task-detail-due task-detail-due--${dueMeta.tone}`}>
           {formatDate(task.dueDate) || dueMeta.label}

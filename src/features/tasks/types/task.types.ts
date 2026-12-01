@@ -11,6 +11,7 @@ export type Task = {
   priority: TaskPriority;
   tags: string[];
   dueDate?: string;
+  plannedDate?: string;
   createdAt: string;
   updatedAt?: string;
   syncClientUpdatedAt?: string;

@@ -167,7 +167,7 @@ Windows x64 安装包由 electron-builder 生成，发布配置指向 GitHub Rel
 
 云端账户登录和任务同步为可选功能。登录不会自动上传本地任务；在设置中主动开启云同步后，未绑定账户的本地任务会加入当前账户并进入同步队列。联网后通过 `POST /api/tasks/sync` 回放，冲突按逻辑编辑时间处理。暂停同步或退出登录后，本地任务仍可查看、编辑，待下次连接同一账户后同步。切换云端账户会进入对应的独立工作区，原账户数据保留在本机，不会上传给新账户。已有旧版账户缓存也保留在原账户下，登录该账户并开启同步后可重新访问。托盘、快捷键和通知属于后续批次。
 
-部署同步 API 前，在 Appwrite 任务表中新增可选 `datetime` 字段 `syncClientUpdatedAt`，或运行 `pnpm appwrite:ensure-task-sync-column`（需要具有数据库结构写入权限的 `APPWRITE_API_KEY`）。确认字段状态为 `available` 后再部署代码；此字段用于区分桌面端离线编辑时间与 Appwrite 处理请求的时间。已有任务无需回填，缺少该字段时按 Appwrite 的 `$updatedAt` 比较。
+部署同步 API 前，运行 `pnpm appwrite:ensure-task-sync-column`（需要具有数据库结构写入权限的 `APPWRITE_API_KEY`）。脚本检查并创建可选 `datetime` 字段 `syncClientUpdatedAt`、`deletedAt` 和 `plannedDate`。字段变为 `available` 后先部署 API，再分发桌面端。执行日以日历日期读写，已有任务的执行日为空。桌面 SQLite 在首次打开时自动升级。旧版同步服务会拒绝含计划日期的新版写入，桌面保留这些待同步修改。
 
 ## 质量保障
 

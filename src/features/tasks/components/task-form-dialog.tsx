@@ -32,6 +32,7 @@ const createTaskDefaults: TaskFormValues = {
   priority: "medium",
   tags: "",
   dueDate: "",
+  plannedDate: "",
 };
 
 const CREATE_DRAFT_STORAGE_KEY = "u-task-create-draft";
@@ -266,7 +267,7 @@ export function TaskFormDialog({
     }
 
     reset(nextValues);
-    setShowPlanning(Boolean(initialValues || nextValues.dueDate || nextValues.tags));
+    setShowPlanning(Boolean(initialValues || nextValues.dueDate || nextValues.plannedDate || nextValues.tags));
     setCalendarMonth(startOfMonth(parseDateParam(nextValues.dueDate ?? "") ?? new Date()));
     setIsDateCalendarOpen(false);
     setCalendarPosition(null);
@@ -558,6 +559,20 @@ export function TaskFormDialog({
                           ))}
                         </div>
                       ) : null}
+
+                      <Field
+                        label="计划执行日"
+                        optional
+                        error={errors.plannedDate?.message}
+                        errorId={headingId + "-plan-error"}
+                      >
+                        <input
+                          type="date"
+                          className="task-field"
+                          {...register("plannedDate")}
+                          aria-invalid={Boolean(errors.plannedDate)}
+                        />
+                      </Field>
 
                       <section className="task-dialog__schedule" aria-labelledby={`${headingId}-due-date`}>
                         <div className="task-dialog__schedule-head">

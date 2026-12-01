@@ -193,6 +193,7 @@ export function TaskDetailClient({
     priority: task.priority,
     tags: formatTagsInput(task.tags),
     dueDate: task.dueDate ?? "",
+    plannedDate: task.plannedDate ?? "",
   };
   const handleDelete = async () => {
     try {

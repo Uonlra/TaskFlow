@@ -84,6 +84,46 @@ describe("同步删除和完整分页", () => {
 describe("listTasksByDueRange", () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it("月历与周视图各自按执行日或截止日查询，返回仅设置执行日的任务", async () => {
+    mocks.appwriteFetch
+      .mockResolvedValueOnce({
+        total: 1,
+        rows: [
+          {
+            $id: "plan",
+            $createdAt: "2026-08-01T00:00:00Z",
+            $updatedAt: "2026-08-01T00:00:00Z",
+            title: "执行",
+            description: "",
+            status: "todo",
+            priority: "medium",
+            plannedDate: "2026-10-02T00:00:00.000Z",
+          },
+        ],
+      })
+      .mockResolvedValue({ total: 0, rows: [] });
+    const result = await listTasksByDueRange("session", {
+      from: "2026-08-01",
+      to: "2026-09-12",
+      calendarFrom: "2026-10-01",
+      calendarTo: "2026-10-14",
+    });
+    expect(result.tasks[0]).toMatchObject({ id: "plan", plannedDate: "2026-10-02" });
+    const range = JSON.parse(mocks.appwriteFetch.mock.calls[0][0].searchParams.queries[0]);
+    expect(range.method).toBe("or");
+    expect(
+      range.values.map((pair: { values: { attribute: string; values: string[] }[] }) => [
+        pair.values[0].attribute,
+        pair.values[0].values[0].slice(0, 10),
+      ]),
+    ).toEqual([
+      ["plannedDate", "2026-08-01"],
+      ["dueDate", "2026-08-01"],
+      ["plannedDate", "2026-10-01"],
+      ["dueDate", "2026-10-01"],
+    ]);
+  });
+
   it("将日期边界映射为 Appwrite queries，并用轻量查询判断账号是否有任务", async () => {
     mocks.appwriteFetch
       .mockResolvedValueOnce({
