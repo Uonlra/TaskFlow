@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { DataEmptyState } from "@/shared/components/common/data-empty-state";
@@ -29,7 +29,8 @@ import {
   type DashboardRangeValue,
 } from "@/shared/lib/constants/query-params";
 import { useAuth } from "@/features/auth/providers/auth-provider";
-import { buildStatsTrend, getStatsRangeStart } from "@/features/stats/stats-trend";
+import { buildStatsTrend, formatStatsDateRange, getStatsRangeStart } from "@/features/stats/stats-trend";
+import { getTaskWeekEnd } from "@/features/tasks/utils/task-date-filters";
 import { useTaskStore } from "@/features/tasks/store/task-store";
 
 type StatsClientProps = {
@@ -42,6 +43,23 @@ const rangeOptions: Array<{ value: DashboardRangeValue; label: string }> = [
   { value: DASHBOARD_RANGE_VALUES.all, label: "全部" },
 ];
 
+// Date ranges roll over at local midnight. Today's trend also gains a bucket every four hours.
+function getStatsClockBucket() {
+  const now = new Date();
+  return now.setHours(Math.floor(now.getHours() / 4) * 4, 0, 0, 0);
+}
+
+function subscribeStatsClock(onChange: () => void) {
+  const timer = window.setInterval(onChange, 30_000);
+  document.addEventListener("visibilitychange", onChange);
+  return () => {
+    window.clearInterval(timer);
+    document.removeEventListener("visibilitychange", onChange);
+  };
+}
+
+const getServerClockBucket = () => null;
+
 export function StatsClient({ initialRange }: StatsClientProps) {
   const { user, isConfigured, isLoading: isAuthLoading } = useAuth();
   const router = useRouter();
@@ -53,6 +71,7 @@ export function StatsClient({ initialRange }: StatsClientProps) {
   const lastLoadedUserId = useTaskStore((state) => state.lastLoadedUserId);
   const syncTasks = useTaskStore((state) => state.syncTasks);
   const range = parseStatsRange(searchParams.get(STATS_QUERY_KEYS.range) ?? initialRange);
+  const clockBucket = useSyncExternalStore(subscribeStatsClock, getStatsClockBucket, getServerClockBucket);
 
   useEffect(() => {
     if (isConfigured && !isLoading && !taskError && user?.id && lastLoadedUserId !== user.id) {
@@ -61,13 +80,19 @@ export function StatsClient({ initialRange }: StatsClientProps) {
   }, [isConfigured, isLoading, taskError, lastLoadedUserId, syncTasks, user?.id]);
 
   const isSyncing = isAuthLoading || isLoading || Boolean(isConfigured && user && lastLoadedUserId !== user.id);
-  const { stats, trend } = useMemo(() => {
+  const report = useMemo(() => {
+    if (clockBucket === null) return null;
     const now = new Date();
+    const start = getStatsRangeStart(range, now);
+    const end = range === "week" ? getTaskWeekEnd(now) : now;
+    const trend = buildStatsTrend(tasks, range, now);
     return {
-      stats: buildDashboardStats(tasks, { range, referenceDate: getStatsRangeStart(range, now), trendDays: 0 }),
-      trend: buildStatsTrend(tasks, range, now),
+      stats: buildDashboardStats(tasks, { range, referenceDate: start, trendDays: 0 }),
+      trend,
+      scopeLabel: range === "all" ? "全部时间" : formatStatsDateRange(start, end),
+      trendDates: formatStatsDateRange(trend.startDate, now),
     };
-  }, [range, tasks]);
+  }, [range, tasks, clockBucket]);
   const rangeLabel = rangeOptions.find((item) => item.value === range)?.label ?? "本周";
 
   const handleRangeChange = (nextRange: DashboardRangeValue) => {
@@ -89,7 +114,7 @@ export function StatsClient({ initialRange }: StatsClientProps) {
         }
       />
     );
-  } else if (isSyncing) {
+  } else if (isSyncing || !report) {
     emptyState = <DataEmptyState title="正在加载统计" description="正在汇总当前工作区的任务数据。" />;
   } else if (!tasks.length) {
     emptyState = (
@@ -99,7 +124,7 @@ export function StatsClient({ initialRange }: StatsClientProps) {
         action={<Link href="/tasks">去任务页</Link>}
       />
     );
-  } else if (!stats.totalCount) {
+  } else if (!report.stats.totalCount) {
     emptyState = (
       <DataEmptyState
         title={`${rangeLabel}暂无任务`}
@@ -117,52 +142,37 @@ export function StatsClient({ initialRange }: StatsClientProps) {
 
   return (
     <section className="stats-shell">
-      <StatsToolbar range={range} onRangeChange={handleRangeChange} />
-      {emptyState ?? (
-        <>
-          <StatsOverview stats={stats} />
-          <StatsTrendSection points={trend.points} intervalLabel={trend.intervalLabel} rangeLabel={rangeLabel} />
-          <div className="stats-distribution-grid">
-            <StatsStatusSection items={stats.statusDistribution} />
-            <StatsPrioritySection items={stats.priorityDistribution} />
-            <StatsTagSection items={stats.tagTop} />
-          </div>
-          {stats.overdueRisk.some((row) => row.count > 0) ? <StatsRiskSection rows={stats.overdueRisk} /> : null}
-        </>
-      )}
+      <StatsToolbar range={range} scopeLabel={report?.scopeLabel ?? rangeLabel} onRangeChange={handleRangeChange} />
+      {emptyState ??
+        (report && (
+          <>
+            <StatsTrendSection
+              points={report.trend.points}
+              intervalLabel={report.trend.intervalLabel}
+              dateLabel={report.trendDates}
+            />
+            <StatsOverview stats={report.stats} />
+            <div className="stats-distribution-grid">
+              <StatsStatusSection items={report.stats.statusDistribution} total={report.stats.totalCount} />
+              <StatsPrioritySection items={report.stats.priorityDistribution} />
+              <StatsTagSection items={report.stats.tagTop} />
+            </div>
+            {report.stats.overdueRisk.some((row) => row.count > 0) ? (
+              <StatsRiskSection rows={report.stats.overdueRisk} />
+            ) : null}
+          </>
+        ))}
     </section>
-  );
-}
-
-function StatsRangeTabs({
-  range,
-  onRangeChange,
-}: {
-  range: DashboardRangeValue;
-  onRangeChange: (range: DashboardRangeValue) => void;
-}) {
-  return (
-    <div className="stats-range-tabs" role="group" aria-label="统计范围">
-      {rangeOptions.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          className={range === option.value ? "stats-range-tabs__button is-active" : "stats-range-tabs__button"}
-          aria-pressed={range === option.value}
-          onClick={() => onRangeChange(option.value)}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
   );
 }
 
 export function StatsToolbar({
   range,
+  scopeLabel,
   onRangeChange,
 }: {
   range: DashboardRangeValue;
+  scopeLabel: string;
   onRangeChange: (range: DashboardRangeValue) => void;
 }) {
   return (
@@ -170,11 +180,29 @@ export function StatsToolbar({
       accessibleTitle="统计"
       className="stats-toolbar"
       context={
-        <strong className="stats-toolbar__title" aria-hidden="true">
-          统计
-        </strong>
+        <>
+          <strong className="stats-toolbar__title" aria-hidden="true">
+            统计
+          </strong>
+          <span className="stats-toolbar__scope" aria-live="polite">
+            {scopeLabel}
+          </span>
+        </>
       }
-      controls={<StatsRangeTabs range={range} onRangeChange={onRangeChange} />}
+      controls={
+        <select
+          className="page-toolbar__control stats-toolbar__range"
+          aria-label="统计范围"
+          value={range}
+          onChange={(event) => onRangeChange(parseStatsRange(event.target.value))}
+        >
+          {rangeOptions.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      }
     />
   );
 }
@@ -186,6 +214,10 @@ function StatsOverview({
 }) {
   return (
     <section className="stats-overview card-surface" aria-label="关键指标">
+      <div className="stats-panel__head">
+        <h2>范围内任务进度</h2>
+        <span>按创建、更新、完成或截止日期纳入</span>
+      </div>
       <dl>
         <div>
           <dt>已完成</dt>
@@ -210,33 +242,28 @@ function StatsOverview({
 function StatsTrendSection({
   points,
   intervalLabel,
-  rangeLabel,
+  dateLabel,
 }: {
   points: DashboardTrendPoint[];
   intervalLabel: string;
-  rangeLabel: string;
+  dateLabel: string;
 }) {
-  const total = points.reduce(
-    (sum, point) => ({
-      created: sum.created + point.created,
-      completed: sum.completed + point.completed,
-    }),
-    { created: 0, completed: 0 },
-  );
+  const created = points.reduce((sum, point) => sum + point.created, 0);
+  const completed = points.reduce((sum, point) => sum + point.completed, 0);
 
   return (
     <section className="stats-panel stats-panel--trend card-surface" aria-labelledby="stats-trend-heading">
       <div className="stats-panel__head">
         <h2 id="stats-trend-heading">新增与完成趋势</h2>
         <span>
-          {rangeLabel} · {intervalLabel}
+          {points.length ? `${dateLabel} · ` : ""}截至当前 · {intervalLabel}
         </span>
       </div>
       {points.length ? (
         <EChartsClient
           className="stats-echart stats-echart--large"
-          ariaLabel={`统计趋势图，${rangeLabel}新增 ${total.created} 项，完成 ${total.completed} 项`}
-          option={buildTaskComparisonOption(points)}
+          ariaLabel={`统计趋势图，${dateLabel}新增 ${created} 项，完成 ${completed} 项`}
+          option={buildTaskComparisonOption(points, { created, completed })}
         />
       ) : (
         <DataEmptyState
@@ -249,21 +276,26 @@ function StatsTrendSection({
   );
 }
 
-function StatsStatusSection({ items }: { items: Array<DashboardDistributionItem<TaskStatus>> }) {
+function StatsStatusSection({ items, total }: { items: Array<DashboardDistributionItem<TaskStatus>>; total: number }) {
   return (
     <section className="stats-panel card-surface">
       <div className="stats-panel__head">
         <h2>状态分布</h2>
       </div>
-      <EChartsClient
-        className="stats-echart stats-echart--status"
-        ariaLabel="状态分布图"
-        option={buildTaskStatusOption(items)}
-        getClickHref={(params) => {
-          const item = findDistributionItemByChartName(items, params);
-          return item ? buildTasksHref({ status: item.value }) : undefined;
-        }}
-      />
+      <div className="stats-status-chart">
+        <EChartsClient
+          className="stats-echart stats-echart--status"
+          ariaLabel={`状态分布图，共 ${total} 项`}
+          option={buildTaskStatusOption(items)}
+          getClickHref={(params) => {
+            const item = findDistributionItemByChartName(items, params);
+            return item ? buildTasksHref({ status: item.value }) : undefined;
+          }}
+        />
+        <span className="stats-status-chart__total" aria-hidden="true">
+          <strong>{total}</strong>项任务
+        </span>
+      </div>
       <ul className="stats-status-legend" aria-label="各状态任务数">
         {items.map((item) => (
           <li key={item.value}>

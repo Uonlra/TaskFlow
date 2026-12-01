@@ -113,7 +113,7 @@ function buildMotionSafeOption(option: EChartsOption): EChartsOption {
     : option;
 }
 
-function buildChartThemeOption(isDark: boolean, option?: EChartsOption): EChartsOption {
+function buildChartThemeOption(isDark: boolean, option: EChartsOption): EChartsOption {
   const foreground = isDark ? "#d3d8df" : "#111827";
   const muted = isDark ? "#a5adb8" : "#64748b";
   const border = isDark ? "#303640" : "#e5e7eb";
@@ -121,7 +121,7 @@ function buildChartThemeOption(isDark: boolean, option?: EChartsOption): ECharts
 
   return {
     textStyle: { color: muted },
-    ...(option && "legend" in option ? { legend: { textStyle: { color: muted } } } : {}),
+    ...(option.legend ? { legend: { textStyle: { color: muted } } } : {}),
     tooltip: {
       confine: true,
       backgroundColor: surface,
@@ -133,14 +133,13 @@ function buildChartThemeOption(isDark: boolean, option?: EChartsOption): ECharts
         crossStyle: { color: muted },
       },
     },
-    xAxis: {
-      axisLabel: { color: muted },
-      axisLine: { lineStyle: { color: border } },
-    },
-    yAxis: {
-      axisLabel: { color: muted },
-      axisLine: { lineStyle: { color: border } },
-      splitLine: { lineStyle: { color: border } },
-    },
+    ...(option.xAxis && { xAxis: { axisLabel: { color: muted }, axisLine: { lineStyle: { color: border } } } }),
+    ...(option.yAxis && {
+      yAxis: {
+        axisLabel: { color: muted },
+        axisLine: { lineStyle: { color: border } },
+        splitLine: { lineStyle: { color: border } },
+      },
+    }),
   };
 }

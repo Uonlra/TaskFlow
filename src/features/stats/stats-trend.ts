@@ -1,6 +1,6 @@
 import type { Task } from "@/features/tasks/types/task.types";
 import type { DashboardAnalyticsRange, DashboardTrendPoint } from "@/features/tasks/utils/task-analytics";
-import { getTaskWeekStart, startOfTaskDay } from "@/features/tasks/utils/task-date-filters";
+import { formatTaskDateParam, getTaskWeekStart, startOfTaskDay } from "@/features/tasks/utils/task-date-filters";
 
 type TrendInterval = "four-hours" | "day" | "month" | "year";
 type TrendEvent = { date: Date; kind: "created" | "completed" };
@@ -15,6 +15,13 @@ const intervalLabels: Record<TrendInterval, string> = {
 
 export function getStatsRangeStart(range: DashboardAnalyticsRange, now: Date) {
   return range === "week" ? getTaskWeekStart(now) : startOfTaskDay(now);
+}
+
+export function formatStatsDateRange(start: Date, end: Date) {
+  const first = formatTaskDateParam(start).replaceAll("-", "/");
+  const last = formatTaskDateParam(end).replaceAll("-", "/");
+  if (first === last) return first;
+  return `${first}–${start.getFullYear() === end.getFullYear() ? last.slice(5) : last}`;
 }
 
 export function buildStatsTrend(tasks: Task[], range: DashboardAnalyticsRange, now: Date) {
@@ -37,7 +44,8 @@ export function buildStatsTrend(tasks: Task[], range: DashboardAnalyticsRange, n
   }
 
   const interval = getTrendInterval(range, earliest, now);
-  if (!events.length) return { points: [], intervalLabel: intervalLabels[interval] };
+  const startDate = range === "all" ? earliest : rangeStart;
+  if (!events.length) return { points: [], intervalLabel: intervalLabels[interval], startDate };
 
   const counts = new Map<number, { created: number; completed: number }>();
   for (const { date, kind } of events) {
@@ -48,7 +56,7 @@ export function buildStatsTrend(tasks: Task[], range: DashboardAnalyticsRange, n
   }
 
   const points: DashboardTrendPoint[] = [];
-  const first = getBucketKey(range === "all" ? earliest : rangeStart, interval);
+  const first = getBucketKey(startDate, interval);
   const last = getBucketKey(now, interval);
   for (let key = first; key <= last; key += 1) {
     points.push({
@@ -57,7 +65,7 @@ export function buildStatsTrend(tasks: Task[], range: DashboardAnalyticsRange, n
       ...(counts.get(key) ?? { created: 0, completed: 0 }),
     });
   }
-  return { points, intervalLabel: intervalLabels[interval] };
+  return { points, intervalLabel: intervalLabels[interval], startDate };
 }
 
 function getTrendInterval(range: DashboardAnalyticsRange, first: Date, last: Date): TrendInterval {

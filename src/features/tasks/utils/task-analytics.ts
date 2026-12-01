@@ -104,7 +104,7 @@ const priorityLabels: Record<TaskPriority, string> = {
   low: "低优先级",
 };
 
-const statusColors: Record<TaskStatus, string> = {
+export const taskStatusColors: Record<TaskStatus, string> = {
   todo: "#9ca3af",
   in_progress: "#3e6ae1",
   done: "#10b981",
@@ -228,7 +228,7 @@ export function buildStatusDistribution(tasks: Task[]): Array<DashboardDistribut
     label: statusLabels[status],
     count: counts[status],
     ratio: getRatio(counts[status], tasks.length),
-    color: statusColors[status],
+    color: taskStatusColors[status],
   }));
 }
 

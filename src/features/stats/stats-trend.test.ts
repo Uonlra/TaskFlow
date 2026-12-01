@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Task } from "@/features/tasks/types/task.types";
-import { buildStatsTrend } from "@/features/stats/stats-trend";
+import { buildStatsTrend, formatStatsDateRange } from "@/features/stats/stats-trend";
 
 const today = new Date(2026, 10, 26, 14);
 
@@ -19,6 +19,11 @@ function task(createdAt: Date, completedAt?: Date): Task {
 }
 
 describe("buildStatsTrend", () => {
+  it("跨年范围显示两个年份，单日只显示一次日期", () => {
+    expect(formatStatsDateRange(new Date(2025, 11, 29), new Date(2026, 0, 4))).toBe("2025/12/29–2026/01/04");
+    expect(formatStatsDateRange(today, today)).toBe("2026/11/26");
+  });
+
   it("本周从周一开始，分别汇总跨周任务的新增和完成时间", () => {
     const trend = buildStatsTrend(
       [
