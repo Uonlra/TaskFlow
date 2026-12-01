@@ -6,6 +6,7 @@ import type {
   DashboardTrendPoint,
 } from "@/features/tasks/utils/task-analytics";
 import type { TaskPriority, TaskStatus } from "@/features/tasks/types/task.types";
+import { taskStatusColors } from "@/features/tasks/utils/task-analytics";
 
 export function buildTaskTrendOption(trend: DashboardTrendPoint[], options: { sparse?: boolean } = {}): EChartsOption {
   const maxValue = Math.max(0, ...trend.flatMap((point) => [point.completed, point.created]));
@@ -96,11 +97,21 @@ export function buildTaskTrendOption(trend: DashboardTrendPoint[], options: { sp
   };
 }
 
-export function buildTaskComparisonOption(points: DashboardTrendPoint[]): EChartsOption {
+export function buildTaskComparisonOption(
+  points: DashboardTrendPoint[],
+  totals: { created: number; completed: number },
+): EChartsOption {
   return {
-    color: ["#7c8ca5", "#3e6ae1"],
-    grid: { top: 36, right: 16, bottom: 28, left: 42 },
-    legend: { top: 0, right: 12, itemWidth: 12, itemHeight: 8 },
+    color: ["#738297", taskStatusColors.done],
+    grid: { top: 40, right: 12, bottom: 26, left: 36 },
+    legend: {
+      top: 0,
+      right: 0,
+      itemGap: 16,
+      itemWidth: 10,
+      itemHeight: 8,
+      formatter: (name) => `${name}  ${name === "新增" ? totals.created : totals.completed} 项`,
+    },
     tooltip: { trigger: "axis", ...tooltipBase, axisPointer: { type: "shadow" }, formatter: formatAxisTooltip },
     xAxis: {
       type: "category",
@@ -108,7 +119,7 @@ export function buildTaskComparisonOption(points: DashboardTrendPoint[]): EChart
       axisTick: { show: false },
       axisLabel: { hideOverlap: true, fontSize: 11 },
     },
-    yAxis: { type: "value", minInterval: 1, axisLabel: { fontSize: 11 } },
+    yAxis: { type: "value", name: "项", minInterval: 1, splitNumber: 3, axisLabel: { fontSize: 11 } },
     series: [
       { name: "新增", type: "bar", barMaxWidth: 16, data: points.map((point) => point.created) },
       { name: "完成", type: "bar", barMaxWidth: 16, data: points.map((point) => point.completed) },
@@ -128,8 +139,8 @@ export function buildTaskStatusOption(items: Array<DashboardDistributionItem<Tas
       {
         name: "任务状态",
         type: "pie",
-        radius: ["58%", "78%"],
-        center: ["50%", "52%"],
+        radius: ["67%", "85%"],
+        center: ["50%", "50%"],
         avoidLabelOverlap: true,
         label: {
           show: false,
@@ -147,70 +158,14 @@ export function buildTaskStatusOption(items: Array<DashboardDistributionItem<Tas
 }
 
 export function buildTaskPriorityOption(items: Array<DashboardDistributionItem<TaskPriority>>): EChartsOption {
-  return {
-    color: items.map((item) => item.color),
-    tooltip: {
-      trigger: "item",
-      ...tooltipBase,
-      formatter: formatItemTooltip,
-    },
-    grid: {
-      top: 10,
-      right: 8,
-      bottom: 28,
-      left: 28,
-    },
-    xAxis: {
-      type: "category",
-      data: items.map((item) => item.label.replace("优先级", "")),
-      axisTick: {
-        show: false,
-      },
-      axisLine: {
-        lineStyle: {
-          color: "#e5e7eb",
-        },
-      },
-      axisLabel: {
-        color: "#64748b",
-        fontSize: 12,
-      },
-    },
-    yAxis: {
-      type: "value",
-      minInterval: 1,
-      splitLine: {
-        lineStyle: {
-          color: "rgba(226,232,240,0.72)",
-        },
-      },
-      axisLabel: {
-        color: "#64748b",
-        fontSize: 12,
-      },
-    },
-    series: [
-      {
-        name: "任务数",
-        type: "bar",
-        barWidth: 22,
-        itemStyle: {
-          borderRadius: [6, 6, 2, 2],
-        },
-        data: items.map((item) => ({
-          name: item.label.replace("优先级", ""),
-          value: item.count,
-          itemStyle: {
-            color: item.color,
-            opacity: item.count > 0 ? 1 : 0.24,
-          },
-        })),
-      },
-    ],
-  };
+  return buildTaskCountBars(items);
 }
 
 export function buildTaskTagTopOption(items: DashboardTagTopItem[]): EChartsOption {
+  return buildTaskCountBars(items.map((item) => ({ ...item, label: item.tag })));
+}
+
+function buildTaskCountBars(items: Array<{ label: string; count: number; color: string }>): EChartsOption {
   const maxCount = Math.max(1, ...items.map((item) => item.count));
 
   return {
@@ -221,19 +176,19 @@ export function buildTaskTagTopOption(items: DashboardTagTopItem[]): EChartsOpti
     },
     grid: {
       top: 8,
-      right: 16,
+      right: 12 + String(maxCount).length * 8,
       bottom: 8,
-      left: 76,
+      left: 72,
     },
     xAxis: {
       type: "value",
       show: false,
-      max: Math.max(3, maxCount + 1),
+      max: maxCount,
     },
     yAxis: {
       type: "category",
       inverse: true,
-      data: items.map((item) => item.tag),
+      data: items.map((item) => item.label),
       axisTick: {
         show: false,
       },
@@ -255,14 +210,14 @@ export function buildTaskTagTopOption(items: DashboardTagTopItem[]): EChartsOpti
         label: {
           show: true,
           position: "right",
-          color: "#64748b",
+          color: "#758296",
           fontSize: 12,
         },
         itemStyle: {
           borderRadius: 999,
         },
         data: items.map((item) => ({
-          name: item.tag,
+          name: item.label,
           value: item.count,
           itemStyle: {
             color: item.color,
