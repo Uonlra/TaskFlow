@@ -78,6 +78,15 @@ function upsertOperation(overrides: Record<string, unknown> = {}) {
 }
 
 describe("/api/tasks/sync", () => {
+  it.each(["2026-10-30", ""])("独立传递计划执行日的设置和清空 %j", async (plannedDate) => {
+    const operation = upsertOperation();
+    const payload = { ...operation.payload, plannedDate };
+    mocks.getTask.mockResolvedValue({ ...payload, updatedAt: "2026-10-29T09:00:00.000Z" });
+    mocks.updateTask.mockResolvedValue(payload);
+    const response = await POST(requestFor([{ ...operation, operation: "upsertWithPlan", payload }]));
+    expect((await response.json()).results[0].status).toBe("applied");
+    expect(mocks.updateTask.mock.calls[0][2]).toMatchObject({ plannedDate, dueDate: "2026-10-31" });
+  });
   it("历史分叉即使本地时间更新也不能覆盖，历史已包含则安全确认", async () => {
     const base: Task = {
       id: "task-1",

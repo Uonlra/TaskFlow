@@ -286,6 +286,7 @@ function createGuestTask(input: TaskFormValues): Task {
     priority: input.priority,
     tags: parseTagsInput(input.tags),
     dueDate: input.dueDate || undefined,
+    plannedDate: input.plannedDate || undefined,
     createdAt: now,
     updatedAt: now,
     completedAt: input.status === "done" ? now : undefined,
@@ -304,6 +305,7 @@ function updateGuestTask(task: Task, input: TaskFormValues): Task {
     priority: input.priority,
     tags: parseTagsInput(input.tags),
     dueDate: input.dueDate || undefined,
+    plannedDate: input.plannedDate === undefined ? task.plannedDate : input.plannedDate || undefined,
     updatedAt,
     completedAt: input.status === "done" ? (task.completedAt ?? updatedAt) : undefined,
   };
@@ -328,6 +330,7 @@ function taskToFormValues(task: Task): TaskFormValues {
     priority: task.priority,
     tags: task.tags.join(", "),
     dueDate: task.dueDate ?? "",
+    plannedDate: task.plannedDate,
     ...(task.evolution ? { evolution: task.evolution } : {}),
   };
 }

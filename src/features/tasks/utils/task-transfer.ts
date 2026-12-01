@@ -48,6 +48,7 @@ export function createTaskExportPayload(tasks: Task[]): TaskExportPayload {
       priority: task.priority,
       tags: task.tags.join(", "),
       dueDate: task.dueDate ?? "",
+      ...(task.plannedDate ? { plannedDate: task.plannedDate } : {}),
       ...(task.evolution ? { evolution: parseTaskEvolution(task.evolution, task.id) } : {}),
     })),
   };

@@ -27,18 +27,23 @@ type RemoteState = {
   error: string | null;
 };
 
-export function useCalendarTasks({ from, to }: TaskDueRangeQuery) {
+export function useCalendarTasks({ from, to, calendarFrom, calendarTo }: TaskDueRangeQuery) {
   const isDesktop = useDesktopRuntime();
   const { user, isConfigured, isLoading: isAuthLoading } = useAuth();
   const userId = user?.id;
   const isGuest = !isAuthLoading && (!userId || isDesktop);
   const storeTasks = useTaskStore((state) => state.tasks);
+  const storeLoading = useTaskStore((state) => state.isLoading);
+  const storeError = useTaskStore((state) => state.error);
   const createTask = useTaskStore((state) => state.createTaskAsync);
   const updateTask = useTaskStore((state) => state.updateTask);
   const updateTaskStatus = useTaskStore((state) => state.updateTaskStatus);
   const deleteTask = useTaskStore((state) => state.deleteTask);
   const executeEvolution = useTaskStore((state) => state.executeEvolution);
-  const key = !isDesktop && !isAuthLoading && isConfigured && userId ? JSON.stringify([userId, from, to]) : null;
+  const key =
+    !isDesktop && !isAuthLoading && isConfigured && userId
+      ? JSON.stringify([userId, from, to, calendarFrom, calendarTo])
+      : null;
   const [remoteState, setRemoteState] = useState<RemoteState | null>(null);
   const activeScope = useRef<string | null>(null);
   const activeRequest = useRef<AbortController | null>(null);
@@ -52,7 +57,10 @@ export function useCalendarTasks({ from, to }: TaskDueRangeQuery) {
     const controller = new AbortController();
     activeRequest.current = controller;
     try {
-      const data = await getTaskRepository(userId).listByDueRange({ from, to }, { signal: controller.signal });
+      const data = await getTaskRepository(userId).listByDueRange(
+        { from, to, ...(calendarFrom && calendarTo ? { calendarFrom, calendarTo } : {}) },
+        { signal: controller.signal },
+      );
       if (controller.signal.aborted) return null;
       return { key, data, isLoading: false, error: null };
     } catch (error) {
@@ -64,7 +72,7 @@ export function useCalendarTasks({ from, to }: TaskDueRangeQuery) {
         error: getWorkspaceErrorMessage(error, "日历任务暂时无法加载，请稍后重试。"),
       };
     }
-  }, [from, to, key, userId]);
+  }, [from, to, calendarFrom, calendarTo, key, userId]);
 
   const commit = useCallback((next: RemoteState | null) => {
     if (!next || activeScope.current !== next.key) return false;
@@ -118,9 +126,17 @@ export function useCalendarTasks({ from, to }: TaskDueRangeQuery) {
 
   return {
     ...data,
-    isLoading: isAuthLoading || (!isGuest && (!current || current.isLoading)),
-    error: isGuest ? null : (current?.error ?? null),
-    reload,
+    isLoading: isAuthLoading || (isDesktop && storeLoading) || (!isGuest && (!current || current.isLoading)),
+    error: isDesktop ? storeError : isGuest ? null : (current?.error ?? null),
+    reload: isDesktop ? () => useTaskStore.getState().syncTasks(userId) : reload,
+    getCurrentTask: async (id: string) =>
+      isGuest && !isDesktop
+        ? useTaskStore.getState().tasks.find((task) => task.id === id)
+        : getTaskRepository(userId).get(id),
+    listUnscheduled: async () => {
+      const all = isGuest ? storeTasks : await getTaskRepository(userId).list();
+      return all.filter((task) => !task.plannedDate && task.status !== "done");
+    },
     createTask: async (values: TaskFormValues) => {
       await createTask(values, userId);
       return reload();

@@ -76,7 +76,14 @@ async function runDesktopSyncQueue(accountId: string) {
   try {
     payload = await requestJson<DesktopSyncResponse>("/api/tasks/sync", {
       method: "POST",
-      body: { operations },
+      // Older servers strip unknown task fields. They reject this operation before acknowledging a lost date.
+      body: {
+        operations: operations.map((op) =>
+          op.operation === "upsert" && op.payload && typeof op.payload === "object" && "plannedDate" in op.payload
+            ? { ...op, operation: "upsertWithPlan" }
+            : op,
+        ),
+      },
     });
   } catch (error) {
     await recordFailures(bridge, accountId, operations, error);

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { orderTaskTransfers } from "@/features/tasks/utils/task-transfer-order";
+import { plannedDateSchema } from "@/features/tasks/schemas/task-schema";
 import { z } from "zod";
 import { parseTaskEvolution, assertEvolutionExtension } from "@/features/tasks/domain/task-evolution-storage";
 import { TaskEvolutionError } from "@/features/tasks/domain/task-evolution";
@@ -35,6 +36,7 @@ const syncTaskPayloadSchema = z.object({
   priority: taskPrioritySchema,
   tags: z.union([z.array(z.string()), z.string()]).optional(),
   dueDate: z.string().optional(),
+  plannedDate: plannedDateSchema,
   evolution: taskEvolutionSnapshotSchema.optional(),
 });
 
@@ -42,7 +44,7 @@ const syncOperationSchema = z.object({
   operationId: z.string().min(1),
   accountId: z.string().min(1),
   taskId: z.string().min(1),
-  operation: z.enum(["upsert", "delete"]),
+  operation: z.enum(["upsert", "upsertWithPlan", "delete"]),
   payload: z.unknown(),
   clientUpdatedAt: syncDateSchema,
 });

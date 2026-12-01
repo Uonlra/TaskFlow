@@ -5,7 +5,7 @@
 - `hooks/use-calendar-tasks.ts`：提供任务、提醒数量、加载状态、重试和任务操作。
 - `utils/calendar-task-summary.ts`：纯函数形式的每日汇总。
 
-访客任务直接派生自任务 Store；账户日历数据通过 `RemoteTaskRepository.listByDueRange` 加载。
+桌面与访客日历从任务 Store 读取。账户日历通过 `RemoteTaskRepository.listByDueRange` 同时查询月历与七天窗口，按执行日或截止日命中，分页读取并按任务归入对应日期。同日执行、截止的任务仅显示一次。提醒继续根据截止日计算。
 创建、编辑、完成和删除统一调用 Store 的任务操作，使已加载的其他页面也能获得更新，再刷新日历查询。
 
 账户查询以用户 ID 和日期范围区分。切换月份、切换账户或卸载时取消旧请求，并忽略迟到的响应。

@@ -1,5 +1,6 @@
 import type { Task, TaskStatus } from "@/features/tasks/types/task.types";
-import { formatTaskDateParam, parseTaskDueDate, startOfTaskDay } from "@/features/tasks/utils/task-date-filters";
+import { formatTaskDateParam } from "@/features/tasks/utils/task-date-filters";
+import { indexCalendarTasks, type CalendarEntry } from "./calendar-plan";
 
 export type CalendarStatus = TaskStatus | "overdue";
 
@@ -15,15 +16,15 @@ export type CalendarDaySummary = {
 const statusOrder: CalendarStatus[] = ["overdue", "in_progress", "todo", "done"];
 
 export function buildCalendarTaskSummaries(tasks: Task[], today: Date = new Date()) {
-  const summaries: Record<string, CalendarDaySummary> = {};
-  const todayTimestamp = startOfTaskDay(today).getTime();
+  return Object.fromEntries(
+    Array.from(indexCalendarTasks(tasks), ([day, entries]) => [day, summarizeCalendarDay(entries, today)]),
+  );
+}
 
-  tasks.forEach((task) => {
-    const dueDate = parseTaskDueDate(task);
-    if (!dueDate) return;
-
-    const dateParam = formatTaskDateParam(dueDate);
-    const summary = summaries[dateParam] ?? createEmptySummary();
+export function summarizeCalendarDay(entries: CalendarEntry[], today: Date) {
+  const summary = createEmptySummary();
+  const todayParam = formatTaskDateParam(today);
+  for (const { task, due, deadline } of entries) {
     summary.total += 1;
 
     if (task.status === "done") {
@@ -34,18 +35,12 @@ export function buildCalendarTaskSummaries(tasks: Task[], today: Date = new Date
       summary.todo += 1;
     }
 
-    if (task.status !== "done" && dueDate.getTime() < todayTimestamp) {
+    if (task.status !== "done" && due && deadline && deadline < todayParam) {
       summary.overdue += 1;
     }
-
-    summaries[dateParam] = summary;
-  });
-
-  Object.values(summaries).forEach((summary) => {
-    summary.statusDots = statusOrder.filter((status) => hasCalendarStatus(summary, status)).slice(0, 3);
-  });
-
-  return summaries;
+  }
+  summary.statusDots = statusOrder.filter((status) => hasCalendarStatus(summary, status)).slice(0, 3);
+  return summary;
 }
 
 function createEmptySummary(): CalendarDaySummary {

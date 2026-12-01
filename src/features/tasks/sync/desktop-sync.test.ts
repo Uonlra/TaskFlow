@@ -53,6 +53,20 @@ function createBridge() {
 describe("flushDesktopSyncQueue", () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it("旧服务拒绝计划写入时保留队列以便重试", async () => {
+    const bridge = createBridge();
+    const [operation] = await bridge.syncQueue.list();
+    bridge.syncQueue.list.mockResolvedValue([{ ...operation, payload: { ...task, plannedDate: "2026-10-31" } }]);
+    mocks.getDesktopBridge.mockReturnValue(bridge);
+    mocks.requestJson.mockRejectedValueOnce(new Error("旧版服务"));
+    await expect(flushDesktopSyncQueue("user-1")).rejects.toThrow("旧版服务");
+    expect(mocks.requestJson.mock.calls[0][1].body.operations[0]).toMatchObject({
+      operation: "upsertWithPlan",
+      payload: { plannedDate: "2026-10-31" },
+    });
+    expect(bridge.syncQueue.acknowledge).not.toHaveBeenCalled();
+  });
+
   it("stores structured conflicts with the readable cloud snapshot instead of importing it over local work", async () => {
     const bridge = createBridge();
     mocks.getDesktopBridge.mockReturnValue(bridge);

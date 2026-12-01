@@ -95,7 +95,7 @@ function resolveSyncConflict(database, input) {
     database
       .prepare(
         `UPDATE tasks SET title=@title, description=@description, status=@status, priority=@priority,
-      tags_json=@tagsJson, due_date=@dueDate, completed_at=@completedAt, created_at=@createdAt,
+      tags_json=@tagsJson, due_date=@dueDate, planned_date=@plannedDate, completed_at=@completedAt, created_at=@createdAt,
       updated_at=@updatedAt, deleted_at=@deletedAt, remote_updated_at=@remoteUpdatedAt,
       evolution_json=@evolutionJson, sync_state='synced' WHERE id=@id AND account_id=@accountId`,
       )
@@ -104,6 +104,7 @@ function resolveSyncConflict(database, input) {
         accountId: input.accountId,
         tagsJson: JSON.stringify(remote.tags),
         dueDate: remote.dueDate ?? null,
+        plannedDate: remote.plannedDate || null,
         completedAt: remote.completedAt ?? null,
         deletedAt: remote.deletedAt ?? null,
         updatedAt: remote.updatedAt,

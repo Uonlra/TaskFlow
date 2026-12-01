@@ -64,6 +64,12 @@ export class DesktopTaskRepository implements TaskRepository {
     const from = parseDateBoundary(query.from, false);
     const to = parseDateBoundary(query.to, true);
     const rangedTasks = tasks.filter((task) => {
+      if (query.calendarFrom && query.calendarTo) {
+        const { calendarFrom, calendarTo } = query;
+        return [task.plannedDate, task.dueDate?.slice(0, 10)].some(
+          (day) => day && ((day >= query.from && day < query.to) || (day >= calendarFrom && day < calendarTo)),
+        );
+      }
       if (!task.dueDate) return false;
       const due = parseDateBoundary(task.dueDate, false);
       return due !== null && (!from || due >= from) && (!to || due <= to);

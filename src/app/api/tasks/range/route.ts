@@ -18,9 +18,17 @@ export async function GET(request: NextRequest) {
     const range = request.nextUrl.searchParams.get("range");
     const from = normalizeDate(request.nextUrl.searchParams.get("from"));
     const to = normalizeDate(request.nextUrl.searchParams.get("to"));
+    const calendarFrom = normalizeDate(request.nextUrl.searchParams.get("calendarFrom"));
+    const calendarTo = normalizeDate(request.nextUrl.searchParams.get("calendarTo"));
     const result = await listTasksByDueRange(
       sessionSecret,
-      range === "all" ? { all: true } : { from: from ?? undefined, to: to ?? undefined },
+      range === "all"
+        ? { all: true }
+        : {
+            from: from ?? undefined,
+            to: to ?? undefined,
+            ...(calendarFrom && calendarTo ? { calendarFrom, calendarTo } : {}),
+          },
       request,
     );
 

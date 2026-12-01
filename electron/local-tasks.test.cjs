@@ -36,6 +36,24 @@ function createDatabase() {
 
 const taskInput = { title: "初稿", description: "", status: "todo", priority: "medium", tags: [] };
 
+test("计划执行日可独立保存和清空，旧客户端的普通更新保留计划", () => {
+  const db = createDatabase();
+  try {
+    const dueDate = "2026-12-04",
+      plannedDate = "2026-12-01";
+    const task = createLocalTask(db, "account", { ...taskInput, dueDate, plannedDate });
+    updateLocalTask(db, "account", task.id, { ...taskInput, dueDate });
+    assert.equal(getLocalTask(db, "account", task.id).plannedDate, plannedDate);
+    updateLocalTask(db, "account", task.id, { ...taskInput, dueDate, plannedDate: "" });
+    updateLocalTask(db, "account", task.id, { ...taskInput, dueDate, description: "另一次普通编辑" });
+    assert.equal(getLocalTask(db, "account", task.id).dueDate, dueDate);
+    assert.equal(getLocalTask(db, "account", task.id).plannedDate, undefined);
+    assert.equal(listPendingSyncOperations(db, "account").at(-1).payload.plannedDate, "");
+  } finally {
+    db.close();
+  }
+});
+
 test("远程删除隐藏本地任务，重复导入幂等；未确认的较新编辑不被覆盖", () => {
   const database = createDatabase();
   try {
