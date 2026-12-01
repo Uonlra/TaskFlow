@@ -36,7 +36,7 @@
     "format:check": "prettier . --check",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "postinstall": "electron-builder install-app-deps",
     "prepush": "pnpm run prepush:check",
     "prepush:check": "node scripts/pre-push-check.mjs",
