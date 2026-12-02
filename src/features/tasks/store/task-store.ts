@@ -193,8 +193,17 @@ export const useTaskStore = create<TaskStore>()((set, get) => ({
       return task.id;
     }
 
+    const versionAtSubmit = taskLoadVersion;
+    const ownerAtSubmit = get().lastLoadedUserId;
     const createdTask = normalizeTask(await getTaskRepository(userId).create(input));
-    set((state) => ({ tasks: [createdTask, ...state.tasks], error: null }));
+    set((state) => {
+      // A late creation may finish after logout or while another account is loading.
+      const sameWorkspace = versionAtSubmit === taskLoadVersion && ownerAtSubmit === state.lastLoadedUserId;
+      const refreshedSameAccount = Boolean(userId) && state.lastLoadedUserId === userId && !state.isLoading;
+      if (!sameWorkspace && !refreshedSameAccount) return state;
+      if (state.tasks.some((task) => task.id === createdTask.id)) return state;
+      return { tasks: [createdTask, ...state.tasks], error: null };
+    });
     return createdTask.id;
   },
   executeEvolution: async (id, command, userId) => {

@@ -1420,6 +1420,11 @@ html[data-theme="dark"] .desktop-task-table__row:focus-within {
     width: 42px;
   }
 
+  .mobile-task-list__toolbar .page-toolbar__primary > .task-assistant-trigger {
+    width: auto;
+    white-space: nowrap;
+  }
+
   .mobile-task-list__count,
   .mobile-task-list__stat small,
   .mobile-task-item__main small,

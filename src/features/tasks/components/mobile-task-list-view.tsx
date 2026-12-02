@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import { TaskFormDialog } from "@/features/tasks/components/task-form-dialog";
 import type { TaskFilters } from "@/features/tasks/types/task-filters";
@@ -26,6 +27,7 @@ type MobileTaskListViewProps = {
   onFiltersChange: (filters: TaskFilters) => void;
   onPageChange?: (page: number) => void;
   onCreateTask: (values: TaskFormValues) => void | Promise<void>;
+  assistantAction?: ReactNode;
   onUpdateStatus: (id: string, status: Task["status"]) => void | Promise<void>;
   onPreviewTask?: (task: Task) => void;
 };
@@ -67,6 +69,7 @@ export function MobileTaskListView({
   onFiltersChange,
   onPageChange,
   onCreateTask,
+  assistantAction,
   onUpdateStatus,
   onPreviewTask = () => {},
 }: MobileTaskListViewProps) {
@@ -108,13 +111,16 @@ export function MobileTaskListView({
         className="mobile-task-list__toolbar"
         context={<span className="mobile-task-list__count">{isLoading ? "同步中" : `${totalCount} 项`}</span>}
         primaryAction={
-          <TaskFormDialog
-            onSubmitTask={onCreateTask}
-            triggerLabel="新增"
-            triggerAriaLabel="新增任务"
-            triggerIconOnly
-            triggerClassName="mobile-add-task-button tesla-action tesla-action--primary"
-          />
+          <>
+            {assistantAction}
+            <TaskFormDialog
+              onSubmitTask={onCreateTask}
+              triggerLabel="新增"
+              triggerAriaLabel="新增任务"
+              triggerIconOnly
+              triggerClassName="mobile-add-task-button tesla-action tesla-action--primary"
+            />
+          </>
         }
       />
 
