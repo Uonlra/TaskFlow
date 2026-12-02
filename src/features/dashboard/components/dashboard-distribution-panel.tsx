@@ -5,7 +5,7 @@ import { buildTasksHref } from "@/shared/lib/constants/query-params";
 
 type DashboardDistributionPanelProps = Pick<
   DashboardStats,
-  "statusDistribution" | "priorityDistribution" | "tagTop"
+  "statusDistribution" | "priorityDistribution" | "tagTop" | "totalCount" | "completedCount"
 > & {
   rangeLabel: string;
   isLoading: boolean;
@@ -15,6 +15,8 @@ export function DashboardDistributionPanel({
   statusDistribution,
   priorityDistribution,
   tagTop,
+  totalCount,
+  completedCount,
   rangeLabel,
   isLoading,
 }: DashboardDistributionPanelProps) {
@@ -25,7 +27,7 @@ export function DashboardDistributionPanel({
     <section className="dashboard-v2-panel dashboard-v2-distribution" aria-labelledby="dashboard-distribution-title">
       <div className="dashboard-v2-panel__head">
         <h2 id="dashboard-distribution-title">任务分布</h2>
-        <span>{rangeLabel}</span>
+        <span>{isLoading ? rangeLabel : `${rangeLabel} · 共 ${totalCount} 项`}</span>
       </div>
       {isLoading ? (
         <p className="dashboard-v2-panel-note" role="status">
@@ -37,13 +39,18 @@ export function DashboardDistributionPanel({
             <h3>状态分布</h3>
             {hasStatus ? (
               <>
-                <div className="dashboard-v2-distribution__stack" aria-hidden="true">
-                  {statusDistribution
-                    .filter((item) => item.count > 0)
-                    .map((item) => (
-                      <span key={item.value} style={{ flexGrow: item.count, backgroundColor: item.color }} />
-                    ))}
-                </div>
+                <p className="dashboard-v2-panel-note">
+                  已完成 {completedCount} 项 · 剩余 {totalCount - completedCount} 项
+                </p>
+                {totalCount > 1 && (
+                  <div className="dashboard-v2-distribution__stack" aria-hidden="true">
+                    {statusDistribution
+                      .filter((item) => item.count > 0)
+                      .map((item) => (
+                        <span key={item.value} style={{ flexGrow: item.count, backgroundColor: item.color }} />
+                      ))}
+                  </div>
+                )}
                 <DistributionRows
                   items={statusDistribution.map((item) => ({
                     label: item.label,
@@ -64,7 +71,7 @@ export function DashboardDistributionPanel({
                 items={priorityDistribution.map((item) => ({
                   label: item.label,
                   count: item.count,
-                  ratio: item.ratio,
+                  ratio: totalCount > 1 ? item.ratio : undefined,
                   href: buildTasksHref({ priority: item.value }),
                 }))}
               />

@@ -110,7 +110,7 @@ try {
     ) | Set-Content -LiteralPath $pnpm -Encoding Ascii
 
     Write-Host 'Installing dependencies from pnpm-lock.yaml...'
-    # The Windows x64 SQLite binding ships prebuilt. The generic postinstall tries to rebuild it with MSVC.
+    # The Windows x64 SQLite binding ships prebuilt and is checked below.
     Invoke-Checked $pnpm @('install', '--frozen-lockfile', '--ignore-scripts', '--prefer-offline', '--prod=false',
         '--store-dir', (Join-Path $root '.pnpm-store'), '--config.confirm-modules-purge=false', '--reporter=append-only')
 

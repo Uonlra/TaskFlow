@@ -94,10 +94,11 @@ flowchart LR
 
 如果预览提示 Windows 无法启动 Electron，可在 Windows 事件查看器的 `CodeIntegrity/Operational` 日志中查找提示中运行时路径对应的事件 `3077`。如果策略名为 `VerifiedAndReputableDesktop`，说明被 Windows 智能应用控制拦截，可以使用通过该策略的签名版应用。对于组织管理的其他应用控制策略，请联系设备管理员确认运行要求。
 
-如需构建可直接运行的 Windows x64 目录，使用同一份已下载的 Electron。首次打包时 electron-builder 会下载额外的打包工具。
+`desktop:pack` 和 `desktop:dist` 会使用项目依赖自带的 Windows x64 SQLite 模块，打包时无需 Visual Studio。以下命令使用一键配置下载的 Electron，分别生成可运行目录和 NSIS 安装包。首次打包时 electron-builder 会下载额外的打包工具。
 
 ```powershell
-.\.taskflow-tools\pnpm.cmd desktop:pack --config.npmRebuild=false --config.electronDist=dist/electron-cache
+.\.taskflow-tools\pnpm.cmd desktop:pack --config.electronDist=dist/electron-cache
+.\.taskflow-tools\pnpm.cmd desktop:dist --config.electronDist=dist/electron-cache
 ```
 
 ### 环境要求
