@@ -1,6 +1,30 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("未登录访问工作区", () => {
+  test("收起侧边栏后，导航标签跟随键盘焦点和鼠标悬停", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 310 });
+    await page.goto("/tasks");
+    const sidebar = page.getByRole("complementary", { name: "主导航" });
+    await sidebar.getByRole("button", { name: "收起侧边栏" }).click();
+    const nav = sidebar.getByRole("navigation", { name: "主导航" });
+    const label = sidebar.locator(".dashboard-sidebar-tooltip");
+
+    await page.keyboard.press("Tab");
+    await expect(nav.getByRole("link", { name: "总览" })).toBeFocused();
+    await expect(label).toHaveText("总览");
+    await expect(label).toBeInViewport({ ratio: 1 });
+
+    const stats = nav.getByRole("link", { name: "统计" });
+    await stats.hover();
+    await expect.poll(() => nav.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    await expect(label).toHaveText("统计");
+    await expect(label).toBeInViewport({ ratio: 1 });
+    const linkBox = (await stats.boundingBox())!;
+    const labelBox = (await label.boundingBox())!;
+    expect(labelBox.x).toBeGreaterThan(linkBox.x + linkBox.width);
+    expect(Math.abs(labelBox.y + labelBox.height / 2 - (linkBox.y + linkBox.height / 2))).toBeLessThan(2);
+  });
+
   test("收起侧边栏后头像菜单完整可见，访客可点击登录", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto("/settings");

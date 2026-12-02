@@ -52,6 +52,7 @@ afterEach(() => {
   window.sessionStorage.removeItem(GUEST_TASKS_STORAGE_KEY);
   useTaskStore.setState({
     tasks: [],
+    hasLoadedTasks: false,
     isLoading: false,
     error: null,
     lastLoadedUserId: null,
@@ -71,6 +72,7 @@ describe("task store", () => {
     );
     const loading = useTaskStore.getState().syncTasks("old-account");
     await vi.waitFor(() => expect(repositoryMocks.list).toHaveBeenCalled());
+    expect(useTaskStore.getState().hasLoadedTasks).toBe(false);
     const guest = makeTask({ id: "guest-task" });
     window.sessionStorage.setItem(GUEST_TASKS_STORAGE_KEY, JSON.stringify([guest]));
     useTaskStore.getState().hydrateGuestTasks();
@@ -78,6 +80,7 @@ describe("task store", () => {
     await loading;
     expect(useTaskStore.getState().tasks).toEqual([guest]);
     expect(useTaskStore.getState().lastLoadedUserId).toBeNull();
+    expect(useTaskStore.getState().hasLoadedTasks).toBe(true);
   });
   it("saves both guest tasks together, restores their links and does not duplicate a retried transfer", async () => {
     const { task, command } = branchTransferFixture();
@@ -188,6 +191,7 @@ describe("task store", () => {
     const clientTask = makeTask({ id: "client-task", title: "客户端已更新" });
     useTaskStore.setState({
       tasks: [clientTask],
+      hasLoadedTasks: true,
       lastLoadedUserId: "user-1",
     });
 
