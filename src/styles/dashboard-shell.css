@@ -255,8 +255,18 @@
 .dashboard-sidebar-nav {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
+  grid-auto-rows: minmax(56px, auto);
+  gap: 6px;
   margin: 24px 0 12px;
+}
+
+.dashboard-sidebar-nav .dashboard-sidebar-link[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  inset-block: var(--sidebar-marker-inset, 10px);
+  left: 0;
+  width: 2px;
+  background: var(--primary);
 }
 
 .dashboard-sidebar-link {
@@ -684,6 +694,9 @@
   }
 
   .dashboard-shell--sidebar-collapsed .dashboard-sidebar-nav {
+    --sidebar-marker-inset: 8px;
+    grid-auto-rows: minmax(48px, auto);
+    gap: 8px;
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
