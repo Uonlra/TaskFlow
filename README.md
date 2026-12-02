@@ -13,11 +13,12 @@
 
 TaskFlow 将任务记录、截止风险、进度统计和可恢复筛选汇集到一个轻量工作台中。它面向需要持续处理学习、工作和个人事务的用户：打开页面即可知道今天该做什么、哪些事项即将到期，以及整体推进情况。
 
-**[打开在线演示（Render）](https://taskflow-duplicate.onrender.com/dashboard)**。在「任务」页创建一条任务，或通过「导入任务」载入 TaskFlow 导出的 JSON，再回到总览、日历和统计页查看变化。访客任务保存在当前浏览器中，刷新后可继续使用。
-
-Vercel 暂停部署期间，网页展示使用上方的 Render 地址。正式站域名为 [www.uta4k.top](https://www.uta4k.top/)。
-
 **项目主页：** [github.com/Uonlra/TaskFlow](https://github.com/Uonlra/TaskFlow)
+
+- [正式域名](https://www.uta4k.top/)
+
+- [备用域名](https://taskflow-duplicate.onrender.com/dashboard)
+
 
 ## 项目亮点
 
