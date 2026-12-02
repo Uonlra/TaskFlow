@@ -7,7 +7,6 @@ import type {
 import { DashboardRangeMenu } from "@/features/dashboard/components/dashboard-range-menu";
 import { DashboardWorkspace } from "@/features/dashboard/components/dashboard-workspace";
 import { DashboardEmptyOrbit } from "@/features/dashboard/components/dashboard-empty-orbit";
-import { DashboardDeadlinePanel } from "@/features/dashboard/components/dashboard-deadline-panel";
 import { DashboardDistributionPanel } from "@/features/dashboard/components/dashboard-distribution-panel";
 import { TaskFormDialog } from "@/features/tasks/components/task-form-dialog";
 import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
@@ -112,6 +111,7 @@ export function DashboardV2Shell({
         stats={stats}
         priorityTasks={priorityTasks}
         isLoading={isLoading}
+        hasPreviousData={hasPreviousData}
         onPreviewTask={onPreviewTask}
         onToggleTask={onToggleTask}
         onStatusFilter={onStatusFilter}
@@ -128,16 +128,9 @@ export function DashboardV2Shell({
           onRetry={onRetry}
           hasPreviousData={hasPreviousData}
         />
-        <DashboardDeadlinePanel
-          deadlines={stats.upcomingDeadlines}
-          focusTasks={priorityTasks}
-          overdueCount={stats.overdueCount}
-          risks={stats.overdueRisk}
-          range={range}
-          isLoading={isLoading && !hasPreviousData}
-          onPreviewTask={onPreviewTask}
-        />
         <DashboardDistributionPanel
+          totalCount={stats.totalCount}
+          completedCount={stats.completedCount}
           statusDistribution={stats.statusDistribution}
           priorityDistribution={stats.priorityDistribution}
           tagTop={stats.tagTop}

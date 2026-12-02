@@ -37,7 +37,6 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "typecheck": "next typegen && tsc --noEmit",
-    "postinstall": "electron-builder install-app-deps",
     "prepush": "pnpm run prepush:check",
     "prepush:check": "node scripts/pre-push-check.mjs",
     "appwrite:backfill-task-search": "node --env-file=.env.local scripts/backfill-task-search.mjs",
@@ -100,6 +99,7 @@
     "productName": "TaskFlow",
     "artifactName": "TaskFlow-Setup-${version}-${os}-${arch}.${ext}",
     "asar": true,
+    "npmRebuild": false,
     "generateUpdatesFilesForAllChannels": false,
     "files": [
       "electron/**/*",

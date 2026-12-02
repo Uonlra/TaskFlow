@@ -86,6 +86,7 @@ export type DashboardStats = {
 };
 
 type DashboardAnalyticsOptions = {
+  focusTasks?: DashboardTaskPreview[];
   range?: DashboardAnalyticsRange;
   referenceDate?: Date;
   trendDays?: number;
@@ -130,7 +131,7 @@ export function buildDashboardStats(tasks: Task[], options: DashboardAnalyticsOp
   const todayPace = buildTodayPace(tasks, referenceDate);
   const totalCount = scopedTasks.length;
   const completionRate = totalCount ? Math.round((completedCount / totalCount) * 100) : 0;
-  const focusTasks = buildFocusTasks(scopedTasks);
+  const focusTasks = options.focusTasks ?? buildFocusTasks(scopedTasks);
 
   return {
     range,

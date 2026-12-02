@@ -25,6 +25,7 @@ test("builder configuration follows the version, overriding stale publish channe
     assert.equal(config.publish.releaseType, "draft");
     assert.equal(config.generateUpdatesFilesForAllChannels, false);
     assert.equal(config.appId, pkg.build.appId);
+    assert.equal(config.npmRebuild, false);
     assert.equal(config.nsis.deleteAppDataOnUninstall, false);
   }
   assert.equal(JSON.stringify(pkg), before);

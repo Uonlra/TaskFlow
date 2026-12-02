@@ -37,14 +37,14 @@ export function useDashboardSummary({ range, status, priority, due }: DashboardS
   }, [tasks, isGuest, user?.id, reloadRemote]);
   const guestSummary = useMemo(() => {
     if (!isGuest) return null;
-    const stats = buildDashboardStats(tasks, { range });
     const candidates = filterTasksByRange(tasks, range).filter(
       (task) =>
         (status === "all" || task.status === status) &&
         (priority === "all" || task.priority === priority) &&
         (!due || matchesTaskDueFilter(task, due)),
     );
-    stats.focusTasks = buildFocusTasks(candidates, { includeCompleted: status === "done" });
+    const focusTasks = buildFocusTasks(candidates, { includeCompleted: status === "done" });
+    const stats = buildDashboardStats(tasks, { range, focusTasks });
     return { stats, hasAnyTasks: tasks.length > 0 };
   }, [isGuest, tasks, range, status, priority, due]);
   const emptyStats = useMemo(() => buildDashboardStats([], { range }), [range]);
