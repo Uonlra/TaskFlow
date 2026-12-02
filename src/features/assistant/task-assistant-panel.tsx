@@ -1,15 +1,26 @@
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
 import { TASK_PRIORITIES, taskPrioritySchema } from "@/features/tasks/types/task-values";
 import { ApiRequestError, requestJson } from "@/shared/lib/api/client";
 import { taskDraftResponseSchema } from "./draft-contract";
+import { ASSISTANT_BUBBLE_SIZE, type BubblePosition } from "./task-assistant-bubble";
+import {
+  clearPendingTaskConfirmation,
+  newConfirmationKey,
+  readPendingTaskConfirmation,
+  storePendingTaskConfirmation,
+  type PendingTaskConfirmation,
+} from "./pending-task-confirmation";
 import styles from "./task-assistant-panel.module.css";
 
 type TaskAssistantPanelProps = {
+  accountId: string;
   open: boolean;
+  anchor?: BubblePosition;
   onClose: () => void;
-  onCreate: (values: TaskFormValues) => Promise<string>;
+  onNavigate?: () => void;
+  onCreate: (values: TaskFormValues, idempotencyKey: string) => Promise<string>;
   onReload: () => Promise<boolean>;
 };
 
@@ -30,7 +41,15 @@ type EditableDraft = {
   edited: boolean;
 };
 
-export function TaskAssistantPanel({ open, onClose, onCreate, onReload }: TaskAssistantPanelProps) {
+export function TaskAssistantPanel({
+  accountId,
+  open,
+  anchor,
+  onClose,
+  onNavigate,
+  onCreate,
+  onReload,
+}: TaskAssistantPanelProps) {
   const titleId = useId();
   const helpId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -47,13 +66,15 @@ export function TaskAssistantPanel({ open, onClose, onCreate, onReload }: TaskAs
   const [generating, setGenerating] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [pending, setPending] = useState(() => readPendingTaskConfirmation(accountId));
+  const [conflict, setConflict] = useState<{ message: string; taskId?: string } | null>(null);
   const [createdTaskId, setCreatedTaskId] = useState<string | null>(null);
   const [refreshStatus, setRefreshStatus] = useState<"loading" | "ready" | "failed">("ready");
   const draftOutdated = draft !== null && draft.instruction !== instruction.trim();
 
   useEffect(() => () => generationRequest.current?.abort(), []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
@@ -67,7 +88,7 @@ export function TaskAssistantPanel({ open, onClose, onCreate, onReload }: TaskAs
       const desktop = window.matchMedia("(min-width: 961px)").matches;
       if (taskLinkRef.current) {
         taskLinkRef.current.focus();
-      } else if (desktop && !inputRef.current?.disabled) {
+      } else if (desktop && inputRef.current && !inputRef.current.disabled) {
         const draftTitle = draftTitleRef.current;
         (draftTitle?.matches(":enabled") ? draftTitle : inputRef.current)?.focus();
       } else {
@@ -75,6 +96,39 @@ export function TaskAssistantPanel({ open, onClose, onCreate, onReload }: TaskAs
       }
     }
   }, [open]);
+
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || !open || !anchor) return;
+
+    const placePanel = () => {
+      if (!window.matchMedia("(min-width: 961px)").matches) return;
+      const { width, height } = dialog.getBoundingClientRect();
+      const viewport = document.documentElement;
+      const margin = 16;
+      const offset = ASSISTANT_BUBBLE_SIZE / 2 + 8;
+      const left = anchor.x <= viewport.clientWidth / 2 ? anchor.x + offset : anchor.x - offset - width;
+      const top = anchor.y - height / 2;
+      dialog.style.setProperty(
+        "--panel-left",
+        Math.max(margin, Math.min(left, viewport.clientWidth - width - margin)) + "px",
+      );
+      dialog.style.setProperty(
+        "--panel-top",
+        Math.max(margin, Math.min(top, viewport.clientHeight - height - margin)) + "px",
+      );
+    };
+
+    // The draft can grow after an asynchronous reply without a viewport resize.
+    placePanel();
+    const observer = new ResizeObserver(placePanel);
+    observer.observe(dialog);
+    window.addEventListener("resize", placePanel);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", placePanel);
+    };
+  }, [open, anchor]);
 
   useEffect(() => {
     if (open && createdTaskId) taskLinkRef.current?.focus();
@@ -192,33 +246,58 @@ export function TaskAssistantPanel({ open, onClose, onCreate, onReload }: TaskAs
     if (dialogRef.current) setRefreshStatus(reloaded ? "ready" : "failed");
   };
 
-  const confirmCreate = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const title = draft?.values.title.trim();
-    if (!draft || !title || draftOutdated || generationRequest.current || createPending.current) return;
-
+  const submitConfirmation = async (operation: PendingTaskConfirmation) => {
+    if (createPending.current) return;
     createPending.current = true;
     setSaving(true);
     setSaveError(null);
+    setPending(operation);
+    storePendingTaskConfirmation(operation);
     let taskId: string;
     try {
-      taskId = await onCreate({ ...draft.values, title });
+      taskId = await onCreate(operation.values, operation.key);
     } catch (error) {
-      createPending.current = false;
-      if (dialogRef.current) {
-        setSaveError(error instanceof Error ? error.message : "创建任务失败，请稍后再试。");
-        setSaving(false);
+      if (!dialogRef.current) return;
+      if (error instanceof ApiRequestError && error.status === 409) {
+        setConflict({ message: error.message, taskId: error.taskId });
+      } else if (!pending && error instanceof ApiRequestError && [400, 401, 403, 422, 429].includes(error.status)) {
+        // A rejected first submission can still be edited. A replay may follow an earlier successful write.
+        clearPendingTaskConfirmation(operation);
+        setPending(null);
+        setSaveError(error.message);
+      } else if (error instanceof ApiRequestError) {
+        setSaveError(error.message);
       }
+      createPending.current = false;
+      setSaving(false);
       return;
     }
 
+    clearPendingTaskConfirmation(operation);
     if (!dialogRef.current) return;
+    setPending(null);
     setSaving(false);
     setCreatedTaskId(taskId);
     void reloadTasks();
   };
 
+  const confirmCreate = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const title = draft?.values.title.trim();
+    if (!draft || !title || draftOutdated || generationRequest.current || createPending.current || pending) return;
+    const { description, priority, dueDate } = draft.values;
+    void submitConfirmation({
+      key: newConfirmationKey(),
+      accountId,
+      values: { title, description, priority, status: "todo", ...(dueDate ? { dueDate } : {}) },
+    });
+  };
+
   const reset = () => {
+    if (pending) clearPendingTaskConfirmation(pending);
+    setPending(null);
+    setConflict(null);
+    setSaveError(null);
     createPending.current = false;
     setInstruction("");
     setDraft(null);
@@ -232,6 +311,7 @@ export function TaskAssistantPanel({ open, onClose, onCreate, onReload }: TaskAs
     <dialog
       ref={dialogRef}
       className={styles.panel}
+      data-anchored={anchor ? true : undefined}
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
@@ -252,6 +332,7 @@ export function TaskAssistantPanel({ open, onClose, onCreate, onReload }: TaskAs
               <Link
                 ref={taskLinkRef}
                 href={"/tasks/" + encodeURIComponent(createdTaskId)}
+                onNavigate={onNavigate ?? onClose}
                 className="tesla-action tesla-action--primary"
               >
                 查看任务
@@ -268,6 +349,47 @@ export function TaskAssistantPanel({ open, onClose, onCreate, onReload }: TaskAs
                 </button>
               </div>
             )}
+          </section>
+        ) : pending ? (
+          <section aria-label="核对创建结果" className={styles.result}>
+            <p>
+              <strong>{pending.values.title}</strong>
+            </p>
+            <p className={styles.hint}>
+              {priorityLabels[pending.values.priority]}优先级
+              {pending.values.dueDate && " · 截止 " + pending.values.dueDate}
+            </p>
+            {pending.values.description && <p>{pending.values.description}</p>}
+            <p role="status">
+              {saving
+                ? "正在确认保存结果…"
+                : (conflict?.message ?? "保存结果待确认。" + (saveError ?? "可以使用本次提交重新核对。"))}
+            </p>
+            <div className={styles.actions}>
+              {conflict?.taskId && (
+                <Link
+                  className="tesla-action tesla-action--primary"
+                  href={"/tasks/" + encodeURIComponent(conflict.taskId)}
+                  onNavigate={onNavigate ?? onClose}
+                >
+                  查看任务
+                </Link>
+              )}
+              {!conflict && !saving && (
+                <button
+                  type="button"
+                  className="tesla-action tesla-action--primary"
+                  onClick={() => void submitConfirmation(pending)}
+                >
+                  重新核对
+                </button>
+              )}
+              {!saving && (
+                <button type="button" className={styles.secondary} onClick={reset}>
+                  已核对，结束
+                </button>
+              )}
+            </div>
           </section>
         ) : (
           <>

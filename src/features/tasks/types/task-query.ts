@@ -4,6 +4,10 @@ export type TaskRequestOptions = {
   signal?: AbortSignal;
 };
 
+export type TaskCreateOptions = TaskRequestOptions & {
+  confirmation?: { idempotencyKey: string; accountId: string };
+};
+
 export type TaskDueRangeQuery = {
   from: string;
   to: string;

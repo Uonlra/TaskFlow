@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { isAuthEnvelope, type AuthEnvelope, type AuthUser } from "@/features/auth/types/auth.types";
+import { clearPendingTaskConfirmation } from "@/features/assistant/pending-task-confirmation";
 import type { Profile, ProfileFormValues } from "@/features/auth/types/profile.types";
 import { apiFetch } from "@/shared/lib/api/client";
 import { hasAppwritePublicEnv } from "@/shared/lib/appwrite/env";
@@ -111,6 +112,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isConfigured: hasAppwritePublicEnv,
       isAuthenticated: Boolean(user),
       applyAuthEnvelope: (envelope) => {
+        if (user && user.id !== envelope.user.id) clearPendingTaskConfirmation();
         setSession(envelope.session ?? null);
         setUser(envelope.user);
         setProfile(envelope.profile);
@@ -119,6 +121,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           .catch(() => undefined);
       },
       signOut: async () => {
+        clearPendingTaskConfirmation();
         if (isDesktopRuntime()) {
           await getDesktopBridge()!.auth.clear();
           setSession(null);

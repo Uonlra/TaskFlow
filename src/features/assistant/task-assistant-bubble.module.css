@@ -1,0 +1,48 @@
+.area {
+  position: fixed;
+  z-index: 65;
+  inset: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom))
+    max(8px, env(safe-area-inset-left));
+  pointer-events: none;
+}
+
+.bubble {
+  position: absolute;
+  left: calc(100% - 42px);
+  top: calc(100% - 42px);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgb(255 255 255 / 28%);
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow:
+    0 4px 14px rgb(22 46 100 / 24%),
+    inset 0 1px 0 rgb(255 255 255 / 18%);
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: grab;
+}
+
+.bubble:active {
+  cursor: grabbing;
+}
+
+.bubble:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 3px;
+}
+
+.bubble svg {
+  pointer-events: none;
+}
+
+@media (max-width: 960px) {
+  .bubble {
+    top: calc(100% - 106px);
+  }
+}

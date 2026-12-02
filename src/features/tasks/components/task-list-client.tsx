@@ -1,11 +1,10 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { DesktopTaskWorkbench } from "@/features/tasks/components/desktop-task-workbench";
-import { TaskAssistantPanel } from "@/features/assistant/task-assistant-panel";
-import { useAssistantAvailability } from "@/features/assistant/use-assistant-availability";
+import { useRegisterTaskListReload } from "@/features/assistant/task-list-reload-context";
 import type { TaskFilters } from "@/features/tasks/types/task-filters";
 import { MobileTaskListView } from "@/features/tasks/components/mobile-task-list-view";
 import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
@@ -72,40 +71,7 @@ export function TaskListClient({
 
   const activeFilterLabels = useMemo(() => buildActiveFilterLabels(filters), [filters]);
 
-  const previewAccount = useAssistantAvailability(signedInWebUserId);
-  const [assistantAccount, setAssistantAccount] = useState<string | null>(null);
-  const assistantTrigger = useRef<HTMLButtonElement>(null);
-  if (assistantAccount && assistantAccount !== previewAccount) setAssistantAccount(null);
-  const assistantOpen = Boolean(assistantAccount && assistantAccount === previewAccount);
-
-  const assistantAction = previewAccount ? (
-    <button
-      className="tesla-action tesla-action--secondary task-assistant-trigger"
-      type="button"
-      aria-haspopup="dialog"
-      aria-expanded={assistantOpen}
-      onClick={(event) => {
-        assistantTrigger.current = event.currentTarget;
-        setAssistantAccount(previewAccount);
-      }}
-    >
-      AI 助手
-    </button>
-  ) : null;
-
-  function closeAssistant() {
-    setAssistantAccount(null);
-    requestAnimationFrame(() => {
-      // The toolbar that opened the panel may have been replaced after resizing or the first save.
-      const opener = assistantTrigger.current;
-      const visibleTrigger = opener?.getClientRects().length
-        ? opener
-        : Array.from(document.querySelectorAll<HTMLButtonElement>(".task-assistant-trigger")).find(
-            (button) => button.getClientRects().length,
-          );
-      visibleTrigger?.focus();
-    });
-  }
+  useRegisterTaskListReload(signedInWebUserId, loadPage);
 
   const handleCreateTask = async (values: TaskFormValues) => {
     try {
@@ -268,7 +234,6 @@ export function TaskListClient({
               onFiltersChange={handleFiltersChange}
               onPageChange={handlePageChange}
               onCreateTask={handleCreateTask}
-              assistantAction={assistantAction}
               onUpdateStatus={handleUpdateStatus}
               onPreviewTask={(task) => router.push(`${pathname}/${task.id}`)}
             />
@@ -301,7 +266,6 @@ export function TaskListClient({
               onResetFilters={handleResetFilters}
               onPageChange={handlePageChange}
               onCreateTask={handleCreateTask}
-              assistantAction={assistantAction}
               onImportTasks={handleImportTasks}
               onUpdateTask={handleUpdateTask}
               onUpdateStatus={handleUpdateStatus}
@@ -312,15 +276,6 @@ export function TaskListClient({
           </section>
         </>
       )}
-      {previewAccount ? (
-        <TaskAssistantPanel
-          key={previewAccount}
-          open={assistantOpen}
-          onClose={closeAssistant}
-          onCreate={(values) => createTaskAsync(values, previewAccount)}
-          onReload={loadPage}
-        />
-      ) : null}
     </>
   );
 }

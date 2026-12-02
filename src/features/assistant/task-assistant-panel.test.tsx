@@ -5,6 +5,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TaskAssistantPanel } from "./task-assistant-panel";
+import { ApiRequestError } from "@/shared/lib/api/client";
+import { readPendingTaskConfirmation } from "./pending-task-confirmation";
 
 const fetchTaskDraft = vi.fn<typeof fetch>();
 const exampleDraft = {
@@ -25,6 +27,7 @@ describe("TaskAssistantPanel", () => {
   });
 
   beforeEach(() => {
+    sessionStorage.clear();
     vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: true }));
     fetchTaskDraft.mockReset().mockImplementation(async () => Response.json(exampleDraft));
     vi.stubGlobal("fetch", fetchTaskDraft);
@@ -39,7 +42,13 @@ describe("TaskAssistantPanel", () => {
     const onCreate = vi.fn().mockResolvedValue("task-1");
     fetchTaskDraft.mockResolvedValueOnce(Response.json({ message: "生成超时，请稍后重试。" }, { status: 504 }));
     render(
-      <TaskAssistantPanel open onClose={vi.fn()} onCreate={onCreate} onReload={vi.fn().mockResolvedValue(true)} />,
+      <TaskAssistantPanel
+        accountId="account-1"
+        open
+        onClose={vi.fn()}
+        onCreate={onCreate}
+        onReload={vi.fn().mockResolvedValue(true)}
+      />,
     );
 
     const panel = within(screen.getByRole("dialog", { name: "AI 助手" }));
@@ -67,13 +76,14 @@ describe("TaskAssistantPanel", () => {
     await user.click(panel.getByRole("button", { name: "确认创建" }));
     expect(onCreate).toHaveBeenCalledWith(
       expect.objectContaining({ title: "预约牙医", description: "下周一预约牙医" }),
+      expect.any(String),
     );
   });
 
   it("requires the original instruction before confirming an earlier draft", async () => {
     const user = userEvent.setup();
     const onCreate = vi.fn();
-    render(<TaskAssistantPanel open onClose={vi.fn()} onCreate={onCreate} onReload={vi.fn()} />);
+    render(<TaskAssistantPanel accountId="account-1" open onClose={vi.fn()} onCreate={onCreate} onReload={vi.fn()} />);
 
     await generateExample(user);
     const instruction = screen.getByRole("textbox", { name: "任务指令" });
@@ -117,7 +127,7 @@ describe("TaskAssistantPanel", () => {
         notices: ["请核对截止日期。"],
       }),
     );
-    render(<TaskAssistantPanel open onClose={vi.fn()} onCreate={onCreate} onReload={vi.fn()} />);
+    render(<TaskAssistantPanel accountId="account-1" open onClose={vi.fn()} onCreate={onCreate} onReload={vi.fn()} />);
 
     const instruction = screen.getByRole("textbox", { name: "任务指令" });
     await user.click(screen.getByRole("button", { name: "使用示例" }));
@@ -144,14 +154,14 @@ describe("TaskAssistantPanel", () => {
     let finishRequest!: (response: Response) => void;
     fetchTaskDraft.mockImplementationOnce(() => new Promise<Response>((resolve) => (finishRequest = resolve)));
     const callbacks = { onClose: vi.fn(), onCreate: vi.fn(), onReload: vi.fn() };
-    const { rerender } = render(<TaskAssistantPanel open {...callbacks} />);
+    const { rerender } = render(<TaskAssistantPanel accountId="account-1" open {...callbacks} />);
     await user.click(screen.getByRole("button", { name: "使用示例" }));
     await user.click(screen.getByRole("button", { name: "生成草稿" }));
 
-    rerender(<TaskAssistantPanel open={false} {...callbacks} />);
+    rerender(<TaskAssistantPanel accountId="account-1" open={false} {...callbacks} />);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await act(async () => finishRequest(Response.json(exampleDraft)));
-    rerender(<TaskAssistantPanel open {...callbacks} />);
+    rerender(<TaskAssistantPanel accountId="account-1" open {...callbacks} />);
 
     expect(await screen.findByRole("textbox", { name: "任务标题" })).toHaveValue("交项目报告");
     expect(callbacks.onCreate).not.toHaveBeenCalled();
@@ -167,13 +177,14 @@ describe("TaskAssistantPanel", () => {
         }),
     );
     const onReload = vi.fn().mockResolvedValue(true);
-    render(<TaskAssistantPanel open onClose={vi.fn()} onCreate={onCreate} onReload={onReload} />);
+    render(<TaskAssistantPanel accountId="account-1" open onClose={vi.fn()} onCreate={onCreate} onReload={onReload} />);
 
     await generateExample(user);
     const confirm = screen.getByRole("button", { name: "确认创建" });
     await user.dblClick(confirm);
 
-    expect(confirm).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "确认创建" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "重新核对" })).not.toBeInTheDocument();
     expect(onCreate).toHaveBeenCalledTimes(1);
     expect(onReload).not.toHaveBeenCalled();
 
@@ -186,7 +197,7 @@ describe("TaskAssistantPanel", () => {
     const user = userEvent.setup();
     const onCreate = vi.fn().mockResolvedValue("task-1");
     const onReload = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
-    render(<TaskAssistantPanel open onClose={vi.fn()} onCreate={onCreate} onReload={onReload} />);
+    render(<TaskAssistantPanel accountId="account-1" open onClose={vi.fn()} onCreate={onCreate} onReload={onReload} />);
 
     await generateExample(user);
     await user.click(screen.getByRole("button", { name: "确认创建" }));
@@ -200,11 +211,12 @@ describe("TaskAssistantPanel", () => {
     expect(screen.queryByRole("button", { name: "重新加载列表" })).not.toBeInTheDocument();
   });
 
-  it("keeps draft edits after a failed save and supports retrying them", async () => {
+  it("recovers frozen edits after a lost response and retries with the original key after remount", async () => {
     const user = userEvent.setup();
     const onCreate = vi.fn().mockRejectedValueOnce(new Error("保存失败")).mockResolvedValueOnce("task-1");
     const onReload = vi.fn().mockResolvedValue(true);
-    render(<TaskAssistantPanel open onClose={vi.fn()} onCreate={onCreate} onReload={onReload} />);
+    const callbacks = { onClose: vi.fn(), onCreate, onReload };
+    const panel = render(<TaskAssistantPanel accountId="account-1" open {...callbacks} />);
 
     await generateExample(user);
     const title = screen.getByRole("textbox", { name: "任务标题" });
@@ -212,13 +224,102 @@ describe("TaskAssistantPanel", () => {
     await user.type(title, "交项目报告终稿");
     await user.click(screen.getByRole("button", { name: "确认创建" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("保存失败");
-    expect(title).toHaveValue("交项目报告终稿");
+    expect(await screen.findByRole("status")).toHaveTextContent("保存结果待确认");
+    expect(screen.queryByRole("textbox", { name: "任务标题" })).not.toBeInTheDocument();
     expect(onReload).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "确认创建" }));
+    panel.unmount();
+    render(<TaskAssistantPanel accountId="account-1" open {...callbacks} />);
+    expect(screen.getByText("交项目报告终稿")).toBeInTheDocument();
+    expect(onCreate).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "重新核对" }));
     expect(await screen.findByRole("link", { name: "查看任务" })).toBeInTheDocument();
-    expect(onCreate).toHaveBeenNthCalledWith(2, expect.objectContaining({ title: "交项目报告终稿" }));
+    expect(onCreate.mock.calls[1]).toEqual(onCreate.mock.calls[0]);
+    expect(readPendingTaskConfirmation("account-1")).toBeNull();
+  });
+
+  it("restores editing on a rejected first submission and assigns a new key after correction", async () => {
+    const user = userEvent.setup();
+    const onCreate = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiRequestError("标题不符合要求", 400))
+      .mockResolvedValueOnce("task-2");
+    render(<TaskAssistantPanel accountId="account-1" open onClose={vi.fn()} onCreate={onCreate} onReload={vi.fn()} />);
+    await generateExample(user);
+    await user.click(screen.getByRole("button", { name: "确认创建" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("标题不符合要求");
+    expect(readPendingTaskConfirmation("account-1")).toBeNull();
+    await user.type(screen.getByRole("textbox", { name: "任务标题" }), "终稿");
+    await user.click(screen.getByRole("button", { name: "确认创建" }));
+    expect(onCreate.mock.calls[1][1]).not.toBe(onCreate.mock.calls[0][1]);
+  });
+
+  it("retains uncertain submissions across a rejected replay and offers details on a conflict", async () => {
+    const user = userEvent.setup();
+    const onCreate = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("network"))
+      .mockRejectedValueOnce(new ApiRequestError("请先登录", 401))
+      .mockRejectedValueOnce(new ApiRequestError("任务内容已更改，请核对。", 409, "existing-task"));
+    render(<TaskAssistantPanel accountId="account-1" open onClose={vi.fn()} onCreate={onCreate} onReload={vi.fn()} />);
+    await generateExample(user);
+    await user.click(screen.getByRole("button", { name: "确认创建" }));
+    await user.click(screen.getByRole("button", { name: "重新核对" }));
+    expect(readPendingTaskConfirmation("account-1")?.key).toBe(onCreate.mock.calls[0][1]);
+    expect(screen.getByRole("status")).toHaveTextContent("请先登录");
+    await user.click(screen.getByRole("button", { name: "重新核对" }));
+    expect(await screen.findByRole("link", { name: "查看任务" })).toHaveAttribute("href", "/tasks/existing-task");
+    expect(screen.queryByRole("button", { name: "重新核对" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "已核对，结束" }));
+    expect(readPendingTaskConfirmation("account-1")).toBeNull();
+  });
+
+  it("can retry in memory when session storage and the native UUID API are unavailable", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("sessionStorage", {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error("storage disabled");
+      },
+    });
+    vi.stubGlobal("crypto", { getRandomValues: window.crypto.getRandomValues.bind(window.crypto) });
+    const onCreate = vi.fn().mockRejectedValueOnce(new Error("network")).mockResolvedValueOnce("saved-task");
+    render(<TaskAssistantPanel accountId="account-1" open onClose={vi.fn()} onCreate={onCreate} onReload={vi.fn()} />);
+    await generateExample(user);
+    await user.click(screen.getByRole("button", { name: "确认创建" }));
+    expect(readPendingTaskConfirmation("account-1")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "重新核对" }));
+    expect(await screen.findByRole("link", { name: "查看任务" })).toBeInTheDocument();
+    expect(onCreate.mock.calls[1]).toEqual(onCreate.mock.calls[0]);
+    expect(onCreate.mock.calls[0][1]).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+  });
+
+  it("isolates pending confirmations and drops a late callback after switching accounts", async () => {
+    const user = userEvent.setup();
+    let finish!: (id: string) => void;
+    const first = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const second = vi.fn().mockRejectedValue(new Error("network"));
+    const onReload = vi.fn();
+    const panel = render(
+      <TaskAssistantPanel key="one" accountId="one" open onClose={vi.fn()} onCreate={first} onReload={onReload} />,
+    );
+    await generateExample(user);
+    await user.click(screen.getByRole("button", { name: "确认创建" }));
+    panel.rerender(
+      <TaskAssistantPanel key="two" accountId="two" open onClose={vi.fn()} onCreate={second} onReload={onReload} />,
+    );
+    expect(screen.queryByRole("button", { name: "重新核对" })).not.toBeInTheDocument();
+    await generateExample(user);
+    await user.click(screen.getByRole("button", { name: "确认创建" }));
+    await act(async () => finish("first-task"));
+    expect(readPendingTaskConfirmation("two")?.key).toBe(second.mock.calls[0][1]);
+    expect(onReload).not.toHaveBeenCalled();
+    expect(screen.queryByRole("link", { name: "查看任务" })).not.toBeInTheDocument();
   });
 });
 

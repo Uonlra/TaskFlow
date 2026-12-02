@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
 import dynamic from "next/dynamic";
 import { PanelRightOpen } from "lucide-react";
 
@@ -38,7 +38,6 @@ type DesktopTaskWorkbenchProps = {
   onFiltersChange: (filters: TaskFilters) => void;
   onResetFilters: () => void;
   onCreateTask: (values: TaskFormValues) => void | Promise<void>;
-  assistantAction?: ReactNode;
   onImportTasks: (tasks: TaskFormValues[]) => Promise<number>;
   onUpdateTask: (id: string, values: TaskFormValues) => void | Promise<void>;
   onUpdateStatus: (id: string, status: Task["status"]) => void | Promise<void>;
@@ -90,7 +89,6 @@ export function DesktopTaskWorkbench({
   onFiltersChange,
   onResetFilters,
   onCreateTask,
-  assistantAction,
   onImportTasks,
   onUpdateTask,
   onUpdateStatus,
@@ -287,12 +285,7 @@ export function DesktopTaskWorkbench({
                 </button>
               </div>
             }
-            primaryAction={
-              <>
-                {assistantAction}
-                <TaskFormDialog onSubmitTask={onCreateTask} triggerLabel="新建任务" />
-              </>
-            }
+            primaryAction={<TaskFormDialog onSubmitTask={onCreateTask} triggerLabel="新建任务" />}
           />
           <DataEmptyState title="还没有任务" description="新建第一条任务，开始整理当前事项。" />
         </div>
@@ -378,12 +371,7 @@ export function DesktopTaskWorkbench({
             </div>
           </>
         }
-        primaryAction={
-          <>
-            {assistantAction}
-            <TaskFormDialog onSubmitTask={onCreateTask} triggerLabel="新建任务" />
-          </>
-        }
+        primaryAction={<TaskFormDialog onSubmitTask={onCreateTask} triggerLabel="新建任务" />}
       />
 
       <div className="desktop-task-workbench__main" ref={taskListRegionRef} tabIndex={-1}>

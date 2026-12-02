@@ -21,6 +21,12 @@
   flex-direction: column;
 }
 
+@media (min-width: 961px) {
+  .panel[data-anchored] {
+    inset: var(--panel-top) auto auto var(--panel-left);
+  }
+}
+
 .panel::backdrop {
   background: rgb(17 24 39 / 12%);
 }
@@ -77,6 +83,7 @@
   display: grid;
   gap: 18px;
   padding: 18px 20px 20px;
+  min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
 }

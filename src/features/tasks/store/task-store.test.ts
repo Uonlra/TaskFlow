@@ -234,8 +234,24 @@ describe("task store", () => {
     const taskId = await useTaskStore.getState().createTaskAsync(formValues, "user-1");
 
     expect(taskId).toBe("created-task");
-    expect(repositoryMocks.create).toHaveBeenCalledWith(formValues);
+    expect(repositoryMocks.create).toHaveBeenCalledWith(formValues, undefined);
     expect(useTaskStore.getState().tasks[0]).toEqual(createdTask);
+  });
+
+  it("重放同一次助手确认时传递账号和标识，列表仅有一条任务", async () => {
+    const task = makeTask({ id: "confirmed-task" });
+    repositoryMocks.create.mockResolvedValue(task);
+    const key = crypto.randomUUID();
+    const store = useTaskStore.getState();
+    const ids = await Promise.all([
+      store.createTaskAsync(formValues, "user-1", key),
+      store.createTaskAsync(formValues, "user-1", key),
+    ]);
+    expect(ids).toEqual([task.id, task.id]);
+    expect(repositoryMocks.create).toHaveBeenCalledWith(formValues, {
+      confirmation: { accountId: "user-1", idempotencyKey: key },
+    });
+    expect(useTaskStore.getState().tasks).toEqual([task]);
   });
 
   it("登出后到达的创建响应不向访客任务列表插入上一账号的任务", async () => {
