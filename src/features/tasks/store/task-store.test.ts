@@ -234,6 +234,19 @@ describe("task store", () => {
     expect(useTaskStore.getState().tasks[0]).toEqual(createdTask);
   });
 
+  it("登出后到达的创建响应不向访客任务列表插入上一账号的任务", async () => {
+    let finish!: (task: Task) => void;
+    repositoryMocks.create.mockImplementationOnce(() => new Promise<Task>((resolve) => (finish = resolve)));
+    const pending = useTaskStore.getState().createTaskAsync(formValues, "user-1");
+    const guest = makeTask({ id: "guest-task" });
+    window.sessionStorage.setItem(GUEST_TASKS_STORAGE_KEY, JSON.stringify([guest]));
+    useTaskStore.getState().hydrateGuestTasks();
+
+    finish(makeTask({ id: "private-task" }));
+    await expect(pending).resolves.toBe("private-task");
+    expect(useTaskStore.getState().tasks.map((task) => task.id)).toEqual(["guest-task"]);
+  });
+
   it("deleteTask 删除远程任务后从 store 移除", async () => {
     useTaskStore.setState({
       tasks: [makeTask({ id: "task-to-delete" }), makeTask({ id: "task-to-keep" })],
