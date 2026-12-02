@@ -3,7 +3,7 @@
 > 一个围绕个人当下规划和下一步行动设计的个人任务工作台。
 
 <p align="center">
-  <a href="https://www.uta4k.top/"><img src="https://img.shields.io/badge/在线预览-TaskFlow-1677ff?style=flat-square" alt="在线预览"></a>
+  <a href="https://taskflow-duplicate.onrender.com/dashboard"><img src="https://img.shields.io/badge/在线演示-Render-1677ff?style=flat-square" alt="打开 TaskFlow 在线演示"></a>
   <a href="https://github.com/Uonlra/TaskFlow"><img src="https://img.shields.io/badge/GitHub-TaskFlow-181717?logo=github&style=flat-square" alt="GitHub 仓库"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white&style=flat-square" alt="Next.js 16">
@@ -13,7 +13,9 @@
 
 TaskFlow 将任务记录、截止风险、进度统计和可恢复筛选汇集到一个轻量工作台中。它面向需要持续处理学习、工作和个人事务的用户：打开页面即可知道今天该做什么、哪些事项即将到期，以及整体推进情况。
 
-**在线预览：** [www.uta4k.top](https://www.uta4k.top/)
+**[打开在线演示（Render）](https://taskflow-duplicate.onrender.com/dashboard)**。在「任务」页创建一条任务，或通过「导入任务」载入 TaskFlow 导出的 JSON，再回到总览、日历和统计页查看变化。访客任务保存在当前浏览器中，刷新后可继续使用。
+
+Vercel 暂停部署期间，网页展示使用上方的 Render 地址。正式站域名为 [www.uta4k.top](https://www.uta4k.top/)。
 
 **项目主页：** [github.com/Uonlra/TaskFlow](https://github.com/Uonlra/TaskFlow)
 
@@ -139,6 +141,13 @@ NEXT_PUBLIC_SITE_URL=http://localhost:3000
 
 在 Appwrite 中创建 `tasks` 表后，请启用 Row Security，并确保每条任务仅授予创建者读、更新和删除权限。
 
+### 在 Render 部署网页演示
+
+1. 在 Render 创建 **Web Service**，连接本仓库的 `main` 分支。选择 Node 运行时和 Free 实例，Root Directory 留空。
+2. 设置 `NODE_VERSION=22`，使用仓库指定的 pnpm 10.7.0。Build Command 填 `pnpm install --frozen-lockfile --ignore-scripts && pnpm run build`，Start Command 填 `pnpm exec next start -H 0.0.0.0 -p "$PORT"`。这里跳过桌面端安装脚本，仅构建网页。
+3. 访客演示可将 Appwrite 变量和 `NEXT_PUBLIC_API_BASE_URL` 留空。需要展示登录和跨设备任务时，按上节配置独立的 Appwrite 测试项目，将 `NEXT_PUBLIC_SITE_URL` 设为演示站的 HTTPS 地址，添加对应的 Web 平台主机名后重新构建部署。
+4. 将 Health Check Path 设为 `/api/health`。部署后打开 `/dashboard`，在访客模式创建一条任务，刷新后确认仍可打开任务详情。启用云端后，再用测试账号验证登录和任务读写。
+
 ## 常用命令
 
 | 命令                     | 用途                                      |
@@ -165,11 +174,11 @@ NEXT_PUBLIC_SITE_URL=http://localhost:3000
 
 远程 API 默认允许安装版的 `app://taskflow` 来源携带会话 Cookie。`DESKTOP_ALLOWED_ORIGINS` 可追加其他受信任的开发来源；它不能替代服务端的会话和账户权限校验。
 
-Windows x64 安装包由 electron-builder 生成，发布配置指向 GitHub Releases。自动更新接入会在远程 API 和本地离线存储稳定后进入第二批桌面端工作。
+Windows x64 安装包由 electron-builder 生成。安装版启动后会向 GitHub Releases 检查新版本，也可以在设置页手动检查、下载和安装。[桌面更新说明](docs/desktop-auto-update.md)
 
 桌面端默认使用本地工作区，无需注册、登录或联网。任务通过 SQLCipher SQLite 加密保存在 Electron 的 `userData` 目录，随机数据库密钥由 Windows DPAPI 和 Electron `safeStorage` 保护。创建、编辑、完成、删除以及总览、日历和统计均使用本地数据，关闭应用后会恢复。任务页支持导入、导出 JSON 备份。
 
-云端账户登录和任务同步为可选功能。登录不会自动上传本地任务；在设置中主动开启云同步后，未绑定账户的本地任务会加入当前账户并进入同步队列。联网后通过 `POST /api/tasks/sync` 回放，冲突按逻辑编辑时间处理。暂停同步或退出登录后，本地任务仍可查看、编辑，待下次连接同一账户后同步。切换云端账户会进入对应的独立工作区，原账户数据保留在本机，不会上传给新账户。已有旧版账户缓存也保留在原账户下，登录该账户并开启同步后可重新访问。托盘、快捷键和通知属于后续批次。
+桌面版自 `2.2.0-beta.3` 起采用手动云同步。在设置中连接账户后，本地编辑会保存到该工作区的待同步队列。联网时点击设置页或标题栏的「立即同步」，即可上传待同步的更改并拉取云端任务。切换账户后会进入对应的独立工作区。[手动云同步说明](docs/manual-cloud-sync.md)
 
 部署同步 API 前，运行 `pnpm appwrite:ensure-task-sync-column`（需要具有数据库结构写入权限的 `APPWRITE_API_KEY`）。脚本检查并创建可选 `datetime` 字段 `syncClientUpdatedAt`、`deletedAt` 和 `plannedDate`。字段变为 `available` 后先部署 API，再分发桌面端。执行日以日历日期读写，已有任务的执行日为空。桌面 SQLite 在首次打开时自动升级。旧版同步服务会拒绝含计划日期的新版写入，桌面保留这些待同步修改。
 
