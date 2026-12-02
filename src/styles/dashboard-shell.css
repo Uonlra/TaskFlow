@@ -188,7 +188,7 @@
   height: 100vh;
   padding: 28px 20px;
   border-right: 1px solid var(--border);
-  background: #ffffff;
+  background: var(--surface-strong);
 }
 
 .dashboard-sidebar-collapse {
@@ -244,57 +244,63 @@
 }
 
 .dashboard-sidebar-head {
-  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 0 4px;
 }
 
 .dashboard-sidebar-nav {
   display: grid;
-  gap: 8px;
-  margin: 34px 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: minmax(56px, auto);
+  gap: 6px;
+  margin: 24px 0 12px;
+}
+
+.dashboard-sidebar-nav .dashboard-sidebar-link[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  inset-block: var(--sidebar-marker-inset, 10px);
+  left: 0;
+  width: 2px;
+  background: var(--primary);
 }
 
 .dashboard-sidebar-link {
   position: relative;
-  min-height: 64px;
+  min-height: 44px;
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
+  grid-template-columns: 18px minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: 4px;
-  color: var(--foreground);
+  gap: 12px;
+  padding: 8px 14px;
+  border-radius: 7px;
+  color: var(--muted-strong);
   font-family: var(--font-text);
   font-size: 14px;
   font-weight: 500;
   line-height: 1.2;
-  border: 1px solid transparent;
-  background: #ffffff;
+  background: transparent;
   overflow: hidden;
 }
 
 .dashboard-sidebar-link:hover,
 .dashboard-sidebar-link:focus-visible {
-  background: #f4f4f4;
+  background: var(--surface);
 }
 
-.dashboard-sidebar-link::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 10px;
-  bottom: 10px;
-  width: 2px;
-  background: transparent;
-  transition: background-color 0.33s;
+.dashboard-sidebar-link:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
 }
 
-.dashboard-sidebar-link--active {
-  border-color: var(--border);
-  background: #f4f4f4;
-}
-
-.dashboard-sidebar-link--active::before {
-  background: var(--primary);
+.dashboard-sidebar-link[aria-current="page"] {
+  background: var(--primary-surface);
+  color: var(--sidebar-accent, var(--primary));
+  font-weight: 650;
 }
 
 .dashboard-sidebar-link__icon {
@@ -315,8 +321,7 @@
 }
 
 .dashboard-sidebar-link--active .dashboard-sidebar-link__icon {
-  color: var(--primary);
-  background: transparent;
+  color: inherit;
 }
 
 .dashboard-sidebar-link__copy {
@@ -330,7 +335,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 14px;
-  font-weight: 500;
+  font-weight: inherit;
   line-height: 1.2;
 }
 
@@ -340,10 +345,10 @@
   display: grid;
   place-items: center;
   overflow: hidden;
-  border: 1px solid var(--border-strong);
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
   border-radius: 50%;
-  background: #ffffff;
-  color: var(--foreground);
+  background: var(--primary-surface);
+  color: var(--sidebar-accent, var(--primary));
   font-family: var(--font-text);
   font-size: 14px;
   font-weight: 500;
@@ -360,14 +365,14 @@
   top: calc(100% + 10px);
   right: 0;
   z-index: 30;
-  width: 156px;
+  width: 180px;
   display: grid;
   gap: 6px;
-  padding: 10px;
+  padding: 6px;
   border: 1px solid var(--border);
-  border-radius: 4px;
-  background: #ffffff;
-  box-shadow: var(--shadow);
+  border-radius: 8px;
+  background: var(--surface-strong);
+  box-shadow: 0 6px 24px rgba(15, 23, 42, 0.12);
 }
 
 .dashboard-avatar-menu__name {
@@ -377,9 +382,7 @@
   color: var(--muted-strong);
   font-size: 13px;
   line-height: 1.35;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .dashboard-avatar-menu__panel button {
@@ -397,7 +400,7 @@
 
 .dashboard-avatar-menu__panel button:hover,
 .dashboard-avatar-menu__panel button:focus-visible {
-  background: #f4f4f4;
+  background: var(--surface);
 }
 
 .settings-grid {
@@ -423,7 +426,7 @@
     height: 100dvh;
     min-height: 0;
     overflow-y: auto;
-    padding: 28px 18px 20px;
+    padding: 20px 14px 12px;
     transition:
       width 250ms ease,
       padding 250ms ease;
@@ -438,14 +441,15 @@
   }
 
   .dashboard-sidebar-collapse {
-    width: 40px;
-    height: 40px;
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
     display: grid;
     place-items: center;
-    padding: 8px;
+    padding: 0;
     border: 1px solid var(--border);
     border-radius: 6px;
-    background: #ffffff;
+    background: var(--surface-strong);
     color: var(--muted-strong);
     cursor: pointer;
     transition:
@@ -456,28 +460,16 @@
 
   .dashboard-sidebar-footer {
     display: grid;
-    gap: 10px;
+    gap: 6px;
+    flex-shrink: 0;
     margin-top: auto;
-    padding: 14px 0 0;
+    padding: 8px 0 0;
     border-top: 1px solid var(--border);
-  }
-
-  .dashboard-sidebar-settings {
-    min-height: 46px;
-    margin: 0;
-  }
-
-  .dashboard-sidebar-footer-row {
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 8px;
   }
 
   .dashboard-sidebar-account {
     position: relative;
     min-width: 0;
-    flex: 1 1 auto;
   }
 
   .dashboard-sidebar-account__trigger {
@@ -485,8 +477,8 @@
     min-width: 0;
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 4px 6px;
+    gap: 10px;
+    padding: 6px 8px;
     border: 1px solid transparent;
     border-radius: 6px;
     background: transparent;
@@ -500,8 +492,7 @@
 
   .dashboard-sidebar-account__trigger:hover,
   .dashboard-sidebar-account__trigger:focus-visible {
-    border-color: var(--border);
-    background: #f4f4f4;
+    background: var(--surface);
   }
 
   .dashboard-sidebar-account__trigger:focus-visible {
@@ -527,14 +518,14 @@
   }
 
   .dashboard-sidebar-account__copy strong {
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     line-height: 1.25;
   }
 
   .dashboard-sidebar-account__copy small {
     color: var(--muted);
-    font-size: 10px;
+    font-size: 11px;
     line-height: 1.2;
   }
 
@@ -542,6 +533,18 @@
     top: auto;
     right: 0;
     bottom: calc(100% + 10px);
+  }
+
+  .dashboard-sidebar-account__chevron {
+    flex-shrink: 0;
+    margin-left: auto;
+    color: var(--muted);
+  }
+
+  .dashboard-sidebar-account__panel [role="menuitem"] {
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
 
   .dashboard-sidebar-account__panel a {
@@ -559,30 +562,31 @@
 
   .dashboard-sidebar-account__panel a:hover,
   .dashboard-sidebar-account__panel a:focus-visible {
-    background: #f4f4f4;
+    background: var(--surface);
   }
 
   .dashboard-sidebar-pulse {
-    display: block;
-    min-height: 238px;
+    display: grid;
+    align-content: center;
+    flex-shrink: 0;
+    min-height: 75px;
+    gap: 5px;
     margin: 8px 2px 18px;
-    padding: 12px 10px 8px;
-    border: 1px solid #e5eaf4;
+    padding: 9px 12px;
+    border: 1px solid color-mix(in srgb, var(--border) 90%, var(--primary));
     border-radius: 8px;
-    background: #fbfcff;
+    background: color-mix(in srgb, var(--surface-strong) 56%, var(--primary-surface));
     color: var(--foreground);
     text-decoration: none;
     transition:
       border-color 180ms ease,
-      background-color 180ms ease,
-      transform 180ms ease;
+      background-color 180ms ease;
   }
 
   .dashboard-sidebar-pulse:hover,
   .dashboard-sidebar-pulse:focus-visible {
-    border-color: #b9c8f4;
-    background: #f7f9ff;
-    transform: translateY(-1px);
+    border-color: color-mix(in srgb, var(--border) 50%, var(--primary));
+    background: var(--primary-surface);
   }
 
   .dashboard-sidebar-pulse:focus-visible {
@@ -590,35 +594,36 @@
     outline-offset: 2px;
   }
 
-  .dashboard-sidebar-pulse__head {
+  .dashboard-sidebar-pulse__head,
+  .dashboard-sidebar-pulse__body {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     gap: 8px;
-    color: var(--muted-strong);
-    font-size: 11px;
+    color: var(--muted);
+    font-size: 12px;
     line-height: 1.2;
   }
 
-  .dashboard-sidebar-pulse__head strong {
-    color: var(--primary);
-    font-size: 18px;
+  .dashboard-sidebar-pulse__value {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .dashboard-sidebar-pulse__value strong {
+    color: var(--foreground);
+    font-size: 24px;
     font-weight: 650;
   }
 
   .dashboard-sidebar-pulse__chart {
-    width: 100%;
-    height: 190px;
-    margin-top: 8px;
+    width: min(45%, 88px);
+    height: 28px;
+    color: var(--primary);
   }
 
   .dashboard-sidebar-pulse__empty {
-    display: block;
-    margin-top: 94px;
-    color: var(--muted);
-    font-size: 11px;
-    line-height: 1.4;
-    text-align: center;
+    text-align: right;
   }
 
   .dashboard-sidebar-collapse:hover,
@@ -645,7 +650,7 @@
 
   .dashboard-shell--sidebar-collapsed .dashboard-sidebar {
     width: 72px;
-    padding-inline: 12px;
+    padding-inline: 10px;
     /* Let the account menu open beside the rail; only navigation needs to scroll. */
     overflow: visible;
   }
@@ -655,6 +660,8 @@
   }
 
   .dashboard-shell--sidebar-collapsed .dashboard-sidebar-head {
+    flex-direction: column;
+    gap: 10px;
     padding-inline: 0;
   }
 
@@ -662,46 +669,15 @@
     justify-content: center;
   }
 
-  .dashboard-shell--sidebar-collapsed .dashboard-brand-copy {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
+  .dashboard-shell--sidebar-collapsed .dashboard-brand-copy,
+  .dashboard-shell--sidebar-collapsed .dashboard-sidebar-account__chevron,
+  .dashboard-shell--sidebar-collapsed .dashboard-sidebar-account__copy,
+  .dashboard-shell--sidebar-collapsed .dashboard-sidebar-link__copy {
+    display: none;
   }
 
   .dashboard-shell--sidebar-collapsed .dashboard-sidebar-pulse {
     display: none;
-  }
-
-  .dashboard-shell--sidebar-collapsed .dashboard-sidebar-footer {
-    padding-inline: 0;
-  }
-
-  .dashboard-shell--sidebar-collapsed .dashboard-sidebar-settings {
-    justify-items: center;
-    padding-inline: 0;
-  }
-
-  .dashboard-shell--sidebar-collapsed .dashboard-sidebar-settings .dashboard-sidebar-link__copy,
-  .dashboard-shell--sidebar-collapsed .dashboard-sidebar-account__copy {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-
-  .dashboard-shell--sidebar-collapsed .dashboard-sidebar-footer-row {
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .dashboard-shell--sidebar-collapsed .dashboard-sidebar-account,
-  .dashboard-shell--sidebar-collapsed .dashboard-sidebar-account__trigger {
-    width: 40px;
   }
 
   .dashboard-shell--sidebar-collapsed .dashboard-sidebar-account__trigger {
@@ -712,62 +688,47 @@
   .dashboard-shell--sidebar-collapsed .dashboard-sidebar-account__panel {
     right: auto;
     bottom: 0;
-    left: calc(100% + 24px);
+    left: calc(100% + 18px);
     max-height: calc(100dvh - 5rem);
     overflow-y: auto;
   }
 
-  .dashboard-shell--sidebar-collapsed .dashboard-avatar-menu__name {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
   .dashboard-shell--sidebar-collapsed .dashboard-sidebar-nav {
+    --sidebar-marker-inset: 8px;
+    grid-auto-rows: minmax(48px, auto);
     gap: 8px;
     min-height: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
   }
 
   .dashboard-shell--sidebar-collapsed .dashboard-sidebar-link {
     grid-template-columns: 1fr;
     justify-items: center;
-    min-height: 48px;
     padding-inline: 0;
   }
 
-  .dashboard-shell--sidebar-collapsed .dashboard-sidebar-link::before {
-    top: 8px;
-    bottom: 8px;
-  }
-
-  .dashboard-shell--sidebar-collapsed .dashboard-sidebar-link__copy {
+  .dashboard-sidebar-tooltip {
     position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
+    z-index: 31;
+    left: calc(100% + 8px);
+    padding: 5px 9px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface-strong);
+    color: var(--foreground);
+    box-shadow: 0 3px 12px rgba(15, 23, 42, 0.12);
+    font-size: 12px;
     white-space: nowrap;
-  }
-
-  .dashboard-shell--sidebar-collapsed .dashboard-sidebar-collapse__icon {
-    transform: none;
+    pointer-events: none;
+    transform: translateY(-50%);
   }
 
   .dashboard-content {
     width: 100%;
     margin-inline: 0;
     margin-top: 0;
-  }
-
-  .dashboard-sidebar-nav {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
-    margin: 30px 0;
-  }
-
-  .dashboard-sidebar-link {
-    min-height: 56px;
-    border-radius: 6px;
   }
 
   .page-stack {
@@ -893,15 +854,11 @@
   }
 
   .dashboard-sidebar {
-    padding: 24px 14px 18px;
+    padding-inline: 12px;
   }
 
   .dashboard-main {
     padding-inline: 20px;
-  }
-
-  .dashboard-sidebar-pulse {
-    display: none;
   }
 }
 
@@ -932,12 +889,6 @@
   }
 }
 
-html[data-theme="dark"] .dashboard-sidebar,
-html[data-theme="dark"] .dashboard-sidebar-link,
-html[data-theme="dark"] .dashboard-sidebar-account__trigger,
-html[data-theme="dark"] .dashboard-sidebar-footer,
-html[data-theme="dark"] .dashboard-avatar,
-html[data-theme="dark"] .dashboard-avatar-menu__panel,
 html[data-theme="dark"] .page-header {
   border-color: var(--border);
   background: var(--surface-strong);
@@ -950,27 +901,8 @@ html[data-theme="dark"] .dashboard-shell {
   color: var(--foreground);
 }
 
-html[data-theme="dark"] .dashboard-sidebar-link:hover,
-html[data-theme="dark"] .dashboard-sidebar-link:focus-visible,
-html[data-theme="dark"] .dashboard-sidebar-link--active,
-html[data-theme="dark"] .dashboard-sidebar-account__trigger:hover,
-html[data-theme="dark"] .dashboard-sidebar-account__trigger:focus-visible,
-html[data-theme="dark"] .dashboard-avatar-menu__panel button:hover,
-html[data-theme="dark"] .dashboard-avatar-menu__panel button:focus-visible,
-html[data-theme="dark"] .dashboard-sidebar-account__panel a:hover,
-html[data-theme="dark"] .dashboard-sidebar-account__panel a:focus-visible {
-  background: var(--surface);
-}
-
-html[data-theme="dark"] .dashboard-sidebar-link__icon {
-  border-color: var(--border);
-  background: var(--surface-strong);
-  color: var(--muted-strong);
-}
-
-html[data-theme="dark"] .dashboard-sidebar-link--active .dashboard-sidebar-link__icon {
-  border-color: var(--primary);
-  color: var(--primary);
+html[data-theme="dark"] .dashboard-sidebar {
+  --sidebar-accent: color-mix(in srgb, var(--primary) 36%, var(--foreground));
 }
 
 /* Step 21: Quiet desktop sidebar boundary and grouped footer. */
