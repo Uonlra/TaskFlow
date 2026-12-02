@@ -119,13 +119,10 @@
   color: var(--muted);
 }
 
-.field textarea[aria-invalid="true"] {
-  border-color: var(--danger);
-}
-
 .hint,
 .result p,
-.feedback {
+.feedback,
+.feedback p {
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -171,6 +168,14 @@
 
 .draft fieldset > button {
   justify-self: start;
+}
+
+.notices {
+  margin: 0;
+  padding-inline-start: 1.2em;
+  color: var(--muted-strong);
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 .draft > .feedback {

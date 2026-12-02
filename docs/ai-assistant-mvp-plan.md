@@ -34,10 +34,22 @@
 
 **工期估算**　按一名开发者、测试环境与模型凭据可用估算，开发与验证约 2–3 个工作日。第一项可演示成果是能从浮窗生成 Mock 草稿、修改并通过现有流程保存的版本。
 
-## 第一步的试用方法
+## 第二阶段的配置和试用
 
-在启用 Appwrite 的网页测试环境设置 `NEXT_PUBLIC_TASK_ASSISTANT_PREVIEW=1`，重新启动开发服务或重新构建网页。登录测试账号，进入「任务 → AI 助手 → 使用示例 → 生成草稿」。修改标题、截止日期或优先级，收起再打开后点「确认创建」，通过「查看任务」核对已保存的内容。预览默认关闭。
+在功能分支所在工作树的 `.env.local` 或 Web 测试部署的环境变量中保留项目原有 Appwrite 配置，添加以下助手设置。账号填写 Appwrite 用户 ID，多人试用时以逗号分隔。示例中的占位符需要替换。
 
-本阶段在浏览器中识别一条固定示例，按本机日历取最近的周五。确认会调用当前环境的任务创建接口。针对保存响应丢失的服务端防重复创建留到第 3 阶段处理，遇到结果未知应先查看任务列表。
+```dotenv
+NEXT_PUBLIC_TASK_ASSISTANT_PREVIEW=1
+AI_ASSISTANT_ENABLED=1
+AI_ASSISTANT_ALLOWED_USER_IDS=<Appwrite 测试用户 ID>
+AI_PROVIDER=deepseek
+DEEPSEEK_API_KEY=<DeepSeek 测试密钥>
+```
 
-Mock 验收使用 `pnpm test:e2e:mock`，启动测试服务前开启同一预览变量并使用 CI 的测试 Appwrite 公共配置。浏览器测试用 1440×900 的已有任务列表和 390×844 的空列表，检查确认前的写入数、字段修改、收起恢复、详情链接以及刷新后的内容。
+使用 DeepSeek 时，默认模型为 `deepseek-flash`，服务端通过官方 Chat Completions 接口请求 JSON 对象，关闭思考模式以缩短这类字段提取的延迟。使用 OpenAI 时，将 `AI_PROVIDER` 改为 `openai` 并设置 `OPENAI_API_KEY`，默认模型为 `gpt-4.1-mini`，采用严格 JSON Schema。可通过 `AI_MODEL` 覆盖当前供应商的模型，切换供应商时更新或清空该项。每次点击生成只向当前供应商发送本次指令及本地日期、时区。两个供应商分开读取密钥。[DeepSeek API](https://api-docs.deepseek.com/) · [DeepSeek JSON 输出](https://api-docs.deepseek.com/guides/json_mode) · [OpenAI 结构化输出](https://developers.openai.com/api/docs/guides/structured-outputs)
+
+重新启动开发服务。部署时如果修改了 `NEXT_PUBLIC_TASK_ASSISTANT_PREVIEW`，需要重新构建网页。登录获准的测试账号并进入「任务 → AI 助手」。例如在上海时间 2026 年 12 月 2 日输入「下周五前提交差旅报销，优先级高」，应得到截止日期 12 月 11 日、高优先级的可编辑草稿。先收起再打开，修改标题并确认，从「查看任务」核对保存结果。
+
+多条任务会提示拆开描述，日期有歧义时可自行补填。生成失败或超时可用「手动填写」保留原指令。一次请求最多 1,000 个字符、一次上游模型调用、512 个输出 token，模型调用超时为 10 秒。每个服务实例按试用账号限制每分钟五次生成，多实例的总费用需另在供应商账户设置预算或额度。关闭服务器的 `AI_ASSISTANT_ENABLED` 并使部署配置生效，即可停止新的生成请求。
+
+浏览器 Mock 验收使用 `pnpm test:e2e:mock`。开启或关闭预览变量后重启测试服务，使用 CI 的测试 Appwrite 公共配置。Mock 测试替换模型和账号接口，真实联调应使用测试凭据核对模型实际输出。任务确认沿用现有创建接口。保存结果未知时应先查看任务列表，服务端确认重试的幂等处理安排在第 3 阶段。

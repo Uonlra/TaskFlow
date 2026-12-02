@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
 
 import type { TaskFormValues } from "../../src/features/tasks/schemas/task-schema";
 import type { Task } from "../../src/features/tasks/types/task.types";
@@ -16,6 +16,67 @@ const seededTask: Task = {
   createdAt: timestamp,
 };
 
+async function openTaskList(page: Page, layout: "desktop" | "mobile", assistantAvailable = true) {
+  await page.clock.setFixedTime(new Date(timestamp));
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({
+      json: { user, profile: { ...user, fullName: user.name }, session: { expire: "2027-01-01T00:00:00Z" } },
+    }),
+  );
+  const availabilityRequests: string[] = [];
+  await page.route("**/api/assistant/availability", (route) => {
+    availabilityRequests.push(route.request().method());
+    return route.fulfill({ json: { enabled: assistantAvailable } });
+  });
+  const tasks: Task[] = layout === "desktop" ? [seededTask] : [];
+  const creates: TaskFormValues[] = [];
+  const filteredReadsAfterCreate: string[][] = [];
+  await page.route("**/api/tasks**", async (route) => {
+    const request = route.request();
+    const { pathname: path, searchParams } = new URL(request.url());
+    if (path === "/api/tasks" && request.method() === "GET") {
+      const mediumOnly = searchParams.get("priority") === "medium";
+      const visible = mediumOnly ? tasks.filter((task) => task.priority === "medium") : tasks;
+      if (mediumOnly && creates.length) filteredReadsAfterCreate.push(visible.map((task) => task.id));
+      await route.fulfill({
+        json: {
+          tasks: visible,
+          total: visible.length,
+          page: 1,
+          pageSize: 50,
+          hasNext: false,
+          categoryCounts: { near: 0, active: tasks.length, done: 0, all: tasks.length },
+        },
+      });
+    } else if (path === "/api/tasks" && request.method() === "POST") {
+      const input: TaskFormValues = request.postDataJSON();
+      creates.push(input);
+      const task: Task = { ...input, id: "assistant-task", tags: [], createdAt: timestamp };
+      tasks.unshift(task);
+      await route.fulfill({ status: 201, json: { task } });
+    } else if (request.method() === "GET") {
+      const task = tasks.find((item) => path === `/api/tasks/${item.id}`);
+      await route.fulfill({ status: task ? 200 : 404, json: { task } });
+    } else {
+      await route.abort();
+    }
+  });
+
+  const taskPageLoaded = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/api/tasks" && response.url().includes("page="),
+  );
+  await page.goto(layout === "desktop" ? "/tasks?priority=medium" : "/tasks");
+  await taskPageLoaded;
+  await expect(page.getByRole("button", { name: /^(新建任务|新增任务)$/ })).toBeVisible();
+  return { creates, availabilityRequests, filteredReadsAfterCreate };
+}
+
+async function attachScreenshot(page: Page, info: TestInfo, file: string, label: string) {
+  const path = info.outputPath(file);
+  await page.screenshot({ path, animations: "disabled" });
+  await info.attach(label, { path, contentType: "image/png" });
+}
+
 for (const [layout, viewport] of [
   ["desktop", { width: 1440, height: 900 }],
   ["mobile", { width: 390, height: 844 }],
@@ -25,87 +86,57 @@ for (const [layout, viewport] of [
 
     const scenario = previewEnabled ? "悬浮助手保留草稿，确认后创建一次并打开任务详情" : "预览关闭时任务页保留手动新建";
     test(scenario, async ({ page }, testInfo) => {
-      await page.clock.setFixedTime(new Date(timestamp));
-      await page.route("**/api/auth/me", (route) =>
-        route.fulfill({
-          json: { user, profile: { ...user, fullName: user.name }, session: { expire: "2027-01-01T00:00:00Z" } },
-        }),
-      );
-      const tasks: Task[] = layout === "desktop" ? [seededTask] : [];
-      const creates: TaskFormValues[] = [];
-      let filteredAfterCreate: string[] | undefined;
-      await page.route("**/api/tasks**", async (route) => {
-        const request = route.request();
-        const { pathname: path, searchParams } = new URL(request.url());
-        if (path === "/api/tasks" && request.method() === "GET") {
-          const mediumOnly = searchParams.get("priority") === "medium";
-          const visible = mediumOnly ? tasks.filter((task) => task.priority === "medium") : tasks;
-          if (mediumOnly && creates.length) filteredAfterCreate = visible.map((task) => task.id);
-          await route.fulfill({
-            json: {
-              tasks: visible,
-              total: visible.length,
-              page: 1,
-              pageSize: 50,
-              hasNext: false,
-              categoryCounts: { near: 0, active: tasks.length, done: 0, all: tasks.length },
-            },
-          });
-        } else if (path === "/api/tasks" && request.method() === "POST") {
-          const input: TaskFormValues = request.postDataJSON();
-          creates.push(input);
-          const task: Task = { ...input, id: "assistant-task", tags: [], createdAt: timestamp };
-          tasks.unshift(task);
-          await route.fulfill({ status: 201, json: { task } });
-        } else if (request.method() === "GET") {
-          const task = tasks.find((item) => path === `/api/tasks/${item.id}`);
-          await route.fulfill({ status: task ? 200 : 404, json: { task } });
-        } else {
-          await route.abort();
-        }
+      const { creates, filteredReadsAfterCreate, availabilityRequests } = await openTaskList(page, layout);
+      const instruction = "周五前发送供应商对账清单，优先级高";
+      const draftRequests: unknown[] = [];
+      await page.route("**/api/assistant/task-draft", (route) => {
+        expect(route.request().method()).toBe("POST");
+        draftRequests.push(route.request().postDataJSON());
+        return route.fulfill({
+          json: {
+            kind: "draft",
+            draft: { title: "发送供应商对账清单", dueDate: "2026-12-04", priority: "high" },
+            notices: [],
+          },
+        });
       });
-
-      const taskPageLoaded = page.waitForResponse(
-        (response) => new URL(response.url()).pathname === "/api/tasks" && response.url().includes("page="),
-      );
-      await page.goto(layout === "desktop" ? "/tasks?priority=medium" : "/tasks");
-      await taskPageLoaded;
       const launcher = page.getByRole("button", { name: "AI 助手", exact: true });
-      await expect(page.getByRole("button", { name: /^(新建任务|新增任务)$/ })).toBeVisible();
       if (previewEnabled) await expect(launcher).toBeVisible();
       else await expect(launcher).toHaveCount(0);
-      const beforeImage = testInfo.outputPath(`${layout}-${previewEnabled ? "list" : "preview-off"}.png`);
-      await page.screenshot({ path: beforeImage, animations: "disabled" });
-      await testInfo.attach("任务列表", { path: beforeImage, contentType: "image/png" });
+      await attachScreenshot(page, testInfo, `${layout}-${previewEnabled ? "list" : "preview-off"}.png`, "任务列表");
       if (!previewEnabled) return;
+      expect(availabilityRequests).toContain("GET");
       await launcher.click();
       const panel = page.getByRole("dialog", { name: "AI 助手" });
-      await panel.getByRole("button", { name: "使用示例" }).click();
-      const instruction = await panel.getByLabel("任务指令").inputValue();
+      await panel.getByLabel("任务指令").fill(instruction);
+      expect(draftRequests).toHaveLength(0);
+      expect(creates).toHaveLength(0);
       await panel.getByRole("button", { name: "生成草稿" }).click();
       const title = panel.getByLabel("任务标题");
       const dueDate = panel.getByLabel("截止日期");
       const priority = panel.getByRole("combobox", { name: /优先级/ });
+      await expect(title).toHaveValue("发送供应商对账清单");
+      expect(draftRequests).toEqual([{ text: instruction, timeZone: "Asia/Shanghai" }]);
+      expect(creates).toHaveLength(0);
       await expect(dueDate).toHaveValue("2026-12-04");
       await expect(priority).toHaveValue("high");
-      await title.fill("交项目报告终稿");
+      const editedTitle = "发送供应商十二月对账清单";
+      await title.fill(editedTitle);
       await dueDate.fill("2026-12-07");
       await priority.selectOption("low");
       await page.setViewportSize(layout === "desktop" ? { width: 390, height: 844 } : { width: 1440, height: 900 });
-      await expect(title).toHaveValue("交项目报告终稿");
+      await expect(title).toHaveValue(editedTitle);
       await panel.getByRole("button", { name: "收起 AI 助手" }).click();
       await expect(panel).toBeHidden();
       await expect(launcher).toHaveCount(1);
       await expect(launcher).toBeFocused();
       await launcher.click();
       await expect(panel.getByLabel("任务指令")).toHaveValue(instruction);
-      await expect(title).toHaveValue("交项目报告终稿");
+      await expect(title).toHaveValue(editedTitle);
       await expect(dueDate).toHaveValue("2026-12-07");
       await expect(priority).toHaveValue("low");
       await page.setViewportSize(viewport);
-      const afterImage = testInfo.outputPath(`${layout}-draft.png`);
-      await page.screenshot({ path: afterImage, animations: "disabled" });
-      await testInfo.attach("可编辑草稿", { path: afterImage, contentType: "image/png" });
+      await attachScreenshot(page, testInfo, `${layout}-draft.png`, "可编辑草稿");
       expect(creates).toHaveLength(0);
 
       await panel.getByRole("button", { name: "确认创建" }).dblclick();
@@ -113,18 +144,67 @@ for (const [layout, viewport] of [
       await expect(detail).toHaveAttribute("href", "/tasks/assistant-task");
       expect(creates).toHaveLength(1);
       expect(creates[0]).toMatchObject({
-        title: "交项目报告终稿",
+        title: editedTitle,
         dueDate: "2026-12-07",
         priority: "low",
         status: "todo",
       });
-      if (layout === "desktop") await expect.poll(() => filteredAfterCreate).toEqual(["seed-task"]);
+      if (layout === "desktop") await expect.poll(() => filteredReadsAfterCreate.at(-1)).toEqual(["seed-task"]);
       await detail.click();
       await expect(page).toHaveURL(/\/tasks\/assistant-task$/);
-      await expect(page.getByRole("heading", { name: "交项目报告终稿", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: editedTitle, exact: true })).toBeVisible();
       await page.reload();
-      await expect(page.getByRole("heading", { name: "交项目报告终稿", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: editedTitle, exact: true })).toBeVisible();
       expect(creates).toHaveLength(1);
     });
   });
 }
+
+test.describe("服务端可用性和手动回退", () => {
+  test.skip(!previewEnabled, "需要启用助手预览");
+  test.use({ viewport: { width: 390, height: 844 }, timezoneId: "Asia/Shanghai" });
+
+  test("已登录但服务端未开放助手时仍可以手动新建", async ({ page }) => {
+    const { availabilityRequests } = await openTaskList(page, "mobile", false);
+    await expect.poll(() => availabilityRequests).toContain("GET");
+    await expect(page.getByRole("button", { name: "AI 助手", exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "新增任务", exact: true }).click();
+    await expect(page.getByRole("textbox", { name: "任务名称" })).toBeVisible();
+  });
+
+  test("助手要求澄清后可改写指令，超时后原文可带到手动草稿", async ({ page }, testInfo) => {
+    const { creates } = await openTaskList(page, "mobile");
+    const first = "核对预算，还要另外建一个预订会议室的任务";
+    const revised = "周四下班前请核对十二月预算清单";
+    const requests: string[] = [];
+    await page.route("**/api/assistant/task-draft", (route) => {
+      const input = route.request().postDataJSON();
+      requests.push(input.text);
+      return input.text === first
+        ? route.fulfill({ json: { kind: "clarify", reason: "multiple_tasks" } })
+        : route.fulfill({ status: 504, json: { code: "MODEL_TIMEOUT", message: "生成草稿超时，请重试或手动填写。" } });
+    });
+    await page.getByRole("button", { name: "AI 助手", exact: true }).click();
+    const panel = page.getByRole("dialog", { name: "AI 助手" });
+    const text = panel.getByRole("textbox", { name: "任务指令" });
+    const generate = panel.getByRole("button", { name: "生成草稿" });
+    await text.fill(first);
+    await generate.click();
+    await expect(panel.getByText("请一次描述一条要创建的任务。")).toBeVisible();
+    await expect(text).toHaveValue(first);
+    await text.fill(revised);
+    await generate.click();
+    await expect(panel.getByText(/生成草稿超时/)).toBeVisible();
+    await expect(text).toHaveValue(revised);
+    await panel.getByRole("button", { name: "手动填写" }).click();
+    await expect(panel.getByRole("textbox", { name: "任务描述" })).toHaveValue(revised);
+    await panel.getByRole("textbox", { name: "任务标题" }).fill("核对十二月预算清单");
+    await attachScreenshot(page, testInfo, "mobile-manual.png", "模型超时后手动填写");
+    expect(creates).toHaveLength(0);
+    await panel.getByRole("button", { name: "确认创建" }).click();
+    await expect(panel.getByRole("link", { name: "查看任务" })).toBeVisible();
+    expect(creates).toHaveLength(1);
+    expect(creates[0]).toMatchObject({ title: "核对十二月预算清单", description: revised });
+    expect(requests).toEqual([first, revised]);
+  });
+});

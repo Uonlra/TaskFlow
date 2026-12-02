@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { DesktopTaskWorkbench } from "@/features/tasks/components/desktop-task-workbench";
 import { TaskAssistantPanel } from "@/features/assistant/task-assistant-panel";
+import { useAssistantAvailability } from "@/features/assistant/use-assistant-availability";
 import type { TaskFilters } from "@/features/tasks/types/task-filters";
 import { MobileTaskListView } from "@/features/tasks/components/mobile-task-list-view";
 import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
@@ -71,7 +72,7 @@ export function TaskListClient({
 
   const activeFilterLabels = useMemo(() => buildActiveFilterLabels(filters), [filters]);
 
-  const previewAccount = process.env.NEXT_PUBLIC_TASK_ASSISTANT_PREVIEW === "1" ? signedInWebUserId : undefined;
+  const previewAccount = useAssistantAvailability(signedInWebUserId);
   const [assistantAccount, setAssistantAccount] = useState<string | null>(null);
   const assistantTrigger = useRef<HTMLButtonElement>(null);
   if (assistantAccount && assistantAccount !== previewAccount) setAssistantAccount(null);

@@ -2,7 +2,8 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
 import { TASK_PRIORITIES, taskPrioritySchema } from "@/features/tasks/types/task-values";
-import { EXAMPLE_TASK_INSTRUCTION, getExampleTaskDraft } from "./example-task-draft";
+import { ApiRequestError, requestJson } from "@/shared/lib/api/client";
+import { taskDraftResponseSchema } from "./draft-contract";
 import styles from "./task-assistant-panel.module.css";
 
 type TaskAssistantPanelProps = {
@@ -12,8 +13,22 @@ type TaskAssistantPanelProps = {
   onReload: () => Promise<boolean>;
 };
 
+const EXAMPLE_TASK_INSTRUCTION = "周五交项目报告，设为高优先级";
 const priorityLabels = { low: "低", medium: "中", high: "高" };
-const exampleHelp = "此预览仅支持示例指令。可使用示例，或收起面板后手动新建任务。";
+const clarifyMessages = {
+  multiple_tasks: "请一次描述一条要创建的任务。",
+  unsupported_action: "助手目前可以新建任务。请描述要创建的任务。",
+  missing_task: "请补充要创建的任务。",
+};
+const generationErrorMessage = "暂时无法生成草稿，请重试或手动填写。";
+
+type EditableDraft = {
+  instruction: string;
+  values: TaskFormValues;
+  notices: string[];
+  manual: boolean;
+  edited: boolean;
+};
 
 export function TaskAssistantPanel({ open, onClose, onCreate, onReload }: TaskAssistantPanelProps) {
   const titleId = useId();
@@ -24,16 +39,19 @@ export function TaskAssistantPanel({ open, onClose, onCreate, onReload }: TaskAs
   const draftTitleRef = useRef<HTMLInputElement>(null);
   const taskLinkRef = useRef<HTMLAnchorElement>(null);
   const createPending = useRef(false);
+  const generationRequest = useRef<AbortController | null>(null);
 
   const [instruction, setInstruction] = useState("");
-  const [draft, setDraft] = useState<TaskFormValues | null>(null);
-  const [draftInstruction, setDraftInstruction] = useState<string | null>(null);
-  const [instructionError, setInstructionError] = useState(false);
+  const [draft, setDraft] = useState<EditableDraft | null>(null);
+  const [instructionError, setInstructionError] = useState<string | null>(null);
+  const [generating, setGenerating] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [createdTaskId, setCreatedTaskId] = useState<string | null>(null);
   const [refreshStatus, setRefreshStatus] = useState<"loading" | "ready" | "failed">("ready");
-  const draftOutdated = draftInstruction !== null && draftInstruction !== instruction.trim();
+  const draftOutdated = draft !== null && draft.instruction !== instruction.trim();
+
+  useEffect(() => () => generationRequest.current?.abort(), []);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -50,7 +68,8 @@ export function TaskAssistantPanel({ open, onClose, onCreate, onReload }: TaskAs
       if (taskLinkRef.current) {
         taskLinkRef.current.focus();
       } else if (desktop && !inputRef.current?.disabled) {
-        (draftTitleRef.current ?? inputRef.current)?.focus();
+        const draftTitle = draftTitleRef.current;
+        (draftTitle?.matches(":enabled") ? draftTitle : inputRef.current)?.focus();
       } else {
         closeRef.current?.focus();
       }
@@ -61,21 +80,105 @@ export function TaskAssistantPanel({ open, onClose, onCreate, onReload }: TaskAs
     if (open && createdTaskId) taskLinkRef.current?.focus();
   }, [createdTaskId, open]);
 
-  const generateDraft = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const nextDraft = getExampleTaskDraft(instruction);
-    if (!nextDraft) {
-      setInstructionError(true);
-      inputRef.current?.focus();
-      return;
-    }
+  const focusDraft = () => {
+    window.requestAnimationFrame(() => {
+      if (dialogRef.current?.open) draftTitleRef.current?.focus();
+    });
+  };
 
-    // The preview has one supported instruction. Keep any edits when it is generated again.
-    setDraft((current) => current ?? nextDraft);
-    setDraftInstruction(instruction.trim());
-    setInstructionError(false);
+  const cancelGeneration = () => {
+    generationRequest.current?.abort();
+    generationRequest.current = null;
+    setGenerating(false);
+  };
+
+  const changeInstruction = (text: string) => {
+    if (text !== instruction) cancelGeneration();
+    setInstruction(text);
+    setInstructionError(null);
+  };
+
+  const generateDraft = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const text = instruction.trim();
+    if (!text || createPending.current || generationRequest.current) return;
+
+    const controller = new AbortController();
+    generationRequest.current = controller;
+    setGenerating(true);
+    setInstructionError(null);
     setSaveError(null);
-    window.requestAnimationFrame(() => draftTitleRef.current?.focus());
+
+    try {
+      const payload = await requestJson("/api/assistant/task-draft", {
+        method: "POST",
+        body: { text, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
+
+      const parsed = taskDraftResponseSchema.safeParse(payload);
+      if (!parsed.success) {
+        setInstructionError(generationErrorMessage);
+        return;
+      }
+
+      const result = parsed.data;
+      if (result.kind === "clarify") {
+        setInstructionError(clarifyMessages[result.reason]);
+        return;
+      }
+
+      setDraft((current) =>
+        current?.instruction === text && current.edited
+          ? current
+          : {
+              instruction: text,
+              values: { ...result.draft, dueDate: result.draft.dueDate ?? "", description: "", status: "todo" },
+              notices: result.notices,
+              manual: false,
+              edited: false,
+            },
+      );
+      focusDraft();
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setInstructionError(error instanceof ApiRequestError ? error.message : generationErrorMessage);
+      }
+    } finally {
+      if (generationRequest.current === controller) {
+        generationRequest.current = null;
+        if (!controller.signal.aborted) setGenerating(false);
+      }
+    }
+  };
+
+  const fillManually = () => {
+    cancelGeneration();
+    setInstructionError(null);
+    setSaveError(null);
+    const text = instruction.trim();
+    setDraft((current) => {
+      if (current?.instruction === text && current.manual) return current;
+
+      const values =
+        current?.instruction === text
+          ? { ...current.values, description: instruction }
+          : ({
+              title: "",
+              description: instruction,
+              status: "todo",
+              priority: "medium",
+              dueDate: "",
+            } satisfies TaskFormValues);
+      return { instruction: text, values, notices: [], manual: true, edited: true };
+    });
+    focusDraft();
+  };
+
+  const editDraft = (changes: Partial<TaskFormValues>) => {
+    cancelGeneration();
+    setDraft((current) => current && { ...current, values: { ...current.values, ...changes }, edited: true });
   };
 
   const reloadTasks = async () => {
@@ -91,15 +194,15 @@ export function TaskAssistantPanel({ open, onClose, onCreate, onReload }: TaskAs
 
   const confirmCreate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const title = draft?.title.trim();
-    if (!draft || !title || draftOutdated || createPending.current) return;
+    const title = draft?.values.title.trim();
+    if (!draft || !title || draftOutdated || generationRequest.current || createPending.current) return;
 
     createPending.current = true;
     setSaving(true);
     setSaveError(null);
     let taskId: string;
     try {
-      taskId = await onCreate({ ...draft, title });
+      taskId = await onCreate({ ...draft.values, title });
     } catch (error) {
       createPending.current = false;
       if (dialogRef.current) {
@@ -119,8 +222,7 @@ export function TaskAssistantPanel({ open, onClose, onCreate, onReload }: TaskAs
     createPending.current = false;
     setInstruction("");
     setDraft(null);
-    setDraftInstruction(null);
-    setInstructionError(false);
+    setInstructionError(null);
     setCreatedTaskId(null);
     setRefreshStatus("ready");
     window.requestAnimationFrame(() => inputRef.current?.focus());
@@ -175,40 +277,53 @@ export function TaskAssistantPanel({ open, onClose, onCreate, onReload }: TaskAs
                 <textarea
                   ref={inputRef}
                   value={instruction}
-                  onChange={(event) => {
-                    setInstruction(event.target.value);
-                    setInstructionError(false);
-                  }}
+                  onChange={(event) => changeInstruction(event.target.value)}
                   placeholder={EXAMPLE_TASK_INSTRUCTION}
-                  aria-describedby={helpId}
-                  aria-invalid={instructionError || undefined}
+                  aria-describedby={instructionError ? helpId + " " + helpId + "-error" : helpId}
                   rows={3}
                   disabled={saving}
                 />
               </label>
-              <p id={helpId} className={styles.hint} role={instructionError ? "alert" : undefined}>
-                {instructionError ? exampleHelp : "示例预览。生成后可编辑草稿。"}
+              <p id={helpId} className={styles.hint}>
+                点击「生成草稿」会将本次指令发送给模型服务。
               </p>
               <div className={styles.actions}>
                 <button
                   type="button"
                   className={styles.secondary}
                   disabled={saving}
-                  onClick={() => {
-                    setInstruction(EXAMPLE_TASK_INSTRUCTION);
-                    setInstructionError(false);
-                  }}
+                  onClick={() => changeInstruction(EXAMPLE_TASK_INSTRUCTION)}
                 >
                   使用示例
                 </button>
                 <button
                   type="submit"
                   className="tesla-action tesla-action--primary"
-                  disabled={saving || !instruction.trim()}
+                  disabled={saving || generating || !instruction.trim()}
                 >
                   生成草稿
                 </button>
+                {generating && (
+                  <button type="button" className={styles.secondary} onClick={cancelGeneration}>
+                    取消生成
+                  </button>
+                )}
               </div>
+              {generating && (
+                <p className={styles.hint} role="status">
+                  正在生成草稿…
+                </p>
+              )}
+              {instructionError && (
+                <div className={styles.feedback}>
+                  <p id={helpId + "-error"} role="alert">
+                    {instructionError}
+                  </p>
+                  <button type="button" className={styles.secondary} onClick={fillManually}>
+                    手动填写
+                  </button>
+                </div>
+              )}
             </form>
 
             {draft && (
@@ -220,27 +335,35 @@ export function TaskAssistantPanel({ open, onClose, onCreate, onReload }: TaskAs
                     <input
                       type="text"
                       ref={draftTitleRef}
-                      value={draft.title}
-                      onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+                      value={draft.values.title}
+                      onChange={(event) => editDraft({ title: event.target.value })}
                       required
                     />
                   </label>
+                  {draft.manual && (
+                    <label className={styles.field}>
+                      任务描述
+                      <textarea
+                        value={draft.values.description}
+                        onChange={(event) => editDraft({ description: event.target.value })}
+                        rows={3}
+                      />
+                    </label>
+                  )}
                   <div className={styles.details}>
                     <label className={styles.field}>
                       截止日期
                       <input
                         type="date"
-                        value={draft.dueDate ?? ""}
-                        onChange={(event) => setDraft({ ...draft, dueDate: event.target.value })}
+                        value={draft.values.dueDate ?? ""}
+                        onChange={(event) => editDraft({ dueDate: event.target.value })}
                       />
                     </label>
                     <label className={styles.field}>
                       优先级
                       <select
-                        value={draft.priority}
-                        onChange={(event) =>
-                          setDraft({ ...draft, priority: taskPrioritySchema.parse(event.target.value) })
-                        }
+                        value={draft.values.priority}
+                        onChange={(event) => editDraft({ priority: taskPrioritySchema.parse(event.target.value) })}
                       >
                         {TASK_PRIORITIES.map((priority) => (
                           <option key={priority} value={priority}>
@@ -250,7 +373,18 @@ export function TaskAssistantPanel({ open, onClose, onCreate, onReload }: TaskAs
                       </select>
                     </label>
                   </div>
-                  <button type="submit" className="tesla-action tesla-action--primary" disabled={!draft.title.trim()}>
+                  {draft.notices.length > 0 && (
+                    <ul className={styles.notices}>
+                      {draft.notices.map((notice, index) => (
+                        <li key={index}>{notice}</li>
+                      ))}
+                    </ul>
+                  )}
+                  <button
+                    type="submit"
+                    className="tesla-action tesla-action--primary"
+                    disabled={generating || !draft.values.title.trim()}
+                  >
                     {saving ? "正在创建…" : "确认创建"}
                   </button>
                 </fieldset>
@@ -261,9 +395,8 @@ export function TaskAssistantPanel({ open, onClose, onCreate, onReload }: TaskAs
                       type="button"
                       className={styles.secondary}
                       onClick={() => {
-                        setInstruction(draftInstruction);
-                        setInstructionError(false);
-                        window.requestAnimationFrame(() => draftTitleRef.current?.focus());
+                        changeInstruction(draft.instruction);
+                        focusDraft();
                       }}
                     >
                       恢复原指令
