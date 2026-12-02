@@ -29,6 +29,7 @@ export const GUEST_TASKS_STORAGE_KEY = "u-task-guest-tasks";
 
 type TaskStore = {
   tasks: Task[];
+  hasLoadedTasks: boolean;
   isLoading: boolean;
   error: string | null;
   isCloudSyncing: boolean;
@@ -47,13 +48,14 @@ type TaskStore = {
 
 export const useTaskStore = create<TaskStore>()((set, get) => ({
   tasks: [],
+  hasLoadedTasks: false,
   isLoading: false,
   error: null,
   isCloudSyncing: false,
   lastLoadedUserId: null,
   clearTasks: () => {
     taskLoadVersion++;
-    set({ tasks: [], error: null, lastLoadedUserId: null });
+    set({ tasks: [], hasLoadedTasks: false, error: null, lastLoadedUserId: null });
   },
   hydrateGuestTasks: () => {
     if (isDesktopRuntime()) {
@@ -62,16 +64,17 @@ export const useTaskStore = create<TaskStore>()((set, get) => ({
     }
     taskLoadVersion++;
     const tasks = readGuestTasks();
-    set({ tasks, error: null, lastLoadedUserId: null, isLoading: false });
+    set({ tasks, hasLoadedTasks: true, error: null, lastLoadedUserId: null, isLoading: false });
   },
   initializeTasks: (tasks, userId) =>
     set((state) => {
-      if (state.lastLoadedUserId === userId) {
+      if (state.hasLoadedTasks && state.lastLoadedUserId === userId) {
         return state;
       }
 
       return {
         tasks: tasks.map(normalizeTask),
+        hasLoadedTasks: true,
         isLoading: false,
         error: null,
         lastLoadedUserId: userId,
@@ -81,11 +84,12 @@ export const useTaskStore = create<TaskStore>()((set, get) => ({
     const version = ++taskLoadVersion;
     if (!isDesktopRuntime() && (!hasAppwritePublicEnv || !userId)) {
       const guestTasks = readGuestTasks();
-      set({ tasks: guestTasks, error: null, lastLoadedUserId: null, isLoading: false });
+      set({ tasks: guestTasks, hasLoadedTasks: true, error: null, lastLoadedUserId: null, isLoading: false });
       return;
     }
 
     set((state) => ({
+      hasLoadedTasks: state.hasLoadedTasks && state.lastLoadedUserId === userId,
       isLoading: state.lastLoadedUserId !== userId,
       error: null,
       tasks: state.lastLoadedUserId === userId ? state.tasks : [],
@@ -96,7 +100,13 @@ export const useTaskStore = create<TaskStore>()((set, get) => ({
       try {
         const tasks = await repository.list();
         if (version === taskLoadVersion)
-          set({ tasks: tasks.map(normalizeTask), isLoading: false, error: null, lastLoadedUserId: userId ?? null });
+          set({
+            tasks: tasks.map(normalizeTask),
+            hasLoadedTasks: true,
+            isLoading: false,
+            error: null,
+            lastLoadedUserId: userId ?? null,
+          });
       } catch (error) {
         if (version === taskLoadVersion)
           set({ isLoading: false, error: error instanceof Error ? error.message : "无法加载本地任务列表。" });
@@ -109,7 +119,13 @@ export const useTaskStore = create<TaskStore>()((set, get) => ({
       if (version !== taskLoadVersion) return;
       const tasks = await repository.list();
       if (version === taskLoadVersion)
-        set({ tasks: tasks.map(normalizeTask), isLoading: false, error: null, lastLoadedUserId: userId ?? null });
+        set({
+          tasks: tasks.map(normalizeTask),
+          hasLoadedTasks: true,
+          isLoading: false,
+          error: null,
+          lastLoadedUserId: userId ?? null,
+        });
     } catch (error) {
       if (version === taskLoadVersion)
         set({ isLoading: false, error: error instanceof Error ? error.message : "无法同步任务列表。" });

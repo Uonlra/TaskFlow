@@ -225,13 +225,6 @@ html[data-theme="dark"] .settings-back,
 html[data-theme="dark"] .settings-card a:not(.settings-button) {
   color: var(--settings-link);
 }
-html[data-theme="dark"]
-  .dashboard-shell:has(.settings-layout)
-  :is(.dashboard-sidebar-pulse, .dashboard-sidebar-collapse) {
-  border-color: var(--border-strong);
-  background: var(--surface-strong);
-  color: var(--foreground);
-}
 @media (max-width: 960px) {
   .settings-toolbar,
   .settings-layout {
