@@ -20,7 +20,6 @@ describe("DashboardToolbar", () => {
       <DashboardToolbar
         stats={stats}
         range="week"
-        rangeLabel="本周"
         isLoading={false}
         rangeOptions={[{ value: "week", label: "本周" }]}
         onRangeChange={vi.fn()}
@@ -31,7 +30,7 @@ describe("DashboardToolbar", () => {
     );
 
     expect(screen.getByRole("banner", { name: "总览" })).toBeInTheDocument();
-    expect(screen.getByText("工作总览")).toBeInTheDocument();
+    expect(screen.getByText("工作总览")).toHaveClass("page-toolbar__title");
     expect(screen.getByText("1 项逾期需要处理")).toBeInTheDocument();
     expect(screen.getByLabelText("当前范围完成率 40%")).toBeInTheDocument();
     expect(document.querySelector(".dashboard-page-toolbar.is-risk")).toBeInTheDocument();

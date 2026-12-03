@@ -70,14 +70,13 @@ export function MobileDashboardOverview({
     <section className="mobile-dashboard" aria-label="移动端任务总览">
       <PageToolbar
         accessibleTitle="总览"
-        className="mobile-dashboard__toolbar"
+        className="page-toolbar--compact mobile-dashboard__toolbar"
         context={
           <div className="mobile-dashboard__toolbar-context">
-            <div>
-              <span>FOCUS MODE</span>
-              <strong>工作总览</strong>
-            </div>
-            <PageToolbarTemporalContext rangeLabel={rangeLabel} />
+            <strong className="page-toolbar__title" aria-hidden="true">
+              工作总览
+            </strong>
+            <PageToolbarTemporalContext />
             <small className={hasRisk ? "is-risk" : ""}>{pulseSummary}</small>
           </div>
         }

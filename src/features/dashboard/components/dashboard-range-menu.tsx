@@ -3,6 +3,7 @@
 import type { CSSProperties } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
+import { Ellipsis, ListFilter } from "lucide-react";
 import { createPortal } from "react-dom";
 
 import { CustomSelect, type CustomSelectOption } from "@/shared/components/common/custom-select";
@@ -153,20 +154,19 @@ export function DashboardRangeMenu({ range, options, onChange, filters, onFilter
       <div className="dashboard-range-menu__scope">
         <CustomSelect ariaLabel="任务范围" value={range} options={options} onChange={onChange} />
       </div>
-      <span className="dashboard-range-menu__divider" aria-hidden="true" />
       <div className="dashboard-range-menu__filter">
         <button
           ref={filterButtonRef}
           type="button"
-          className={`dashboard-range-menu__tool dashboard-range-menu__tool--filter${hasActiveFilters ? " is-active" : ""}`}
+          className={`page-toolbar__control dashboard-range-menu__tool${hasActiveFilters ? " is-active" : ""}`}
           aria-label={hasActiveFilters ? "筛选优先处理任务（已启用）" : "筛选优先处理任务"}
           aria-expanded={isFilterOpen}
           aria-controls={filterMenuId}
           title={hasActiveFilters ? "筛选优先处理任务（已启用）" : "筛选优先处理任务"}
           onClick={() => setIsFilterOpen((current) => !current)}
         >
-          <span className="dashboard-range-menu__filter-icon" aria-hidden="true" />
-          <span className="dashboard-range-menu__filter-label">筛选</span>
+          <ListFilter size={14} aria-hidden="true" />
+          <span>筛选</span>
           {hasActiveFilters ? <b aria-hidden="true">{activeFilterCount}</b> : null}
         </button>
         {isFilterOpen && isMounted && filterMenuStyle
@@ -229,8 +229,8 @@ export function DashboardRangeMenu({ range, options, onChange, filters, onFilter
         className="dashboard-range-menu__more"
         onToggle={(event) => setIsMoreOpen(event.currentTarget.open)}
       >
-        <summary aria-label="更多总览操作" title="更多操作">
-          <span aria-hidden="true" />
+        <summary className="page-toolbar__icon-button" aria-label="更多总览操作" title="更多操作">
+          <Ellipsis aria-hidden="true" />
         </summary>
         <div className="dashboard-range-menu__more-menu" role="menu" aria-label="更多总览操作">
           <Link href={ROUTES.tasks} role="menuitem">
