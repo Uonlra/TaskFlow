@@ -4,12 +4,6 @@
   min-width: 0;
 }
 
-.stats-shell .stats-toolbar {
-  min-height: 54px;
-  padding: 4px 0 8px;
-  border-bottom: 1px solid var(--border-strong);
-}
-
 .stats-shell .stats-toolbar .page-toolbar__row {
   display: flex;
   align-items: center;
@@ -32,12 +26,6 @@
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.stats-toolbar__title {
-  color: var(--foreground);
-  font-size: 18px;
-  font-weight: 650;
 }
 
 .stats-toolbar__range {
