@@ -112,6 +112,7 @@ export function useTaskPage({ filters, page, initialFilters, initialData }: Task
     isLoading: isGuest ? isDesktop && localLoading : (isAuthLoading && !remote.data) || remote.isLoading,
     error: isGuest ? (isDesktop ? localError : null) : remote.error,
     userId,
+    signedInWebUserId: isConfigured && !isAuthLoading && !isDesktop ? user?.id : undefined,
     isGuest,
     reload: isGuest ? async () => true : remote.reload,
   };

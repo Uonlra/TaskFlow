@@ -2,6 +2,8 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GET, POST } from "@/app/api/tasks/route";
+import type { Task } from "@/features/tasks/types/task.types";
+import { AppwriteRequestError } from "@/shared/lib/appwrite/server";
 
 const mocks = vi.hoisted(() => ({
   getAppwriteSessionSecret: vi.fn(),
@@ -10,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   listTasksPage: vi.fn(),
   canUseAppwriteTaskPage: vi.fn(),
   createTask: vi.fn(),
+  getTask: vi.fn(),
 }));
 
 vi.mock("@/shared/lib/appwrite/session", () => ({
@@ -17,7 +20,14 @@ vi.mock("@/shared/lib/appwrite/session", () => ({
 }));
 
 vi.mock("@/shared/lib/appwrite/server", () => ({
-  AppwriteRequestError: class AppwriteRequestError extends Error {},
+  AppwriteRequestError: class AppwriteRequestError extends Error {
+    constructor(
+      readonly status: number,
+      message: string,
+    ) {
+      super(message);
+    }
+  },
   getCurrentAuthEnvelope: mocks.getCurrentAuthEnvelope,
 }));
 
@@ -26,6 +36,7 @@ vi.mock("@/shared/lib/appwrite/tasks", () => ({
   listTasksPage: mocks.listTasksPage,
   canUseAppwriteTaskPage: mocks.canUseAppwriteTaskPage,
   createTask: mocks.createTask,
+  getTask: mocks.getTask,
 }));
 
 const authEnvelope = {
@@ -167,5 +178,137 @@ describe("/api/tasks", () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ tasks: [{ id: "tagged-1" }], total: 1 });
     expect(mocks.listTasksPage).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/tasks 带确认标识", () => {
+  const key = "a3b8c5c6-6530-4586-b964-555ab6420fd2";
+  const draft = { title: "交报告", description: "", status: "todo", priority: "high", dueDate: "2026-12-03" } as const;
+  const rows = new Map<string, Task>();
+
+  function submit(body = {}, keyHeader = key, expectedAccount?: string) {
+    const request = new NextRequest("http://localhost/api/tasks", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": keyHeader,
+        ...(expectedAccount === undefined ? {} : { "X-TaskFlow-Account-Id": expectedAccount }),
+      },
+      body: JSON.stringify({ ...draft, ...body }),
+    });
+    return POST(request);
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    rows.clear();
+    mocks.getAppwriteSessionSecret.mockResolvedValue("session-secret");
+    mocks.getCurrentAuthEnvelope.mockResolvedValue(authEnvelope);
+    mocks.createTask.mockImplementation(async (_session, _user, input, _request, id: string) => {
+      if (rows.has(id)) throw new AppwriteRequestError(409, "row_already_exists");
+      const task: Task = { ...input, tags: [], dueDate: input.dueDate || undefined, id, createdAt: "2026-12-02" };
+      rows.set(id, task);
+      return task;
+    });
+    mocks.getTask.mockImplementation(async (_session, id: string) => {
+      const task = rows.get(id);
+      if (!task || task.deletedAt) throw new AppwriteRequestError(404, "任务不存在或已删除。");
+      return task;
+    });
+  });
+
+  it("相同确认并发提交时返回同一条任务", async () => {
+    const responses = await Promise.all([submit({}, key, "user-1"), submit({}, key.toUpperCase())]);
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 201]);
+    const [first, second] = await Promise.all(responses.map((response) => response.json()));
+    expect(first.task.id).toMatch(/^[a-f0-9]{32}$/);
+    expect(first).toEqual(second);
+    expect(rows.size).toBe(1);
+    expect(mocks.getTask).toHaveBeenLastCalledWith("session-secret", first.task.id, expect.any(NextRequest));
+  });
+
+  it("Appwrite 写入后连接中断，按原确认重试能找回任务", async () => {
+    const insert = mocks.createTask.getMockImplementation()!;
+    mocks.createTask.mockImplementationOnce(async (...args) => {
+      await insert(...args);
+      throw new TypeError("fetch failed");
+    });
+    expect((await submit()).status).toBe(500);
+    const [persisted] = rows.values();
+    expect(persisted.title).toBe(draft.title);
+    const replay = await submit();
+    expect(replay.status).toBe(200);
+    await expect(replay.json()).resolves.toEqual({ task: persisted });
+    expect(rows.size).toBe(1);
+  });
+
+  it("另一账号或另一确认标识可独立创建相同任务", async () => {
+    await submit();
+    await submit({}, crypto.randomUUID());
+    mocks.getCurrentAuthEnvelope.mockResolvedValue({ user: { ...authEnvelope.user, id: "another-user" } });
+    expect((await submit()).status).toBe(201);
+    expect(rows.size).toBe(3);
+  });
+
+  it("页面账号与当前会话不同时拒绝读写", async () => {
+    const response = await submit({}, key, "signed-out-account");
+    expect(response.status).toBe(403);
+    expect(mocks.createTask).not.toHaveBeenCalled();
+    expect(mocks.getTask).not.toHaveBeenCalled();
+  });
+
+  it("无截止日期的草稿在以空字符串或省略日期重放时均可恢复", async () => {
+    const input = { description: "手动填写时保留的原文", dueDate: "" };
+    const first = await submit(input);
+    const retry = await submit({ ...input, dueDate: undefined, tags: "" });
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toEqual(await first.json());
+    expect(rows.size).toBe(1);
+  });
+
+  it("原确认使用不同内容时只返回已存在任务的详情入口", async () => {
+    const { task } = await (await submit()).json();
+    const conflict = await submit({ priority: "low" });
+    expect(conflict.status).toBe(409);
+    await expect(conflict.json()).resolves.toEqual({ message: expect.any(String), taskId: task.id });
+    expect(rows.get(task.id)?.priority).toBe("high");
+  });
+
+  it("任务经其他客户端修改后保留新内容，软删除后不返回详情入口", async () => {
+    const { task } = await (await submit()).json();
+    rows.set(task.id, { ...task, tags: ["已修改"] });
+    expect((await submit()).status).toBe(409);
+    rows.set(task.id, { ...task, deletedAt: "2026-12-02" });
+    const deleted = await submit();
+    expect(deleted.status).toBe(409);
+    await expect(deleted.json()).resolves.toEqual({ message: expect.any(String) });
+    expect(rows.size).toBe(1);
+  });
+
+  it("回读权限不足时隐藏任务 ID，回读暂时失败可用原确认再次恢复", async () => {
+    await submit();
+    mocks.getTask.mockRejectedValueOnce(new AppwriteRequestError(403, "forbidden"));
+    const forbidden = await submit();
+    expect(forbidden.status).toBe(409);
+    await expect(forbidden.json()).resolves.toEqual({ message: expect.any(String) });
+    mocks.getTask.mockRejectedValueOnce(new AppwriteRequestError(503, "unavailable"));
+    expect((await submit()).status).toBe(503);
+    expect((await submit()).status).toBe(200);
+    expect(rows.size).toBe(1);
+  });
+
+  it("提交前校验标识、合法日期和草稿字段", async () => {
+    expect((await submit({}, "")).status).toBe(400);
+    expect((await submit({}, "bad-key")).status).toBe(400);
+    for (const fields of [
+      { dueDate: "2026-02-31" },
+      { plannedDate: "2026-12-03" },
+      { status: "done" },
+      { evolution: {} },
+    ]) {
+      expect((await submit(fields)).status).toBe(400);
+    }
+    expect(mocks.createTask).not.toHaveBeenCalled();
+    expect(mocks.getTask).not.toHaveBeenCalled();
   });
 });

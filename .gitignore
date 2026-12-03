@@ -80,3 +80,4 @@ blob-report/
 desktop-web/.next/
 desktop-web/out/
 dist/electron/
+/docs

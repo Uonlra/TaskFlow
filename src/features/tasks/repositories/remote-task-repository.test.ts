@@ -119,6 +119,37 @@ describe("RemoteTaskRepository", () => {
     });
   });
 
+  it("replays the same confirmation under the original account and exposes a visible conflict", async () => {
+    const fetchMock = vi
+      .spyOn(global, "fetch")
+      .mockRejectedValueOnce(new TypeError("connection lost"))
+      .mockResolvedValueOnce(jsonResponse({ message: "任务已修改。", taskId: task.id }, 409));
+    const confirmation = { idempotencyKey: crypto.randomUUID(), accountId: "user-1" };
+    await expect(repository.create(formValues, { confirmation })).rejects.toThrow("connection lost");
+    await expect(repository.create(formValues, { confirmation })).rejects.toMatchObject({
+      status: 409,
+      taskId: task.id,
+    });
+    for (const [url, init] of fetchMock.mock.calls) {
+      expect(url).toBe("/api/tasks");
+      expect(init).toMatchObject({
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": confirmation.idempotencyKey,
+          "X-TaskFlow-Account-Id": "user-1",
+        },
+        signal: expect.anything(),
+        body: JSON.stringify(formValues),
+      });
+    }
+  });
+
+  it("keeps a save with no task ID in its acknowledgement unconfirmed", async () => {
+    vi.spyOn(global, "fetch").mockResolvedValue(jsonResponse({ task: {} }, 201));
+    await expect(repository.create(formValues)).rejects.toThrow("未收到任务编号");
+  });
+
   it("encodes task ids for reads and returns null for a missing task", async () => {
     const fetchMock = vi.spyOn(global, "fetch").mockResolvedValue(new Response(null, { status: 404 }));
 
