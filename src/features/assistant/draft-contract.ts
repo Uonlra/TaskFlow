@@ -2,6 +2,8 @@ import { z } from "zod";
 
 import { taskPrioritySchema } from "@/features/tasks/types/task-values";
 
+export const assistantAccountHeader = "X-TaskFlow-Assistant-Account";
+
 const clarificationReasonSchema = z.enum(["multiple_tasks", "unsupported_action", "missing_task"]);
 
 export const taskDraftResponseSchema = z.discriminatedUnion("kind", [

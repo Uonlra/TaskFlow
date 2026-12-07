@@ -19,6 +19,7 @@
     "desktop:smoke:local": "node scripts/smoke-desktop-local.mjs",
     "desktop:smoke:tray": "node scripts/smoke-desktop-tray.mjs",
     "desktop:smoke:controls": "node scripts/smoke-desktop-controls.mjs",
+    "desktop:smoke:assistant": "node scripts/smoke-desktop-assistant.mjs",
     "desktop:smoke:tray-package": "node scripts/smoke-desktop-tray-package.mjs",
     "desktop:smoke:sync": "node scripts/smoke-desktop-sync.mjs",
     "desktop:smoke:install": "node scripts/smoke-desktop-install.mjs",

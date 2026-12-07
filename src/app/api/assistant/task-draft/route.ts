@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { assistantAccountHeader } from "@/features/assistant/draft-contract";
 import { getCurrentAuthEnvelope } from "@/shared/lib/appwrite/server";
 import { getLocalDate, resolveTaskDraft } from "@/features/assistant/draft-resolution";
 import {
@@ -32,6 +33,10 @@ function failure(status: number, code: string, message: string) {
 export async function POST(request: Request) {
   const auth = await getCurrentAuthEnvelope();
   if (!auth?.user) return failure(401, "unauthenticated", "请登录后再生成任务草稿。");
+  const expectedAccount = request.headers.get(assistantAccountHeader);
+  if (expectedAccount !== null && expectedAccount !== auth.user.id) {
+    return failure(403, "workspace_changed", "当前工作区与登录账号不一致，可手动填写。");
+  }
   if (!isAssistantAllowed(auth.user.id)) return failure(403, "not_enabled", "当前账号尚未开放 AI 助手。");
   const config = getModelConfig();
   if (!config) return failure(503, "model_unconfigured", "模型服务尚未配置，可手动填写。");

@@ -7,6 +7,9 @@ import { createPortal } from "react-dom";
 import { useAuth } from "@/features/auth/providers/auth-provider";
 import { useTaskStore } from "@/features/tasks/store/task-store";
 import { useDesktopRuntime } from "@/shared/hooks/use-desktop-runtime";
+import { requestJson } from "@/shared/lib/api/client";
+import { assistantAccountHeader } from "./draft-contract";
+import type { AssistantSearchPage, SearchAssistantTasks } from "./task-search-contract";
 import { TaskAssistantBubble, type BubblePosition } from "./task-assistant-bubble";
 import { TaskAssistantPanel } from "./task-assistant-panel";
 import { TaskListReloadContext, type ActiveTaskList } from "./task-list-reload-context";
@@ -42,6 +45,15 @@ function AccountTaskAssistant({ accountId, onReload }: { accountId: string; onRe
   const [anchor, setAnchor] = useState<BubblePosition>();
   const trigger = useRef<HTMLButtonElement>(null);
   const createTask = useTaskStore((state) => state.createTaskAsync);
+  const searchTasks: SearchAssistantTasks = (query, page, signal) =>
+    requestJson<AssistantSearchPage>(
+      `/api/assistant/task-search?${new URLSearchParams({ query, page: String(page) })}`,
+      {
+        headers: { [assistantAccountHeader]: accountId },
+        signal,
+        cache: "no-store",
+      },
+    );
 
   return createPortal(
     <>
@@ -61,6 +73,7 @@ function AccountTaskAssistant({ accountId, onReload }: { accountId: string; onRe
         }}
         onNavigate={() => setOpenedOn(null)}
         onCreate={(values, key) => createTask(values, accountId, key)}
+        onSearch={searchTasks}
         onReload={onReload}
       />
     </>,

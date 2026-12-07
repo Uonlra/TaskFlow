@@ -21,6 +21,28 @@
   flex-direction: column;
 }
 
+.panel[data-native-window] {
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.panel[data-native-window] .header {
+  -webkit-app-region: drag;
+}
+
+.panel[data-native-window] .close {
+  -webkit-app-region: no-drag;
+}
+
+.standaloneStatus {
+  padding: 20px;
+}
+
 @media (min-width: 961px) {
   .panel[data-anchored] {
     inset: var(--panel-top) auto auto var(--panel-left);
@@ -93,6 +115,67 @@
 .result {
   display: grid;
   gap: 12px;
+}
+
+.modes {
+  display: flex;
+  justify-self: start;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+}
+
+.modes button {
+  min-height: 34px;
+  padding: 4px 14px;
+  border: 1px solid transparent;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--muted-strong);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.modes button[aria-pressed="true"] {
+  background: var(--surface-strong);
+  border-color: var(--border-strong);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.matches {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.matches li {
+  display: grid;
+  gap: 3px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+}
+
+.matchTitle {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.matchTitle:hover {
+  color: var(--primary);
+  text-decoration: underline;
 }
 
 .field {

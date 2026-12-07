@@ -49,8 +49,10 @@ try {
   );
   await main.context().setOffline(true);
   await main.evaluate(() => window.taskflowDesktop.quickCapture.show());
-  await expect.poll(() => application.windows().length).toBe(2);
-  const quick = application.windows().find((page) => page !== main);
+  const quickWindow = () =>
+    application.windows().find((page) => /^\/quick-create\/?$/.test(new URL(page.url()).pathname));
+  await expect.poll(() => Boolean(quickWindow())).toBe(true);
+  const quick = quickWindow();
   await expect(quick.getByLabel("任务标题", { exact: true })).toBeFocused();
   await quick.getByLabel("任务标题", { exact: true }).fill("隔离环境快速记录");
   await quick.keyboard.press("Escape");

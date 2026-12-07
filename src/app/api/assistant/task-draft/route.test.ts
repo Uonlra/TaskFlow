@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as availability } from "../availability/route";
 import { POST } from "./route";
+import { assistantAccountHeader } from "@/features/assistant/draft-contract";
 
 vi.mock("server-only", () => ({}));
 const mocks = vi.hoisted(() => ({ auth: vi.fn() }));
@@ -9,14 +10,17 @@ vi.mock("@/shared/lib/appwrite/server", () => ({ getCurrentAuthEnvelope: mocks.a
 let accountNumber = 0;
 const instruction = { text: "明天前交费用清单，优先级高", timeZone: "Asia/Shanghai" };
 const fetchMock = vi.fn<typeof fetch>();
-function post(payload: unknown = instruction) {
+function post(payload: unknown = instruction, headers: Record<string, string> = {}) {
   return POST(
     new Request("http://localhost/api/assistant/task-draft", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...headers },
       body: JSON.stringify(payload),
     }),
   );
+}
+function checkAvailability(headers: Record<string, string> = {}) {
+  return availability(new Request("http://localhost/api/assistant/availability", { headers }));
 }
 function upstreamSuccess() {
   return Response.json({
@@ -57,7 +61,7 @@ describe("助手试用权限与草稿请求", () => {
   it("账号能生成草稿，午夜按用户时区计算且只请求一次模型", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-01T16:30:00Z"));
-    expect(await (await availability()).json()).toEqual({ enabled: true });
+    expect(await (await checkAvailability()).json()).toEqual({ enabled: true });
     expect(fetchMock).not.toHaveBeenCalled();
     const response = await post();
     expect(response.status).toBe(200);
@@ -75,11 +79,23 @@ describe("助手试用权限与草稿请求", () => {
     if (state === "not-listed") vi.stubEnv("AI_ASSISTANT_ALLOWED_USER_IDS", "different-user");
     if (state === "disabled") vi.stubEnv("AI_ASSISTANT_ENABLED", "0");
     if (state === "unconfigured") vi.stubEnv("DEEPSEEK_API_KEY", "");
-    const response = await availability();
+    const response = await checkAvailability();
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(await response.json()).toEqual({ enabled: false });
     expect((await post()).status).toBe(state === "guest" ? 401 : state === "unconfigured" ? 503 : 403);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("只向同一登录账号的桌面工作区开放模型", async () => {
+    const headers = { [assistantAccountHeader]: "pilot-desktop" };
+    expect(await (await checkAvailability(headers)).json()).toEqual({ enabled: false });
+    expect((await post(instruction, headers)).status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    vi.stubEnv("AI_ASSISTANT_ALLOWED_USER_IDS", "pilot-desktop");
+    mocks.auth.mockResolvedValue({ user: { id: "pilot-desktop" } });
+    expect(await (await checkAvailability(headers)).json()).toEqual({ enabled: true, accountId: "pilot-desktop" });
+    expect((await post(instruction, headers)).status).toBe(200);
   });
 
   it.each([

@@ -3,6 +3,7 @@
   --evolution-branch-1: #8a61b1;
   --evolution-branch-2: #ab7920;
   --evolution-branch-3: #43829b;
+  --evolution-rail-surface: color-mix(in srgb, var(--primary) 6%, var(--surface-strong));
   min-width: 0;
   border: 1px solid color-mix(in srgb, var(--primary) 18%, var(--border));
   border-radius: var(--radius-panel);
@@ -107,7 +108,8 @@
 }
 .task-evolution-graph-table {
   /* Keep copy pinned while the full, uncompressed graph pans behind it. */
-  --graph-copy-width: calc(100cqi - min(var(--graph-width), clamp(108px, 30cqi, 216px)));
+  --graph-visible-width: min(var(--graph-width), clamp(136px, 30cqi, 216px), 100cqi - 140px);
+  --graph-copy-width: calc(100cqi - max(0px, var(--graph-visible-width)));
   position: relative;
   min-width: calc(var(--graph-width) + var(--graph-copy-width));
 }
@@ -129,6 +131,7 @@
 }
 .task-evolution-graph-row > button {
   --row-surface: var(--surface-strong);
+  --rail-surface: var(--evolution-rail-surface);
   display: grid;
   grid-template-columns: var(--graph-width) minmax(0, 1fr);
   align-items: center;
@@ -138,14 +141,18 @@
   border-radius: 0;
   padding: 0;
   text-align: left;
-  background: var(--row-surface);
+  background: linear-gradient(to right, var(--rail-surface) var(--graph-width), var(--row-surface) var(--graph-width));
   box-shadow: inset 0 -1px color-mix(in srgb, var(--border) 55%, transparent);
 }
 .task-evolution-graph-row > button:hover {
   --row-surface: var(--surface-soft);
 }
+.task-evolution-graph-row.is-branch-focused > button {
+  --row-surface: color-mix(in srgb, var(--node-color) 7%, var(--surface-strong));
+}
 .task-evolution-graph-row.is-selected > button {
   --row-surface: var(--primary-surface);
+  --rail-surface: var(--primary-surface);
   box-shadow:
     inset 2px 0 0 var(--primary),
     inset 0 -1px color-mix(in srgb, var(--border) 55%, transparent);
@@ -231,9 +238,6 @@
   color: var(--muted);
   font-size: 12px;
 }
-.task-evolution-graph-mobile-marker {
-  display: none;
-}
 .task-evolution-graph-footer {
   justify-content: center;
   margin-top: 14px;
@@ -283,9 +287,6 @@
   .task-evolution-graph {
     padding: 18px;
   }
-  .task-evolution-graph-svg {
-    display: none;
-  }
   .task-evolution-graph-toolbar {
     margin-left: auto;
   }
@@ -293,27 +294,17 @@
     max-width: 112px;
   }
   .task-evolution-graph-table {
-    min-width: 0;
-  }
-  .task-evolution-graph-row > button {
-    height: 72px;
-    display: block;
+    --graph-visible-width: min(var(--graph-width), clamp(104px, 34cqi, 144px), 100cqi - 112px);
   }
   .task-evolution-graph-record {
-    position: static;
-    display: grid;
-    grid-template-columns: 16px minmax(0, 1fr);
-    gap: 8px;
-    width: 100%;
-    padding: 8px 4px;
-    border-left: 0;
+    padding: 2px 6px;
   }
   .task-evolution-graph-meta {
     flex-wrap: wrap;
-    gap: 3px 8px;
+    gap: 0 6px;
   }
   .task-evolution-graph-copy {
-    gap: 3px;
+    gap: 1px;
   }
   .task-evolution-graph-source {
     flex: 1;
@@ -321,26 +312,9 @@
   .task-evolution-graph-copy > .task-evolution-graph-meta {
     white-space: normal;
   }
-  .task-evolution-graph-mobile-marker {
-    display: inline-flex;
-    align-self: center;
-    justify-content: center;
-    color: var(--node-color, var(--muted));
-    font-size: 17px;
-  }
   .task-evolution-graph-row time {
     flex-basis: 100%;
     margin-left: 0;
     font-size: 10px;
-  }
-  .task-evolution-graph-row {
-    height: 72px;
-  }
-  .task-evolution-graph-row.is-gap .task-evolution-graph-gap {
-    grid-column: 2;
-  }
-  .task-evolution-graph-row.is-gap,
-  .task-evolution-graph-row.is-gap > button {
-    height: 36px;
   }
 }

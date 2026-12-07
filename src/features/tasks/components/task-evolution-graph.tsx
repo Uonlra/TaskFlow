@@ -135,6 +135,7 @@ function TaskEvolutionGraphView({
   }, [initialEventId, revealRow]);
   const highlighted = focusedBranch || hoveredBranch;
   const dim = (branchId?: string) => Boolean(highlighted && branchId && branchId !== highlighted);
+  const latestEventId = topology.nodes.at(-1)?.event.id;
 
   function closeInspector() {
     setLimit(visibleLimit);
@@ -264,61 +265,90 @@ function TaskEvolutionGraphView({
             aria-hidden="true"
             focusable="false"
           >
-            {graph.paths.map(({ edge, d, continuation }) => (
-              <path
-                key={edge.id}
-                d={d}
-                fill="none"
-                stroke={branchColor(evolution, edge.branchId)}
-                strokeWidth={
-                  edge.to === selectedId || edge.from === selectedId
-                    ? 2.8
-                    : highlighted && edge.branchId === highlighted
-                      ? 2.5
-                      : 1.6
-                }
-                strokeDasharray={edge.withdrawn ? "2 4" : continuation ? "4 3" : undefined}
-                opacity={
-                  edge.to === selectedId || edge.from === selectedId
-                    ? 1
-                    : dim(edge.branchId)
-                      ? 0.18
-                      : edge.withdrawn
-                        ? 0.45
-                        : 0.82
-                }
-                data-edge-kind={edge.kind}
-                data-source-event={edge.from}
-                data-target-event={edge.to ?? "continuing"}
-              />
-            ))}
+            {graph.paths.map(({ edge, d, continuation }) => {
+              const connectedToSelection = selectedId !== null && (edge.to === selectedId || edge.from === selectedId);
+              const emphasized = connectedToSelection || (highlighted && edge.branchId === highlighted);
+              return (
+                <path
+                  key={edge.id}
+                  d={d}
+                  fill="none"
+                  stroke={branchColor(evolution, edge.branchId)}
+                  strokeWidth={edge.kind === "main" ? 3.5 : emphasized ? 3 : 2.25}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeDasharray={edge.withdrawn ? "1 5" : edge.kind === "merge" ? "6 4" : continuation ? "3 4" : undefined}
+                  opacity={connectedToSelection ? 1 : dim(edge.branchId) ? 0.22 : edge.withdrawn ? 0.6 : 1}
+                  data-edge-kind={edge.kind}
+                  data-source-event={edge.from}
+                  data-target-event={edge.to ?? "continuing"}
+                />
+              );
+            })}
             {graph.rows.map((row, index) => {
               if (row.type !== "event") return null;
               const node = row.node;
               const x = EVOLUTION_GRAPH_INSET + node.lane * EVOLUTION_LANE_WIDTH;
               const y = (index + 0.5) * EVOLUTION_ROW_HEIGHT;
-              const color = node.main ? "var(--primary)" : branchColor(evolution, node.branchId);
+              const color = branchColor(evolution, node.main && node.marker !== "merge" ? undefined : node.branchId);
               const selectedNode = node.event.id === selectedId;
+              const latestNode = node.event.id === latestEventId;
+              const rail = "var(--evolution-rail-surface)";
+              const hollow = node.marker === "paused" || node.marker === "ended" || node.event.kind === "baseline";
+              const dimmed = dim(node.branchId) && !selectedNode;
               return (
-                <g key={row.id} opacity={dim(node.branchId) && !selectedNode ? 0.3 : 1} data-event-node={row.id}>
-                  {selectedNode ? (
-                    <circle cx={x} cy={y} r={11} fill="var(--surface-strong)" stroke={color} strokeWidth={1} />
+                <g key={row.id} opacity={dimmed ? 0.3 : 1} data-event-node={row.id} data-marker={node.marker}>
+                  {selectedNode || latestNode ? (
+                    <circle
+                      cx={x}
+                      cy={y}
+                      r={selectedNode ? 13 : 11}
+                      fill={color}
+                      fillOpacity={0.14}
+                      stroke={color}
+                      strokeWidth={selectedNode ? 1.5 : 1}
+                      strokeOpacity={selectedNode ? 1 : 0.45}
+                    />
                   ) : null}
-                  {node.marker === "merge" ? (
-                    <circle cx={x} cy={y} r={7} fill="var(--surface-strong)" stroke={color} strokeWidth={1.8} />
-                  ) : null}
-                  <circle
-                    cx={x}
-                    cy={y}
-                    r={node.marker === "merge" ? 3.5 : 4.5}
-                    fill={node.marker === "paused" || node.marker === "ended" ? "var(--surface-strong)" : color}
-                    stroke={color}
-                    strokeWidth={1.6}
-                  />
+                  {node.marker === "fork" ? (
+                    <rect
+                      x={x - 5}
+                      y={y - 5}
+                      width={10}
+                      height={10}
+                      rx={1.5}
+                      transform={`rotate(45 ${x} ${y})`}
+                      fill={color}
+                      stroke={rail}
+                      strokeWidth={1.5}
+                    />
+                  ) : node.marker === "merge" ? (
+                    <rect
+                      x={x - 6.5}
+                      y={y - 6.5}
+                      width={13}
+                      height={13}
+                      rx={2.5}
+                      fill={color}
+                      stroke={rail}
+                      strokeWidth={1.5}
+                    />
+                  ) : (
+                    <circle
+                      cx={x}
+                      cy={y}
+                      r={node.marker === "ended" ? 6.5 : 5.5}
+                      fill={hollow ? rail : color}
+                      stroke={hollow ? color : rail}
+                      strokeWidth={1.5}
+                    />
+                  )}
                   {node.marker === "paused" ? (
                     <path d={`M${x - 1.5},${y - 2}v4 M${x + 1.5},${y - 2}v4`} stroke={color} strokeWidth={1} />
                   ) : null}
-                  {node.marker === "ended" ? <path d={`M${x - 2},${y}h4`} stroke={color} strokeWidth={1} /> : null}
+                  {node.marker === "ended" ? (
+                    <path d={`M${x - 2},${y - 2}l4,4 M${x - 2},${y + 2}l4,-4`} stroke={color} strokeWidth={1.25} />
+                  ) : null}
                   {node.marker === "transferred" ? (
                     <path
                       d={`M${x - 2},${y + 2}l4,-4 M${x - 1},${y - 2}h3v3`}
@@ -375,9 +405,9 @@ function TaskEvolutionGraphView({
               return (
                 <li
                   key={row.id}
-                  className={`task-evolution-graph-row${selectedId === row.id ? " is-selected" : ""}${dim(node.branchId) ? " is-dimmed" : ""}`}
+                  className={`task-evolution-graph-row${selectedId === row.id ? " is-selected" : ""}${dim(node.branchId) ? " is-dimmed" : ""}${focusedBranch && node.branchId === focusedBranch ? " is-branch-focused" : ""}`}
                   style={
-                    { "--node-color": branchColor(evolution, node.main ? undefined : node.branchId) } as CSSProperties
+                    { "--node-color": branchColor(evolution, node.main && node.marker !== "merge" ? undefined : node.branchId) } as CSSProperties
                   }
                 >
                   <button
@@ -397,19 +427,6 @@ function TaskEvolutionGraphView({
                     onMouseLeave={() => setHoveredBranch(undefined)}
                   >
                     <span className="task-evolution-graph-record">
-                      <span aria-hidden="true" className={`task-evolution-graph-mobile-marker is-${node.marker}`}>
-                        {node.marker === "transferred"
-                          ? "↗"
-                          : node.marker === "merge"
-                            ? "◎"
-                            : node.marker === "paused"
-                              ? "Ⅱ"
-                              : node.marker === "ended"
-                                ? "−"
-                                : node.marker === "withdrawn"
-                                  ? "×"
-                                  : "●"}
-                      </span>
                       <span className="task-evolution-graph-copy">
                         <strong>
                           {detail || label}

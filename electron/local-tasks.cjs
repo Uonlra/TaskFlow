@@ -122,12 +122,11 @@ function queueOperation(database, input) {
     });
 }
 
-function createLocalTask(database, accountId, input, preparedTask) {
+function createLocalTask(database, accountId, input, preparedTask, id = preparedTask?.id ?? crypto.randomUUID()) {
   const normalizedAccountId = normalizeAccountId(accountId);
   const taskInput = normalizeTaskInput(input);
   assertTaskEvolutionProjection(input);
   const now = preparedTask?.createdAt ?? new Date().toISOString();
-  const id = preparedTask?.id ?? crypto.randomUUID();
   let task = preparedTask ?? {
     id,
     title: taskInput.title,

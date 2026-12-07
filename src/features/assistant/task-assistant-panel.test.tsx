@@ -7,6 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { TaskAssistantPanel } from "./task-assistant-panel";
 import { ApiRequestError } from "@/shared/lib/api/client";
 import { readPendingTaskConfirmation } from "./pending-task-confirmation";
+import type { AssistantSearchPage, SearchAssistantTasks } from "./task-search-contract";
 
 const fetchTaskDraft = vi.fn<typeof fetch>();
 const exampleDraft = {
@@ -35,6 +36,56 @@ describe("TaskAssistantPanel", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("搜索切换关键词时忽略迟到的结果，翻页失败可按原页重试，创建草稿仍可继续", async () => {
+    const user = userEvent.setup();
+    const search = vi.fn<SearchAssistantTasks>();
+    let finishOld!: (page: AssistantSearchPage) => void;
+    const task = { id: "a", title: "周会议程", priority: "low" as const, status: "done" as const };
+    const first = { tasks: [task], page: 1, total: 11, hasNext: true };
+    search.mockImplementationOnce(() => new Promise((resolve) => (finishOld = resolve)));
+    search.mockResolvedValueOnce(first);
+    search.mockRejectedValueOnce(new Error("network"));
+    search.mockResolvedValueOnce({
+      ...first,
+      tasks: [{ ...task, id: "b", title: "周会总结" }],
+      page: 2,
+      hasNext: false,
+    });
+    const save = vi.fn();
+    render(
+      <TaskAssistantPanel
+        accountId="account-1"
+        open
+        onClose={vi.fn()}
+        onCreate={save}
+        onReload={vi.fn()}
+        onSearch={search}
+      />,
+    );
+    await user.type(screen.getByLabelText("任务指令"), "准备预算");
+    await user.click(screen.getByRole("button", { name: "搜索任务" }));
+    const input = screen.getByRole("searchbox", { name: "关键词" });
+    await user.type(input, "搜索算法{Enter}");
+    const [oldKeyword, , oldSignal] = search.mock.calls[0];
+    expect(oldKeyword).toBe("搜索算法");
+    await user.clear(input);
+    await user.type(input, "帮我找周会相关的任务{Enter}");
+    expect(oldSignal.aborted).toBe(true);
+    expect(search).toHaveBeenLastCalledWith("周会", 1, expect.any(AbortSignal));
+    expect(await screen.findByRole("link", { name: "周会议程" })).toHaveAttribute("href", "/tasks/a");
+    await act(async () => finishOld({ ...first, tasks: [{ ...task, title: "旧结果" }] }));
+    expect(screen.queryByText("旧结果")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "下一页" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("搜索失败");
+    await user.click(screen.getByRole("button", { name: "重试搜索" }));
+    expect(search).toHaveBeenLastCalledWith("周会", 2, expect.any(AbortSignal));
+    expect(await screen.findByRole("link", { name: "周会总结" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "新建任务" }));
+    expect(screen.getByLabelText("任务指令")).toHaveValue("准备预算");
+    expect(save).not.toHaveBeenCalled();
+    expect(fetchTaskDraft).not.toHaveBeenCalled();
   });
 
   it("preserves an arbitrary instruction for manual entry after a timeout", async () => {

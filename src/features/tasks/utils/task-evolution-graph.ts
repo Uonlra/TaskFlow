@@ -2,8 +2,8 @@ import { curveBumpY, line } from "d3-shape";
 import type { TaskEvolution, TaskEvolutionEvent } from "@/features/tasks/types/task-evolution.types";
 
 export const EVOLUTION_ROW_HEIGHT = 56;
-export const EVOLUTION_LANE_WIDTH = 22;
-export const EVOLUTION_GRAPH_INSET = 18;
+export const EVOLUTION_LANE_WIDTH = 32;
+export const EVOLUTION_GRAPH_INSET = 20;
 export const EVOLUTION_PAGE_SIZE = 30;
 
 export type EvolutionGraphNode = {

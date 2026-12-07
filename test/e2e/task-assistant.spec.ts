@@ -231,6 +231,69 @@ for (const [layout, viewport] of [
       expect(creates).toHaveLength(1);
     });
 
+    test("助手按关键词跨列表筛选搜索任务并打开详情", async ({ page }, testInfo) => {
+      test.skip(!previewEnabled, "需要启用助手预览");
+      const meeting: Task = {
+        ...seededTask,
+        id: "meeting",
+        title: "整理周会记录",
+        description: "汇总团队决定和后续事项。",
+        priority: "high",
+      };
+      const agenda: Task = {
+        ...seededTask,
+        id: "agenda",
+        title: "准备下周议程",
+        tags: ["周会"],
+        status: "in_progress",
+      };
+      const { creates } = await openTaskList(page, layout, true, [seededTask, meeting, agenda]);
+      const queries: string[] = [];
+      let modelRequests = 0;
+      await page.route("**/api/assistant/task-draft", (route) => {
+        modelRequests++;
+        return route.abort();
+      });
+      await page.route("**/api/assistant/task-search?**", async (route) => {
+        const request = route.request();
+        expect(request.method()).toBe("GET");
+        const query = new URL(request.url()).searchParams.get("query") ?? "";
+        queries.push(query);
+        const tasks = (query === "周会" ? [meeting, agenda] : []).map(({ id, title, status, priority }) => ({
+          id,
+          title,
+          status,
+          priority,
+        }));
+        await route.fulfill({ json: { tasks, page: 1, total: tasks.length, hasNext: false } });
+      });
+      await page.getByRole("button", { name: "AI 助手", exact: true }).click();
+      const panel = page.getByRole("dialog", { name: "AI 助手" });
+      const submit = panel.getByRole("button", { name: "搜索", exact: true });
+      if (layout === "desktop") {
+        await panel.getByLabel("任务指令").fill("帮我找周会相关的任务");
+      } else {
+        await panel.getByRole("button", { name: "搜索任务", exact: true }).click();
+        const field = panel.getByRole("searchbox", { name: "关键词" });
+        await field.fill("未匹配的词");
+        await submit.click();
+        await expect(panel.getByText(/没有找到/)).toBeVisible();
+        await field.fill("周会");
+      }
+      await submit.click();
+      const result = panel.getByRole("link", { name: meeting.title, exact: true });
+      await expect(result).toHaveAttribute("href", "/tasks/meeting");
+      await expect(panel.getByRole("link", { name: agenda.title, exact: true })).toBeVisible();
+      await expect(panel.getByText(seededTask.title, { exact: true })).toHaveCount(0);
+      expect([...new Set(queries)]).toEqual(layout === "desktop" ? ["周会"] : ["未匹配的词", "周会"]);
+      await attachScreenshot(page, testInfo, `${layout}-search.png`, "任务搜索结果");
+      await result.click();
+      await expect(page.getByRole("heading", { name: meeting.title, exact: true })).toBeVisible();
+      await expect(panel).toBeHidden();
+      expect(creates).toHaveLength(0);
+      expect(modelRequests).toBe(0);
+    });
+
     test("创建回执丢失后刷新并重新核对，列表重刷只读取已保存的任务", async ({ page }, testInfo) => {
       test.skip(!previewEnabled, "需要启用助手预览");
       const { creates, createKeys, tasks, faults } = await openTaskList(page, layout);
