@@ -62,6 +62,7 @@ jobs:
       - name: Run Mock E2E tests
         run: pnpm test:e2e:mock
         env:
+          NEXT_PUBLIC_TASK_ASSISTANT_PREVIEW: "1"
           NEXT_PUBLIC_APPWRITE_ENDPOINT: https://example.invalid/v1
           NEXT_PUBLIC_APPWRITE_PROJECT_ID: taskflow-e2e
 

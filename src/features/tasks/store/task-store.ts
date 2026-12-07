@@ -39,7 +39,7 @@ type TaskStore = {
   initializeTasks: (tasks: Task[], userId: string) => void;
   syncTasks: (userId?: string) => Promise<void>;
   syncCloudTasks: (userId: string) => Promise<void>;
-  createTaskAsync: (input: TaskFormValues, userId?: string) => Promise<string>;
+  createTaskAsync: (input: TaskFormValues, userId?: string, idempotencyKey?: string) => Promise<string>;
   updateTask: (id: string, input: TaskFormValues, userId?: string) => Promise<void>;
   updateTaskStatus: (id: string, status: Task["status"], userId?: string) => Promise<void>;
   deleteTask: (id: string, userId?: string) => Promise<void>;
@@ -182,7 +182,7 @@ export const useTaskStore = create<TaskStore>()((set, get) => ({
       if (manualSync?.promise === promise) manualSync = null;
     }
   },
-  createTaskAsync: async (input, userId) => {
+  createTaskAsync: async (input, userId, idempotencyKey) => {
     if (!userId && !isDesktopRuntime()) {
       const task = createGuestTask(input);
       set((state) => {
@@ -193,8 +193,18 @@ export const useTaskStore = create<TaskStore>()((set, get) => ({
       return task.id;
     }
 
-    const createdTask = normalizeTask(await getTaskRepository(userId).create(input));
-    set((state) => ({ tasks: [createdTask, ...state.tasks], error: null }));
+    const versionAtSubmit = taskLoadVersion;
+    const ownerAtSubmit = get().lastLoadedUserId;
+    const options = userId && idempotencyKey ? { confirmation: { accountId: userId, idempotencyKey } } : undefined;
+    const createdTask = normalizeTask(await getTaskRepository(userId).create(input, options));
+    set((state) => {
+      // A late creation may finish after logout or while another account is loading.
+      const sameWorkspace = versionAtSubmit === taskLoadVersion && ownerAtSubmit === state.lastLoadedUserId;
+      const refreshedSameAccount = Boolean(userId) && state.lastLoadedUserId === userId && !state.isLoading;
+      if (!sameWorkspace && !refreshedSameAccount) return state;
+      if (state.tasks.some((task) => task.id === createdTask.id)) return state;
+      return { tasks: [createdTask, ...state.tasks], error: null };
+    });
     return createdTask.id;
   },
   executeEvolution: async (id, command, userId) => {

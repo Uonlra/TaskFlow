@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isAllowedDesktopOrigin } from "@/shared/lib/api/desktop-origins";
 
 const allowedMethods = "GET,POST,PATCH,DELETE,OPTIONS";
-const allowedHeaders = "Content-Type, X-Requested-With";
+const allowedHeaders = "Content-Type, X-Requested-With, X-TaskFlow-Assistant-Account";
 
 export function getCorsOrigin(request: NextRequest) {
   const origin = request.headers.get("origin");

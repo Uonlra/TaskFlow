@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { DesktopTaskWorkbench } from "@/features/tasks/components/desktop-task-workbench";
+import { useRegisterTaskListReload } from "@/features/assistant/task-list-reload-context";
 import type { TaskFilters } from "@/features/tasks/types/task-filters";
 import { MobileTaskListView } from "@/features/tasks/components/mobile-task-list-view";
 import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
@@ -60,6 +61,7 @@ export function TaskListClient({
     isLoading: visibleIsLoading,
     error: pageError,
     userId: activeUserId,
+    signedInWebUserId,
     reload: loadPage,
   } = useTaskPage({ filters, page, initialFilters: initialFiltersProp, initialData });
   const visibleTasks = visiblePageData?.tasks ?? [];
@@ -68,6 +70,8 @@ export function TaskListClient({
   const hasInitialLoadError = Boolean(pageError && !visiblePageData);
 
   const activeFilterLabels = useMemo(() => buildActiveFilterLabels(filters), [filters]);
+
+  useRegisterTaskListReload(signedInWebUserId, loadPage);
 
   const handleCreateTask = async (values: TaskFormValues) => {
     try {

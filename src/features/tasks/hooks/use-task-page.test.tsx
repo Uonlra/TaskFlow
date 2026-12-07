@@ -45,6 +45,20 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("useTaskPage", () => {
+  it("只对完成登录的网页账号开放助手，服务端预取的账号不能代替当前会话", () => {
+    mocks.auth.isLoading = true;
+    mocks.auth.user = null;
+    const { result, rerender } = renderHook(() => useTaskPage(options));
+    expect(result.current.userId).toBe("user-1");
+    expect(result.current.signedInWebUserId).toBeUndefined();
+    mocks.auth.isLoading = false;
+    rerender();
+    expect(result.current.signedInWebUserId).toBeUndefined();
+    mocks.auth.user = { id: "user-1" };
+    rerender();
+    expect(result.current.signedInWebUserId).toBe("user-1");
+  });
+
   it("refreshes membership and counts for a newly transferred task outside the cached page", async () => {
     mocks.owner = "user-1";
     const next = { ...task, id: "independent", title: "新独立任务" };

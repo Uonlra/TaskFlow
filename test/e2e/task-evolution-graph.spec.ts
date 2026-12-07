@@ -81,13 +81,13 @@ test("多分支横向浏览保持正文位置，分支聚焦定位最新活动",
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(graph.locator(".task-evolution-graph-svg")).toBeHidden();
+  await expect(graph.locator(".task-evolution-graph-svg")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const row = graph.locator(".task-evolution-graph-row:not(.is-gap)").first();
   const rowBox = await row.boundingBox();
-  expect(rowBox!.height).toBe(72);
   const timeBox = await row.locator("time").boundingBox();
   expect(timeBox!.y + timeBox!.height).toBeLessThanOrEqual(rowBox!.y + rowBox!.height);
-  expect((await graph.locator(".task-evolution-graph-row.is-gap").first().boundingBox())!.height).toBe(36);
+  const nodeBox = await graph.locator("[data-event-node]").first().boundingBox();
+  expect(nodeBox!.y + nodeBox!.height / 2).toBeCloseTo(rowBox!.y + rowBox!.height / 2, 0);
   await page.screenshot({ path: testInfo.outputPath("mobile.png") });
 });

@@ -10,6 +10,7 @@ const {
   globalShortcut,
   screen,
   ipcMain,
+  dialog,
 } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -20,9 +21,13 @@ const { registerIpcHandlers } = require("./ipc.cjs");
 const { createUpdateController } = require("./updater.cjs");
 const { createTrayController } = require("./tray.cjs");
 const { createDesktopControls } = require("./desktop-controls.cjs");
+const { createAssistantBubble } = require("./assistant-bubble.cjs");
+const { createAssistantPanel } = require("./assistant-panel.cjs");
+const { saveAssistantTask, searchAssistantTasks } = require("./assistant-task.cjs");
+const { getStoredAuth } = require("./auth.cjs");
 const { getDatabase } = require("./database.cjs");
 const { getWorkspace } = require("./workspace.cjs");
-const { createLocalTask } = require("./local-tasks.cjs");
+const { createLocalTask, getLocalTask } = require("./local-tasks.cjs");
 
 const DEV_URL = "http://127.0.0.1:3000";
 const PRODUCTION_URL = "https://www.uta4k.top/";
@@ -38,6 +43,60 @@ protocol.registerSchemesAsPrivileged([
 let mainWindow;
 let desktopTray;
 let desktopControls;
+let assistantPanel;
+let assistantBubble;
+
+function initializeDesktopAssistant() {
+  const startUrl = getConfiguredStartUrl();
+  assistantPanel = createAssistantPanel({
+    app,
+    BrowserWindow,
+    ipcMain,
+    screen,
+    startUrl,
+    getContext: async () => {
+      const workspace = getWorkspace(getDatabase());
+      if (!workspace.syncEnabled) return workspace;
+      const auth = await getStoredAuth().catch(() => null);
+      const current = getWorkspace(getDatabase());
+      return { accountId: current.accountId, syncEnabled: current.syncEnabled && auth?.user?.id === current.accountId };
+    },
+    searchTasks: (input) => searchAssistantTasks(getDatabase(), input),
+    saveTask: (input) => {
+      const result = saveAssistantTask(getDatabase(), input);
+      if (result.id) mainWindow?.webContents.send("taskflow:tasks:changed", { accountId: input.accountId });
+      return result;
+    },
+    openTask: async ({ accountId, taskId }) => {
+      const database = getDatabase();
+      if (getWorkspace(database).accountId !== accountId || !getLocalTask(database, accountId, taskId))
+        throw new Error("当前工作区无法查看这条任务。");
+      const window = mainWindow;
+      if (!window || window.isDestroyed()) throw new Error("主窗口暂时不可用。");
+      await window.loadURL(new URL("/tasks/" + encodeURIComponent(taskId) + "/", startUrl).href);
+      if (window.isMinimized()) window.restore();
+      window.show();
+      window.focus();
+      assistantPanel.hide();
+    },
+    onLoadError: () =>
+      void dialog.showMessageBox({
+        type: "warning",
+        title: "AI 任务助手",
+        message: "助手暂时无法打开，请稍后再次点击气泡重试。",
+      }),
+  });
+  assistantBubble = createAssistantBubble({
+    app,
+    BrowserWindow,
+    screen,
+    ipcMain,
+    onOpen: assistantPanel.show,
+    onHide: assistantPanel.hide,
+    onDragStart: assistantPanel.hide,
+    onVisibilityChange: (visible) => desktopTray?.setAssistantVisible(visible),
+  });
+}
 
 function secureQuickWindow(window) {
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -231,7 +290,7 @@ if (!app.requestSingleInstanceLock()) {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("taskflow:updates:changed", state);
       },
     });
-    registerIpcHandlers({ updates });
+    registerIpcHandlers({ updates, onContextChanged: () => assistantPanel?.contextChanged() });
     await registerLocalAppProtocol();
 
     try {
@@ -241,6 +300,7 @@ if (!app.requestSingleInstanceLock()) {
     }
 
     await createMainWindow();
+    if (process.platform === "win32") initializeDesktopAssistant();
     desktopControls = createDesktopControls({
       app,
       BrowserWindow,
@@ -253,6 +313,7 @@ if (!app.requestSingleInstanceLock()) {
       secureWindow: secureQuickWindow,
       getWorkspace: () => getWorkspace(getDatabase()),
       createTask: (input) => createLocalTask(getDatabase(), input.accountId, input.task),
+      showAssistantBubble: assistantBubble?.show,
     });
     if (process.platform === "win32") {
       try {
@@ -264,6 +325,7 @@ if (!app.requestSingleInstanceLock()) {
           iconPath: path.join(__dirname, "assets", "tray.ico"),
           getWindow: () => mainWindow,
           quickCreate: () => desktopControls.showQuick(),
+          assistantBubble,
         });
       } catch (error) {
         console.error("[TaskFlow] 托盘初始化失败。", error);

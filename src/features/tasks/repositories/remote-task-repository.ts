@@ -2,7 +2,12 @@ import type { TaskRepository } from "@/features/tasks/repositories/task-reposito
 import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
 import type { TaskEvolutionCommand } from "@/features/tasks/schemas/task-evolution-schema";
 import type { Task } from "@/features/tasks/types/task.types";
-import type { TaskDueRangeQuery, TaskDueRangeResult, TaskRequestOptions } from "@/features/tasks/types/task-query";
+import type {
+  TaskCreateOptions,
+  TaskDueRangeQuery,
+  TaskDueRangeResult,
+  TaskRequestOptions,
+} from "@/features/tasks/types/task-query";
 import type { TaskFilters } from "@/features/tasks/types/task-filters";
 import { buildTaskPageParams, type TaskPageResult } from "@/features/tasks/utils/task-list-query";
 import { apiFetch, requestJson as request, readJsonResponse as readResponse } from "@/shared/lib/api/client";
@@ -58,12 +63,25 @@ export class RemoteTaskRepository implements TaskRepository {
     return payload.task;
   }
 
-  async create(input: TaskFormValues, options?: TaskRequestOptions): Promise<Task> {
+  async create(input: TaskFormValues, options?: TaskCreateOptions): Promise<Task> {
+    const confirmation = options?.confirmation;
+    let signal = options?.signal;
+    if (confirmation) {
+      const timeout = AbortSignal.timeout(15_000);
+      signal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    }
     const payload = await request<{ task: Task }>("/api/tasks", {
       method: "POST",
       body: input,
-      ...options,
+      signal,
+      headers: confirmation && {
+        "Idempotency-Key": confirmation.idempotencyKey,
+        "X-TaskFlow-Account-Id": confirmation.accountId,
+      },
     });
+    if (typeof payload?.task?.id !== "string" || !payload.task.id.trim()) {
+      throw new Error("未收到任务编号，请核对保存结果。");
+    }
     return payload.task;
   }
 

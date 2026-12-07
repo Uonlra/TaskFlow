@@ -5,6 +5,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AuthProvider, useAuth } from "@/features/auth/providers/auth-provider";
+import {
+  readPendingTaskConfirmation,
+  storePendingTaskConfirmation,
+} from "@/features/assistant/pending-task-confirmation";
 import type { TaskflowDesktopBridge } from "@/shared/lib/desktop/bridge";
 
 const mocks = vi.hoisted(() => ({
@@ -192,6 +196,12 @@ describe("AuthProvider", () => {
 
   it("signOut 结束会话并清空认证与任务状态", async () => {
     const user = userEvent.setup();
+    storePendingTaskConfirmation({
+      accountId: authEnvelope.user.id,
+      key: crypto.randomUUID(),
+      values: { title: "测试草稿", description: "", priority: "low", status: "todo" },
+    });
+    expect(readPendingTaskConfirmation(authEnvelope.user.id)).toBeTruthy();
     const fetchMock = vi
       .spyOn(global, "fetch")
       .mockResolvedValueOnce(new Response(JSON.stringify(authEnvelope), { status: 200 }))
@@ -210,6 +220,7 @@ describe("AuthProvider", () => {
     });
 
     expect(fetchMock).toHaveBeenCalledWith("/api/auth/logout", { method: "POST", credentials: "include" });
+    expect(readPendingTaskConfirmation(authEnvelope.user.id)).toBeNull();
     expect(screen.getByTestId("action-email")).toHaveTextContent("guest");
     expect(mocks.hydrateGuestTasks).toHaveBeenCalledTimes(1);
   });

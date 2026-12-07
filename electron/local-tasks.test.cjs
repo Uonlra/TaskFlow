@@ -2,6 +2,8 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const Database = require("better-sqlite3-multiple-ciphers");
 const { migrateTaskEvolution } = require("./task-evolution-migration.cjs");
+const { saveAssistantTask, searchAssistantTasks } = require("./assistant-task.cjs");
+const { connectWorkspace } = require("./workspace.cjs");
 const {
   acknowledgeSyncOperations,
   createLocalTask,
@@ -35,6 +37,112 @@ function createDatabase() {
 }
 
 const taskInput = { title: "初稿", description: "", status: "todo", priority: "medium", tags: [] };
+
+test("助手离线搜索仅查看当前工作区的未删除任务，支持标题、描述、标签和字面符号", () => {
+  const db = createDatabase();
+  try {
+    const accountId = "account-a";
+    connectWorkspace(db, accountId);
+    const added = [
+      { title: "周会清单" },
+      { title: "审核", description: "周会" },
+      { title: "已完成", tags: ["ÉCOLE-周会%_"], status: "done" },
+    ].map((fields) => createLocalTask(db, accountId, { ...taskInput, ...fields }));
+    const deleted = createLocalTask(db, accountId, { ...taskInput, title: "周会回顾" });
+    deleteLocalTask(db, accountId, deleted.id);
+    createLocalTask(db, "account-b", { ...taskInput, title: "其他人的周会" });
+    const queued = db.prepare("SELECT COUNT(*) AS n FROM sync_queue").get().n;
+    const search = (query, page = 1) => searchAssistantTasks(db, { accountId, query, page });
+    assert.deepEqual(
+      search("周会")
+        .tasks.map((task) => task.id)
+        .sort(),
+      added.map((task) => task.id).sort(),
+    );
+    const [tagged] = search("  école-周会%_ ").tasks;
+    assert.deepEqual(tagged, {
+      id: added[2].id,
+      title: "已完成",
+      priority: "medium",
+      status: "done",
+      dueDate: undefined,
+    });
+    assert.deepEqual(search("没有匹配"), { tasks: [], total: 0, page: 1, hasNext: false });
+    assert.throws(() => search("  "));
+    assert.throws(() => search("会".repeat(201)));
+    assert.throws(() => search("周会", 0));
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sync_queue").get().n, queued);
+    connectWorkspace(db, "account-b");
+    assert.throws(() => search("周会"), /工作区/);
+  } finally {
+    db.close();
+  }
+});
+
+test("助手搜索按更新时间稳定分页，超出范围返回最后一页", () => {
+  const db = createDatabase();
+  try {
+    const accountId = "local:device";
+    const tasks = Array.from({ length: 11 }, (_, i) => ({
+      ...taskInput,
+      id: "task-" + String(i).padStart(2, "0"),
+      createdAt: "2026-12-03T00:00:00Z",
+      updatedAt: new Date(Date.UTC(2026, 11, 3, i)).toISOString(),
+    }));
+    upsertLocalTasks(db, accountId, tasks);
+    const search = (page) => searchAssistantTasks(db, { accountId, page, query: "初稿" });
+    const first = search(1);
+    assert.equal(first.total, 11);
+    assert.equal(first.hasNext, true);
+    assert.deepEqual(
+      first.tasks.map((task) => task.id),
+      tasks
+        .slice(1)
+        .reverse()
+        .map((task) => task.id),
+    );
+    const last = search(2);
+    assert.equal(last.page, 2);
+    assert.equal(last.hasNext, false);
+    assert.deepEqual(
+      last.tasks.map((task) => task.id),
+      ["task-00"],
+    );
+    assert.deepEqual(search(20), last);
+  } finally {
+    db.close();
+  }
+});
+
+test("桌面助手重复确认只创建和入队一次，编辑、删除和切换账号后安全回放", () => {
+  const db = createDatabase();
+  try {
+    connectWorkspace(db, "account-a");
+    const values = { title: "核对报告", description: "", priority: "high", status: "todo", dueDate: "2026-12-04" };
+    const input = { accountId: "account-a", key: "e51466dc-af70-4ac1-933a-1402eac13e77", values };
+    const { id } = saveAssistantTask(db, input);
+    assert.ok(id);
+    assert.deepEqual(saveAssistantTask(db, input), { id });
+    assert.equal(db.prepare("SELECT count(*) AS count FROM sync_queue").get().count, 1);
+    assert.equal(getLocalTask(db, "account-a", id).dueDate, "2026-12-04");
+    updateLocalTask(db, "account-a", id, { ...values, title: "已修改" });
+    assert.equal(saveAssistantTask(db, input).taskId, id);
+    deleteLocalTask(db, "account-a", id);
+    assert.equal(saveAssistantTask(db, input).status, 409);
+    assert.equal(listLocalTasks(db, "account-a").length, 0);
+    connectWorkspace(db, "account-b");
+    assert.equal(saveAssistantTask(db, input).status, 403);
+    assert.equal(
+      saveAssistantTask(db, { ...input, accountId: "account-b", values: { ...values, dueDate: "2026-02-31" } }).status,
+      400,
+    );
+    assert.equal(listLocalTasks(db, "account-b").length, 0);
+    const other = saveAssistantTask(db, { ...input, accountId: "account-b" });
+    assert.ok(other.id && other.id !== id);
+  } finally {
+    db.close();
+  }
+});
 
 test("计划执行日可独立保存和清空，旧客户端的普通更新保留计划", () => {
   const db = createDatabase();

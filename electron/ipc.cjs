@@ -70,7 +70,7 @@ function getActiveDatabase(input) {
   return database;
 }
 
-function registerIpcHandlers({ updates } = {}) {
+function registerIpcHandlers({ updates, onContextChanged } = {}) {
   for (const [name, handler] of [
     ["conflicts", (database, input) => readSyncConflicts(database, input.accountId)],
     ["refresh-conflict", refreshSyncConflict],
@@ -103,11 +103,15 @@ function registerIpcHandlers({ updates } = {}) {
     assertTrustedSender(event);
     const auth = await getStoredAuth();
     if (!auth?.user?.id) throw new Error("请先登录云端账户。");
-    return connectWorkspace(getDatabase(), auth.user.id);
+    const workspace = connectWorkspace(getDatabase(), auth.user.id);
+    onContextChanged?.();
+    return workspace;
   });
   ipcMain.handle("taskflow:workspace:pause", (event) => {
     assertTrustedSender(event);
-    return pauseWorkspace(getDatabase());
+    const workspace = pauseWorkspace(getDatabase());
+    onContextChanged?.();
+    return workspace;
   });
   ipcMain.handle("taskflow:auth:get", async (event) => {
     assertTrustedSender(event);
@@ -117,11 +121,13 @@ function registerIpcHandlers({ updates } = {}) {
   ipcMain.handle("taskflow:auth:set", async (event, input) => {
     assertTrustedSender(event);
     await setStoredAuth(input);
+    onContextChanged?.();
   });
 
   ipcMain.handle("taskflow:auth:clear", async (event) => {
     assertTrustedSender(event);
     pauseWorkspace(getDatabase());
+    onContextChanged?.();
     await clearStoredAuth();
   });
 
