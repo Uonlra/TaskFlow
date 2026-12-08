@@ -53,6 +53,9 @@
     min-height: 64px;
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
+    &[data-assistant] {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
     gap: 2px;
     padding: 6px;
     border: 1px solid var(--border);

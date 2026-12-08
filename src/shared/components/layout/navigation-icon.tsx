@@ -1,6 +1,14 @@
-import { CalendarDays, ChartNoAxesCombined, LayoutDashboard, ListTodo, Settings, type LucideIcon } from "lucide-react";
+import {
+  Bot,
+  CalendarDays,
+  ChartNoAxesCombined,
+  LayoutDashboard,
+  ListTodo,
+  Settings,
+  type LucideIcon,
+} from "lucide-react";
 
-export type NavigationIconName = "overview" | "tasks" | "calendar" | "stats" | "settings";
+export type NavigationIconName = "overview" | "tasks" | "calendar" | "stats" | "settings" | "assistant";
 
 const navigationIcons: Record<NavigationIconName, LucideIcon> = {
   overview: LayoutDashboard,
@@ -8,6 +16,7 @@ const navigationIcons: Record<NavigationIconName, LucideIcon> = {
   calendar: CalendarDays,
   stats: ChartNoAxesCombined,
   settings: Settings,
+  assistant: Bot,
 };
 
 export function NavigationIcon({ name }: { name: NavigationIconName }) {

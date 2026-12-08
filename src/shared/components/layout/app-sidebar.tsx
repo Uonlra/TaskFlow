@@ -9,14 +9,20 @@ import { AppTopbar } from "@/shared/components/layout/app-topbar";
 import { BrandMark } from "@/shared/components/layout/brand-mark";
 import { NavigationIcon } from "@/shared/components/layout/navigation-icon";
 import { SidebarTaskPulse } from "@/shared/components/layout/sidebar-task-pulse";
-import { appNavigation, appSettingsNavigation, isAppNavigationActive } from "@/shared/lib/constants/navigation";
+import {
+  appAssistantNavigation,
+  appNavigation,
+  appSettingsNavigation,
+  isAppNavigationActive,
+} from "@/shared/lib/constants/navigation";
 
 type AppSidebarProps = {
   collapsed: boolean;
   onToggle: () => void;
+  showAssistant?: boolean;
 };
 
-type SidebarItem = (typeof appNavigation)[number] | typeof appSettingsNavigation;
+type SidebarItem = (typeof appNavigation)[number] | typeof appSettingsNavigation | typeof appAssistantNavigation;
 
 function SidebarLinkLabel({ anchor }: { anchor: HTMLAnchorElement }) {
   const labelRef = useRef<HTMLSpanElement>(null);
@@ -51,7 +57,7 @@ function SidebarLinkLabel({ anchor }: { anchor: HTMLAnchorElement }) {
   );
 }
 
-export function AppSidebar({ collapsed, onToggle }: AppSidebarProps) {
+export function AppSidebar({ collapsed, onToggle, showAssistant }: AppSidebarProps) {
   const pathname = usePathname();
   const [hoveredLink, setHoveredLink] = useState<HTMLAnchorElement | null>(null);
   const [focusedLink, setFocusedLink] = useState<HTMLAnchorElement | null>(null);
@@ -115,6 +121,7 @@ export function AppSidebar({ collapsed, onToggle }: AppSidebarProps) {
 
       <nav className="dashboard-sidebar-nav" aria-label="主导航" data-lenis-prevent-wheel={collapsed || undefined}>
         {appNavigation.map(renderLink)}
+        {showAssistant && renderLink(appAssistantNavigation)}
       </nav>
 
       <SidebarTaskPulse />

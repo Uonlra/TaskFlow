@@ -4,14 +4,15 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { NavigationIcon } from "@/shared/components/layout/navigation-icon";
-import { appMobileNavigation, isAppNavigationActive } from "@/shared/lib/constants/navigation";
+import { appAssistantNavigation, appMobileNavigation, isAppNavigationActive } from "@/shared/lib/constants/navigation";
 
-export function MobileBottomNavigation() {
+export function MobileBottomNavigation({ showAssistant }: { showAssistant?: boolean }) {
   const pathname = usePathname();
+  const items = showAssistant ? [...appMobileNavigation, appAssistantNavigation] : appMobileNavigation;
 
   return (
-    <nav className="mobile-bottom-navigation" aria-label="移动导航">
-      {appMobileNavigation.map((item) => {
+    <nav className="mobile-bottom-navigation" aria-label="移动导航" data-assistant={showAssistant || undefined}>
+      {items.map((item) => {
         const isActive = isAppNavigationActive(pathname, item.href);
 
         return (

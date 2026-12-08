@@ -48,11 +48,17 @@
     "desktop:evolution-build": "node scripts/build-task-evolution-runtime.mjs",
     "test:desktop-evolution": "pnpm desktop:evolution-build && node --test electron/local-tasks.test.cjs electron/task-evolution.test.cjs electron/sync-conflicts.test.cjs",
     "appwrite:ensure-task-evolution": "node --env-file=.env.local scripts/ensure-task-evolution-columns.mjs",
+    "appwrite:ensure-assistant-sessions": "node --env-file=.env.local scripts/ensure-assistant-sessions.mjs",
     "desktop:smoke:evolution-cloud": "node scripts/smoke-task-evolution-cloud.mjs",
     "benchmark:task-evolution": "node scripts/benchmark-task-evolution.mjs"
   },
   "dependencies": {
+    "@ai-sdk/openai": "^4.0.130",
+    "@ai-sdk/react": "^4.0.196",
+    "@assistant-ui/ai-sdk": "^0.0.20",
+    "@assistant-ui/react": "^0.15.38",
     "@hookform/resolvers": "^5.7.1",
+    "ai": "^7.1.1",
     "animejs": "^4.5.0",
     "better-sqlite3-multiple-ciphers": "13.0.3",
     "d3-shape": "^3.2.1",

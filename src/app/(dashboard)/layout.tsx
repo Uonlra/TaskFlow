@@ -20,5 +20,5 @@ export const metadata: Metadata = {
 };
 
 export default function DashboardLayout({ children }: DashboardLayoutProps) {
-  return <DashboardShell>{children}</DashboardShell>;
+  return <DashboardShell showAssistant>{children}</DashboardShell>;
 }
