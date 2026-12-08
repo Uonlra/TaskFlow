@@ -69,22 +69,26 @@ export async function createTaskTransaction<T>(
   request: NextRequest | undefined,
   create: (transactionId: string) => Promise<T>,
 ): Promise<T> {
+  return runAppwriteTransaction({ sessionSecret, request }, create);
+}
+
+export async function runAppwriteTransaction<T>(
+  auth: { sessionSecret?: string; request?: NextRequest; useAdminKey?: boolean },
+  create: (transactionId: string) => Promise<T>,
+): Promise<T> {
   const tx = await appwriteFetch<{ $id: string }>({
     path: "/tablesdb/transactions",
     method: "POST",
-    sessionSecret,
-    request,
+    ...auth,
     body: { ttl: 60 },
   });
   const path = `/tablesdb/transactions/${encodeURIComponent(tx.$id)}`;
   try {
     const result = await create(tx.$id);
-    await appwriteFetch({ path, method: "PATCH", sessionSecret, request, body: { commit: true } });
+    await appwriteFetch({ path, method: "PATCH", ...auth, body: { commit: true } });
     return result;
   } catch (error) {
-    await appwriteFetch({ path, method: "PATCH", sessionSecret, request, body: { rollback: true } }).catch(
-      () => undefined,
-    );
+    await appwriteFetch({ path, method: "PATCH", ...auth, body: { rollback: true } }).catch(() => undefined);
     throw error;
   }
 }

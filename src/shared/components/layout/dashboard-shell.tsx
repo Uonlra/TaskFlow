@@ -10,11 +10,12 @@ import { MobileBottomNavigation } from "@/shared/components/layout/mobile-bottom
 
 type DashboardShellProps = {
   children: ReactNode;
+  showAssistant?: boolean;
 };
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "taskflow.sidebar.collapsed";
 
-export function DashboardShell({ children }: DashboardShellProps) {
+export function DashboardShell({ children, showAssistant = false }: DashboardShellProps) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   useEffect(() => {
@@ -49,7 +50,7 @@ export function DashboardShell({ children }: DashboardShellProps) {
         <a className="dashboard-skip-link" href="#main-content">
           跳到主要内容
         </a>
-        <AppSidebar collapsed={sidebarCollapsed} onToggle={toggleSidebar} />
+        <AppSidebar collapsed={sidebarCollapsed} onToggle={toggleSidebar} showAssistant={showAssistant} />
         <div className="dashboard-main">
           <main id="main-content" tabIndex={-1} className="dashboard-content">
             <GuestOfflineNotice />
@@ -57,7 +58,7 @@ export function DashboardShell({ children }: DashboardShellProps) {
             {children}
           </main>
         </div>
-        <MobileBottomNavigation />
+        <MobileBottomNavigation showAssistant={showAssistant} />
       </div>
     </AuthActionGateProvider>
   );

@@ -8,6 +8,7 @@ export const appNavigation = [
 ] as const;
 
 export const appSettingsNavigation = { label: "设置", href: ROUTES.settings, icon: "settings" } as const;
+export const appAssistantNavigation = { label: "AI 助手", href: "/assistant", icon: "assistant" } as const;
 
 export const appMobileNavigation = [...appNavigation, appSettingsNavigation] as const;
 

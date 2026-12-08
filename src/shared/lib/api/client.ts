@@ -1,7 +1,7 @@
 import { resolveApiUrl } from "@/shared/lib/api/runtime";
 
 type JsonRequestOptions = {
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   headers?: Record<string, string>;
   signal?: AbortSignal;
