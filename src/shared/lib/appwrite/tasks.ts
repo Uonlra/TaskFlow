@@ -1,7 +1,9 @@
 import "server-only";
+import { sameTaskContent } from "@/features/tasks/sync/task-sync-merge";
 import { TaskEvolutionError } from "@/features/tasks/domain/task-evolution";
 import {
   assertOrdinaryTaskEdit,
+  mergeOrdinaryTaskEdit,
   executeTaskEvolution,
   transferTaskBranch,
   newTransferredTasks,
@@ -59,11 +61,28 @@ export async function listTasks(sessionSecret: string, request?: NextRequest) {
   return tasks;
 }
 
+// Capture a lower bound for the next pull before scanning by immutable ID.
+// A row updated behind the cursor will be read on the next inclusive scan.
+export async function getSyncWatermark(sessionSecret: string, request: NextRequest) {
+  const result = await appwriteTaskRequest(
+    "",
+    {
+      sessionSecret,
+      request,
+      includeDeleted: true,
+      searchParams: { queries: [querySelect(["$updatedAt"]), queryOrderDesc("$updatedAt"), queryLimit(1)] },
+    },
+    z.object({ rows: z.array(z.object({ $updatedAt: z.string() })) }),
+  );
+  return result.rows[0]?.$updatedAt ?? null;
+}
+
 export async function listSyncTasksPage(
   sessionSecret: string,
   request?: NextRequest,
   cursor?: string,
   includeDeleted = true,
+  since?: string,
 ) {
   const payload = await appwriteTaskRequest<AppwriteRowsList>(
     "",
@@ -74,6 +93,7 @@ export async function listSyncTasksPage(
       searchParams: {
         queries: [
           queryOrderAsc("$id"),
+          ...(since ? [queryGreaterThanEqual("$updatedAt", since)] : []),
           queryLimit(100),
           ...(cursor ? [buildQuery("cursorAfter", undefined, cursor)] : []),
         ],
@@ -555,17 +575,26 @@ export async function createTask(
   return mapTaskRow(row);
 }
 
+function assertSyncVersion(current: Task, expected?: Task) {
+  if (expected && (current.updatedAt !== expected.updatedAt || !sameTaskContent(current, expected)))
+    throw new TaskEvolutionError("conflict", "云端任务已有修改，请重新核对。");
+}
+
 export async function updateTask(
   sessionSecret: string,
   taskId: string,
-  input: TaskFormValues,
+  values: TaskFormValues,
   request?: NextRequest,
   syncClientUpdatedAt?: string,
   syncUserId?: string,
+  expectedVersion?: Task,
 ) {
   const row = await mutateTaskTransaction(sessionSecret, taskId, request, async (raw, transactionId) => {
     const current = mapTaskRow(raw);
+    assertSyncVersion(current, expectedVersion);
     if (current.deletedAt && !syncClientUpdatedAt) throw new AppwriteRequestError(404, "任务不存在。");
+    if (!syncClientUpdatedAt && values.evolution) throw new AppwriteRequestError(400, "请使用演进操作更新历史。");
+    const input = syncClientUpdatedAt ? values : mergeOrdinaryTaskEdit(current, values);
     if (syncClientUpdatedAt) {
       if (input.evolution) {
         const incoming = parseTaskEvolution(input.evolution, taskId);
@@ -582,7 +611,6 @@ export async function updateTask(
       }
     } else {
       assertOrdinaryTaskEdit(current, input);
-      if (input.evolution) throw new AppwriteRequestError(400, "请使用演进操作更新历史。");
     }
     if (syncClientUpdatedAt && input.evolution?.origin && input.evolution.detachedTaskLinksThrough === undefined)
       await validateTaskOrigin(sessionSecret, input.evolution, request);
@@ -741,7 +769,7 @@ async function stageTransferredTasks(
   }
 }
 
-async function validateTaskOrigin(sessionSecret: string, state: TaskEvolution, request?: NextRequest) {
+export async function validateTaskOrigin(sessionSecret: string, state: TaskEvolution, request?: NextRequest) {
   const origin = state.origin!;
   const source = await getTask(sessionSecret, origin.taskId, request, true);
   if (!source.evolution) throw new TaskEvolutionError("conflict", "来源任务尚未同步，已保留独立任务。");
@@ -751,6 +779,7 @@ async function validateTaskOrigin(sessionSecret: string, state: TaskEvolution, r
   const expected = buildTransferredTask(source.evolution, origin.eventId);
   if (expected.id !== state.taskId) throw new TaskEvolutionError("conflict", "独立任务与来源转出记录不匹配。");
   assertEvolutionExtension(expected.evolution, state);
+  return expected;
 }
 
 export async function updateTaskStatus(
@@ -780,14 +809,14 @@ export async function deleteTask(
   clientUpdatedAt?: string,
   snapshot?: TaskFormValues,
   syncUserId?: string,
+  expectedVersion?: Task,
 ) {
   return mapTaskRow(
     await mutateTaskTransaction(sessionSecret, taskId, request, async (raw, transactionId) => {
       const current = mapTaskRow(raw);
-      if (snapshot?.evolution) {
-        parseTaskEvolution(snapshot.evolution, taskId);
-        assertEvolutionExtension(current.evolution, snapshot.evolution);
-      }
+      assertSyncVersion(current, expectedVersion);
+      if (snapshot?.evolution) parseTaskEvolution(snapshot.evolution, taskId);
+      if (snapshot?.evolution || expectedVersion) assertEvolutionExtension(current.evolution, snapshot?.evolution);
       if (
         clientUpdatedAt &&
         Date.parse(current.syncClientUpdatedAt ?? current.updatedAt ?? "") >= Date.parse(clientUpdatedAt)
@@ -814,7 +843,20 @@ export async function deleteTask(
           transactionId,
           request,
         );
+      // A checked delete also represents any edits compacted into this operation.
+      // Persist them in the tombstone so a lost commit response can be replayed.
+      const checkedSnapshot = expectedVersion && snapshot;
       return {
+        ...(checkedSnapshot
+          ? {
+              ...buildTaskData(
+                { ...checkedSnapshot, plannedDate: checkedSnapshot.plannedDate ?? "" },
+                undefined,
+                timestamp,
+              ),
+              completedAt: checkedSnapshot.status === "done" ? (current.completedAt ?? timestamp) : null,
+            }
+          : {}),
         deletedAt: timestamp,
         syncClientUpdatedAt: timestamp,
         ...(snapshot?.evolution
@@ -824,7 +866,9 @@ export async function deleteTask(
               taskName: snapshot.evolution.goal.objective,
               status: snapshot.evolution.status,
               completedAt: snapshot.evolution.status === "done" ? (current.completedAt ?? timestamp) : null,
-              searchText: buildTaskSearchText(snapshot.evolution.goal.objective, current.description, current.tags),
+              ...(!checkedSnapshot && {
+                searchText: buildTaskSearchText(snapshot.evolution.goal.objective, current.description, current.tags),
+              }),
             }
           : {}),
       };

@@ -13,9 +13,8 @@ import {
   TaskDetailPropertyList,
   TaskDetailTags,
 } from "@/features/tasks/components/task-detail-sections";
-import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
+import { taskEditValues, type TaskFormValues } from "@/features/tasks/schemas/task-schema";
 import type { Task } from "@/features/tasks/types/task.types";
-import { formatTagsInput } from "@/features/tasks/utils/task-tags";
 import { TaskWorkbenchExploration } from "./task-workbench-exploration";
 import { TaskEvolutionGraph } from "./task-evolution-graph";
 import { TaskOriginLink } from "./task-origin-link";
@@ -55,15 +54,6 @@ export function TaskDetailPanel({
     );
   }
 
-  const taskValues: TaskFormValues = {
-    title: task.title,
-    description: task.description,
-    status: task.status,
-    priority: task.priority,
-    tags: formatTagsInput(task.tags),
-    dueDate: task.dueDate ?? "",
-    plannedDate: task.plannedDate ?? "",
-  };
   const activityItems = buildTaskActivity(task);
 
   const handleTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, currentTab: TaskDetailTab) => {
@@ -159,7 +149,7 @@ export function TaskDetailPanel({
             <TaskFormDialog
               lockGoalAndStatus={Boolean(task.evolution)}
               onSubmitTask={(values) => onUpdateTask(task.id, values)}
-              initialValues={taskValues}
+              initialValues={taskEditValues(task)}
               triggerLabel="编辑"
               dialogEyebrow="编辑任务"
               dialogTitle="调整这条任务"

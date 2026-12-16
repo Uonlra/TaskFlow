@@ -21,7 +21,7 @@ function setup() {
     resolution: vi.fn().mockResolvedValue(null),
   };
   mocks.getDesktopBridge.mockReturnValue({ syncQueue: queue });
-  mocks.requestJson.mockResolvedValue({ task });
+  mocks.requestJson.mockResolvedValue({ accountId: "account", task });
   return queue;
 }
 describe("conflict recovery", () => {
@@ -48,10 +48,18 @@ describe("conflict recovery", () => {
   it("a newer cloud version is retained for another review instead of applying the old choice", async () => {
     const queue = setup();
     const newer = { ...task, description: "更新的云端说明" };
-    mocks.requestJson.mockResolvedValue({ task: newer });
+    mocks.requestJson.mockResolvedValue({ accountId: "account", task: newer });
     queue.resolve.mockRejectedValueOnce(new Error("云端版本已有变化"));
     await expect(resolveTaskSyncConflict("account", conflict, ids, "use_cloud", true)).rejects.toThrow("云端版本");
     expect(queue.refreshConflict).toHaveBeenCalledWith(expect.objectContaining({ remote: newer }));
+  });
+  it("refuses to refresh or resolve using a different cloud session", async () => {
+    const queue = setup();
+    mocks.requestJson.mockResolvedValue({ accountId: "other", task });
+    await expect(refreshTaskSyncConflict("account", conflict)).rejects.toThrow("账户");
+    await expect(resolveTaskSyncConflict("account", conflict, ids, "use_cloud", true)).rejects.toThrow("账户");
+    expect(queue.refreshConflict).not.toHaveBeenCalled();
+    expect(queue.resolve).not.toHaveBeenCalled();
   });
   it("offline or expired sessions leave all local changes intact", async () => {
     const queue = setup();

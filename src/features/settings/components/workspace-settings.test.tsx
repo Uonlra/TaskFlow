@@ -88,6 +88,26 @@ it("账号导出期间退出登录会忽略旧请求，回到当前标签页", a
   expect(screen.getByText(/当前标签页 · 全部 0 项任务/)).toBeInTheDocument();
 });
 
+it("已处理冲突按当前账号读取，恢复历史只创建副本", async () => {
+  auth.user = { id: "owner", name: "原账号" };
+  const task = { id: "task", title: "会议", description: "重要会议记录", priority: "medium", tags: [] };
+  const restoreHistory = vi.fn().mockResolvedValue({ ...task, id: "copy" });
+  window.taskflowDesktop = {
+    isDesktop: true,
+    workspace: { get: async () => ({ accountId: "owner", syncEnabled: true }) },
+    syncQueue: {
+      history: async () => [{ id: 8, source: "local", savedAt: "2026-12-01T00:00:00Z", task }],
+      restoreHistory,
+    },
+    localTasks: { list: async () => [task] },
+  } as unknown as TaskflowDesktopBridge;
+  render(<WorkspaceSettings />);
+  fireEvent.click(await screen.findByRole("button", { name: "查看同步冲突历史" }));
+  fireEvent.click(await screen.findByText(/本地 · 会议/));
+  fireEvent.click(screen.getByRole("button", { name: "恢复为副本" }));
+  expect(await screen.findByText("已恢复为独立任务，原任务保持不变。")).toBeInTheDocument();
+  expect(restoreHistory).toHaveBeenCalledWith({ accountId: "owner", id: 8 });
+});
 it("Electron 登出后保留活动本机工作区，暂停云同步；用另一个账号登录时提示切换", async () => {
   let syncEnabled = true;
   const currentWorkspace = vi.fn(async () => ({ accountId: "owner", syncEnabled }));

@@ -5,7 +5,7 @@ const { join } = require("node:path");
 const { tmpdir } = require("node:os");
 const { rmSync } = require("node:fs");
 const Database = require("better-sqlite3-multiple-ciphers");
-const { migrateTaskEvolution } = require("./task-evolution-migration.cjs");
+const { initializeTaskTables } = require("./task-tables.cjs");
 const { executeTaskEvolution } = require("./generated/task-evolution.cjs");
 const {
   createLocalTask,
@@ -22,15 +22,7 @@ const input = { title: "知识库", description: "", status: "todo", priority: "
 const command = (operationId, expectedRevision, action) => ({ operationId, expectedRevision, action });
 function open(path = ":memory:") {
   const db = new Database(path);
-  db.exec(`CREATE TABLE IF NOT EXISTS tasks (
-    id TEXT PRIMARY KEY, account_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL,
-    status TEXT NOT NULL, priority TEXT NOT NULL, tags_json TEXT NOT NULL, due_date TEXT, completed_at TEXT,
-    created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT, remote_updated_at TEXT, sync_state TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS sync_queue (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT NOT NULL UNIQUE, account_id TEXT NOT NULL,
-    task_id TEXT NOT NULL, operation TEXT NOT NULL, payload_json TEXT NOT NULL, client_updated_at TEXT NOT NULL,
-    attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, created_at TEXT NOT NULL);`);
-  migrateTaskEvolution(db);
+  initializeTaskTables(db);
   return db;
 }
 const start = command("branch", 0, { type: "create_branch", title: "方案 A", question: "能否提高检索效率？" });
@@ -103,8 +95,8 @@ test("migration is repeatable and preserves existing tasks", () => {
   const db = open();
   try {
     const task = createLocalTask(db, "local:device", input);
-    migrateTaskEvolution(db);
-    migrateTaskEvolution(db);
+    initializeTaskTables(db);
+    initializeTaskTables(db);
     assert.equal(getLocalTask(db, "local:device", task.id).title, input.title);
     assert.equal(getLocalTask(db, "local:device", task.id).evolution, undefined);
   } finally {
@@ -171,7 +163,7 @@ test("retries do not create duplicate events or queue entries, stale versions fa
     const task = createLocalTask(db, "account", input);
     const saved = executeLocalTaskEvolution(db, "account", task.id, start);
     executeLocalTaskEvolution(db, "account", task.id, start);
-    assert.equal(db.prepare("SELECT count(*) AS n FROM sync_queue").get().n, 2);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM sync_queue").get().n, 1);
     assert.equal(saved.evolution.events.length, 2);
     assert.throws(
       () => executeLocalTaskEvolution(db, "account", task.id, { ...start, operationId: "stale" }),

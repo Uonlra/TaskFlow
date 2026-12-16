@@ -56,6 +56,15 @@ describe("同步删除和完整分页", () => {
     expect(queries).toContain('{"method":"cursorAfter","values":["task-99"]}');
     expect(queries).toContain('{"method":"isNull","attribute":"deletedAt"}');
   });
+  it("增量扫描包含边界时间和删除记录，按稳定 ID 分页", async () => {
+    const since = "2026-11-05T00:00:00Z";
+    mocks.appwriteFetch.mockResolvedValueOnce({ rows: [syncRow("gone", since)] });
+    const page = await listSyncTasksPage("secret", undefined, "a", true, since);
+    expect(page.tasks[0].deletedAt).toBe(since);
+    const queries = mocks.appwriteFetch.mock.calls[0][0].searchParams.queries;
+    expect(queries).toContain(JSON.stringify({ method: "greaterThanEqual", attribute: "$updatedAt", values: [since] }));
+    expect(queries).toContain(JSON.stringify({ method: "orderAsc", attribute: "$id" }));
+  });
   it("同步页保留删除时间，而普通详情返回404", async () => {
     const row = syncRow("gone", "2026-11-05T00:00:00Z");
     mocks.appwriteFetch.mockResolvedValueOnce({ rows: [row] });

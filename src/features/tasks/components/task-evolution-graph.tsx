@@ -277,7 +277,9 @@ function TaskEvolutionGraphView({
                   strokeWidth={edge.kind === "main" ? 3.5 : emphasized ? 3 : 2.25}
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  strokeDasharray={edge.withdrawn ? "1 5" : edge.kind === "merge" ? "6 4" : continuation ? "3 4" : undefined}
+                  strokeDasharray={
+                    edge.withdrawn ? "1 5" : edge.kind === "merge" ? "6 4" : continuation ? "3 4" : undefined
+                  }
                   opacity={connectedToSelection ? 1 : dim(edge.branchId) ? 0.22 : edge.withdrawn ? 0.6 : 1}
                   data-edge-kind={edge.kind}
                   data-source-event={edge.from}
@@ -407,7 +409,12 @@ function TaskEvolutionGraphView({
                   key={row.id}
                   className={`task-evolution-graph-row${selectedId === row.id ? " is-selected" : ""}${dim(node.branchId) ? " is-dimmed" : ""}${focusedBranch && node.branchId === focusedBranch ? " is-branch-focused" : ""}`}
                   style={
-                    { "--node-color": branchColor(evolution, node.main && node.marker !== "merge" ? undefined : node.branchId) } as CSSProperties
+                    {
+                      "--node-color": branchColor(
+                        evolution,
+                        node.main && node.marker !== "merge" ? undefined : node.branchId,
+                      ),
+                    } as CSSProperties
                   }
                 >
                   <button

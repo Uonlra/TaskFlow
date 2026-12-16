@@ -72,6 +72,9 @@ contextBridge.exposeInMainWorld("taskflowDesktop", {
     delete: (input) => invoke("taskflow:local-tasks:delete", input),
   },
   syncQueue: {
+    checkpoint: (input) => invoke("taskflow:sync-queue:checkpoint", input),
+    history: (input) => invoke("taskflow:sync-queue:history", input),
+    restoreHistory: (input) => invoke("taskflow:sync-queue:restore-history", input),
     conflicts: (input) => invoke("taskflow:sync-queue:conflicts", input),
     refreshConflict: (input) => invoke("taskflow:sync-queue:refresh-conflict", input),
     resolution: (input) => invoke("taskflow:sync-queue:resolution", input),

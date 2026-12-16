@@ -15,7 +15,7 @@ export type ResolveTaskSyncConflict = {
   operationId: string;
   resolutionId: string;
   copyTaskId: string;
-  mode: "keep_both" | "use_cloud";
+  mode: "keep_both" | "use_cloud" | "use_local";
   discardConfirmed: boolean;
   expectedRemote: Task;
   remote: Task;

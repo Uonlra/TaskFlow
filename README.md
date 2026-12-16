@@ -19,7 +19,6 @@ TaskFlow 将任务记录、截止风险、进度统计和可恢复筛选汇集�
 
 - [备用域名](https://taskflow-duplicate.onrender.com/dashboard)
 
-
 ## 项目亮点
 
 - TaskFlow 不把任务仅仅当作静态条目。系统会结合截止日期、完成状态和优先级，为今天到期、未来三天到期和逾期任务提供清晰提示；总览、日历和统计页从不同视角帮助用户判断下一步工作重点。
@@ -180,7 +179,7 @@ Windows x64 安装包由 electron-builder 生成。安装版启动后会向 GitH
 
 桌面端默认使用本地工作区，无需注册、登录或联网。任务通过 SQLCipher SQLite 加密保存在 Electron 的 `userData` 目录，随机数据库密钥由 Windows DPAPI 和 Electron `safeStorage` 保护。创建、编辑、完成、删除以及总览、日历和统计均使用本地数据，关闭应用后会恢复。任务页支持导入、导出 JSON 备份。
 
-桌面版自 `2.2.0-beta.3` 起采用手动云同步。在设置中连接账户后，本地编辑会保存到该工作区的待同步队列。联网时点击设置页或标题栏的「立即同步」，即可上传待同步的更改并拉取云端任务。切换账户后会进入对应的独立工作区。[手动云同步说明](docs/manual-cloud-sync.md)
+桌面版自 `2.2.0-beta.3` 起采用手动云同步。在设置中连接账户后，本地编辑会保存到该工作区的待同步队列。联网时点击设置页或标题栏的「立即同步」，即可上传更改并增量拉取云端任务。不同字段的修改会自动合并，同一字段的分歧可在「同步待处理」中核对。设置中可以恢复已处理冲突的历史副本。切换账户后进入对应的独立工作区。[手动云同步说明](docs/manual-cloud-sync.md) · [同步冲突恢复](docs/task-sync-conflicts.md)
 
 部署同步 API 前，运行 `pnpm appwrite:ensure-task-sync-column`（需要具有数据库结构写入权限的 `APPWRITE_API_KEY`）。脚本检查并创建可选 `datetime` 字段 `syncClientUpdatedAt`、`deletedAt` 和 `plannedDate`。字段变为 `available` 后先部署 API，再分发桌面端。执行日以日历日期读写，已有任务的执行日为空。桌面 SQLite 在首次打开时自动升级。旧版同步服务会拒绝含计划日期的新版写入，桌面保留这些待同步修改。
 

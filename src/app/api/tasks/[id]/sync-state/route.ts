@@ -10,7 +10,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
   if (!secret || !auth?.user) return NextResponse.json({ message: "请先登录后再处理同步。" }, { status: 401 });
   try {
     const { id } = await context.params;
-    return NextResponse.json({ task: await getTask(secret, id, request, true) });
+    return NextResponse.json({ accountId: auth.user.id, task: await getTask(secret, id, request, true) });
   } catch (error) {
     return handleApiError(error, "无法读取云端版本，请稍后重试。");
   }

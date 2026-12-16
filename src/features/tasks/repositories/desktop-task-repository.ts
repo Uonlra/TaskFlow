@@ -51,10 +51,11 @@ export class DesktopTaskRepository implements TaskRepository {
     return tasks.map(normalizeTask);
   }
 
-  async importRemoteTasks(tasks: Task[], expectedAccountId?: string) {
+  async importRemoteTasks(tasks: Task[], expectedAccountId?: string, watermark?: string) {
     const imported = await requireBridge().localTasks.upsert({
       accountId: expectedAccountId ?? (await this.getAccountId()),
       tasks,
+      ...(watermark ? { watermark } : {}),
     });
     return imported.map(normalizeTask);
   }
