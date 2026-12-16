@@ -1,5 +1,7 @@
 "use client";
 
+import { TaskEditConflictError } from "@/features/tasks/domain/task-edit";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -18,9 +20,8 @@ import {
   TaskDetailPropertyList,
   TaskDetailTags,
 } from "@/features/tasks/components/task-detail-sections";
-import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
+import { taskEditValues } from "@/features/tasks/schemas/task-schema";
 import type { Task } from "@/features/tasks/types/task.types";
-import { formatTagsInput } from "@/features/tasks/utils/task-tags";
 import { useAuth } from "@/features/auth/providers/auth-provider";
 import { getTaskRepository } from "@/features/tasks/repositories/task-repository-selector";
 import { useToast } from "@/shared/providers/toast-provider";
@@ -186,15 +187,6 @@ export function TaskDetailClient({
   };
 
   const nextStatus = statusFlow[(statusFlow.indexOf(task.status) + 1) % statusFlow.length];
-  const taskValues: TaskFormValues = {
-    title: task.title,
-    description: task.description,
-    status: task.status,
-    priority: task.priority,
-    tags: formatTagsInput(task.tags),
-    dueDate: task.dueDate ?? "",
-    plannedDate: task.plannedDate ?? "",
-  };
   const handleDelete = async () => {
     try {
       await deleteTask(task.id, user?.id);
@@ -303,6 +295,7 @@ export function TaskDetailClient({
                           tone: "success",
                         });
                       } catch (error) {
+                        if (error instanceof TaskEditConflictError) throw error;
                         showToast({
                           title: "更新失败",
                           description: error instanceof Error ? error.message : "请稍后再试。",
@@ -311,7 +304,7 @@ export function TaskDetailClient({
                         throw error;
                       }
                     }}
-                    initialValues={taskValues}
+                    initialValues={taskEditValues(task)}
                     triggerLabel="编辑任务"
                     dialogEyebrow="编辑任务"
                     dialogTitle="调整这条任务"

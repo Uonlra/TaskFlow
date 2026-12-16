@@ -2,6 +2,8 @@ const { ipcMain } = require("electron");
 
 const { getDatabase } = require("./database.cjs");
 const {
+  readSyncHistory,
+  restoreSyncHistory,
   readSyncConflicts,
   refreshSyncConflict,
   readSyncResolution,
@@ -20,6 +22,7 @@ const {
   listPendingSyncOperations,
   listLocalTasks,
   recordSyncOperationFailures,
+  readSyncCheckpoint,
   upsertLocalTasks,
   updateLocalTask,
   updateLocalTaskStatus,
@@ -72,6 +75,9 @@ function getActiveDatabase(input) {
 
 function registerIpcHandlers({ updates, onContextChanged } = {}) {
   for (const [name, handler] of [
+    ["checkpoint", (database, input) => readSyncCheckpoint(database, input.accountId)],
+    ["history", readSyncHistory],
+    ["restore-history", restoreSyncHistory],
     ["conflicts", (database, input) => readSyncConflicts(database, input.accountId)],
     ["refresh-conflict", refreshSyncConflict],
     ["resolution", (database, input) => readSyncResolution(database, input.accountId, input.resolutionId)],
@@ -151,7 +157,7 @@ function registerIpcHandlers({ updates, onContextChanged } = {}) {
 
   ipcMain.handle("taskflow:local-tasks:upsert", (event, input) => {
     assertTrustedSender(event);
-    return upsertLocalTasks(getActiveDatabase(input), input?.accountId, input?.tasks);
+    return upsertLocalTasks(getActiveDatabase(input), input?.accountId, input?.tasks, input?.watermark);
   });
 
   ipcMain.handle("taskflow:local-tasks:create", (event, input) => {

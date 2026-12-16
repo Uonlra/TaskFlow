@@ -5,10 +5,15 @@ const { join } = require("node:path");
 const { tmpdir } = require("node:os");
 const { rmSync } = require("node:fs");
 const Database = require("better-sqlite3-multiple-ciphers");
-const { migrateTaskEvolution } = require("./task-evolution-migration.cjs");
+const { initializeTaskTables } = require("./task-tables.cjs");
 const { executeTaskEvolution } = require("./generated/task-evolution.cjs");
 const {
+  upsertLocalTasks,
+  updateLocalTask,
+  readSyncCheckpoint,
+  settleSyncOperations,
   createLocalTask,
+  deleteLocalTask,
   executeLocalTaskEvolution,
   transferLocalTaskBranch,
   getLocalTask,
@@ -17,6 +22,8 @@ const {
   recordSyncOperationFailures,
 } = require("./local-tasks.cjs");
 const {
+  readSyncHistory,
+  restoreSyncHistory,
   readSyncConflicts,
   resolveSyncConflict,
   readSyncResolution,
@@ -24,11 +31,104 @@ const {
 } = require("./sync-conflicts.cjs");
 function open(path = ":memory:") {
   const db = new Database(path);
-  db.exec(`CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL, status TEXT NOT NULL, priority TEXT NOT NULL, tags_json TEXT NOT NULL, due_date TEXT, completed_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT, remote_updated_at TEXT, sync_state TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS sync_queue (id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT NOT NULL UNIQUE, account_id TEXT NOT NULL, task_id TEXT NOT NULL, operation TEXT NOT NULL, payload_json TEXT NOT NULL, client_updated_at TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, created_at TEXT NOT NULL);`);
-  migrateTaskEvolution(db);
+  initializeTaskTables(db);
   return db;
 }
+test("ordinary conflict keeps both snapshots, allows local retry, and restores an account-scoped copy", () => {
+  const db = open();
+  try {
+    const base = {
+      id: "task",
+      title: "会议",
+      description: "",
+      status: "todo",
+      priority: "medium",
+      tags: [],
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    upsertLocalTasks(db, "account", [base], base.updatedAt);
+    const local = updateLocalTask(db, "account", base.id, { ...base, description: "重要会议记录" });
+    const [pending] = listPendingSyncOperations(db, "account");
+    assert.deepEqual(pending.base, base);
+    const remote = { ...base, description: "网页记录", updatedAt: "2026-01-02T00:00:00.000Z" };
+    recordSyncOperationFailures(db, "account", [{ operationId: pending.operationId, code: "conflict", remote }]);
+    upsertLocalTasks(db, "account", [remote], remote.updatedAt);
+    assert.equal(getLocalTask(db, "account", base.id).description, local.description);
+    const input = resolution({ local, pending, remote }, { mode: "use_local" });
+    assert.throws(() => resolveSyncConflict(db, input), /请确认/);
+    resolveSyncConflict(db, { ...input, discardConfirmed: true });
+    const [retry] = listPendingSyncOperations(db, "account");
+    assert.equal(retry.baseUpdatedAt, remote.updatedAt);
+    assert.equal(retry.payload.description, local.description);
+    const history = readSyncHistory(db, { accountId: "account" });
+    assert.equal(history.length, 2);
+    assert.equal(readSyncHistory(db, { accountId: "other" }).length, 0);
+    const id = history.find((entry) => entry.source === "cloud").id;
+    assert.throws(() => restoreSyncHistory(db, { accountId: "other", id }));
+    const copy = restoreSyncHistory(db, { accountId: "account", id });
+    assert.notEqual(copy.id, base.id);
+    assert.equal(copy.description, remote.description);
+    assert.equal(getLocalTask(db, "account", base.id).description, local.description);
+  } finally {
+    db.close();
+  }
+});
+test("a new edit during upload keeps its submitted base without adopting unseen merged fields", () => {
+  const db = open();
+  try {
+    const original = createLocalTask(db, "account", { title: "会议", description: "初稿" });
+    const [first] = listPendingSyncOperations(db, "account");
+    updateLocalTask(db, "account", original.id, { title: "会议", description: "修订" });
+    const remote = { ...original, priority: "high", updatedAt: "2026-02-01T00:00:00.000Z" };
+    settleSyncOperations(db, "account", [{ operationId: first.operationId, submitted: first.payload }], [remote]);
+    const [next] = listPendingSyncOperations(db, "account");
+    assert.equal(next.base.description, "初稿");
+    assert.equal(next.base.priority, "medium");
+    assert.equal(next.baseUpdatedAt, remote.updatedAt);
+    assert.equal(next.payload.description, "修订");
+  } finally {
+    db.close();
+  }
+});
+test("checkpoint and imported rows commit together; server versions override skewed client clocks", () => {
+  const db = open();
+  try {
+    const base = {
+      id: "task",
+      title: "会议",
+      description: "",
+      status: "todo",
+      priority: "medium",
+      tags: [],
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      syncClientUpdatedAt: "2099-01-01T00:00:00.000Z",
+    };
+    upsertLocalTasks(db, "account", [base], base.updatedAt);
+    const remote = {
+      ...base,
+      title: "网页修改",
+      updatedAt: "2026-02-01T00:00:00.000Z",
+      syncClientUpdatedAt: undefined,
+    };
+    assert.throws(() => upsertLocalTasks(db, "account", [remote, {}], remote.updatedAt));
+    assert.equal(readSyncCheckpoint(db, "account"), base.updatedAt);
+    assert.equal(readSyncCheckpoint(db, "other"), null);
+    assert.equal(getLocalTask(db, "account", base.id).title, base.title);
+    upsertLocalTasks(db, "account", [remote], remote.updatedAt);
+    assert.equal(getLocalTask(db, "account", base.id).title, remote.title);
+    for (let i = 0; i < 50; i++) updateLocalTask(db, "account", base.id, { ...remote, description: String(i) });
+    assert.equal(db.prepare("SELECT count(*) AS n FROM sync_queue").get().n, 1);
+    const [op] = listPendingSyncOperations(db, "account");
+    const merged = { ...remote, description: "49", priority: "high", updatedAt: "2026-02-02T00:00:00.000Z" };
+    settleSyncOperations(db, "account", [op], [merged]);
+    assert.equal(getLocalTask(db, "account", base.id).priority, "high");
+    assert.equal(listPendingSyncOperations(db, "account").length, 0);
+  } finally {
+    db.close();
+  }
+});
 const action = (task, note) => ({
   operationId: randomUUID(),
   expectedRevision: task.evolution?.revision ?? 0,
@@ -141,43 +241,48 @@ test("adopting a cloud tombstone requires explicit discard confirmation and neve
     db.close();
   }
 });
-test("uncommitted descendants are preserved and detached; healthy tasks bypass the blocked group", () => {
-  const db = open();
-  try {
-    const f = fixture(db);
-    const branchCommand = {
-      operationId: "branch",
-      expectedRevision: 1,
-      action: { type: "create_branch", title: "方案", question: "验证？" },
-    };
-    const source = executeLocalTaskEvolution(db, "account", f.local.id, branchCommand);
-    const transferred = transferLocalTaskBranch(db, "account", source.id, {
-      operationId: "transfer",
-      expectedRevision: 2,
-      action: {
-        type: "transfer_branch",
-        branchId: "branch",
-        targetTaskId: randomUUID(),
-        goal: { objective: "独立任务", successCriteria: "完成验证" },
-        reason: "独立",
-      },
-    });
-    const child = transferred.task;
-    const healthy = createLocalTask(db, "account", { title: "正常任务", tags: [] });
-    assert.deepEqual(
-      listPendingSyncOperations(db, "account", 1).map((op) => op.taskId),
-      [healthy.id],
-    );
-    const currentConflict = readSyncConflicts(db, "account")[0];
-    resolveSyncConflict(
-      db,
-      resolution({ ...f, local: transferred.source, pending: { operationId: currentConflict.operationId } }),
-    );
-    const preserved = getLocalTask(db, "account", child.id);
-    assert.equal(preserved.evolution.detachedTaskLinksThrough, preserved.evolution.revision);
-    assert.equal(preserved.evolution.origin.taskId, source.id);
-    assert.ok(listPendingSyncOperations(db, "account").some((op) => op.taskId === child.id));
-  } finally {
-    db.close();
-  }
-});
+for (const deleted of [false, true])
+  test(`uncommitted descendants are preserved and detached (deleted=${deleted}); healthy tasks bypass the blocked group`, () => {
+    const db = open();
+    try {
+      const f = fixture(db);
+      const branchCommand = {
+        operationId: "branch",
+        expectedRevision: 1,
+        action: { type: "create_branch", title: "方案", question: "验证？" },
+      };
+      const source = executeLocalTaskEvolution(db, "account", f.local.id, branchCommand);
+      const transferred = transferLocalTaskBranch(db, "account", source.id, {
+        operationId: "transfer",
+        expectedRevision: 2,
+        action: {
+          type: "transfer_branch",
+          branchId: "branch",
+          targetTaskId: randomUUID(),
+          goal: { objective: "独立任务", successCriteria: "完成验证" },
+          reason: "独立",
+        },
+      });
+      const child = transferred.task;
+      if (deleted) deleteLocalTask(db, "account", child.id);
+      const healthy = createLocalTask(db, "account", { title: "正常任务", tags: [] });
+      assert.deepEqual(
+        listPendingSyncOperations(db, "account", 1).map((op) => op.taskId),
+        [healthy.id],
+      );
+      const currentConflict = readSyncConflicts(db, "account")[0];
+      resolveSyncConflict(
+        db,
+        resolution({ ...f, local: transferred.source, pending: { operationId: currentConflict.operationId } }),
+      );
+      const operation = listPendingSyncOperations(db, "account").find((op) => op.taskId === child.id);
+      assert.equal(operation.operation, deleted ? "delete" : "upsert");
+      assert.equal(Boolean(operation.payload.deletedAt), deleted);
+      const preserved = operation.payload;
+      assert.equal(preserved.evolution.detachedTaskLinksThrough, preserved.evolution.revision);
+      assert.equal(preserved.evolution.origin.taskId, source.id);
+      assert.equal(getLocalTask(db, "account", child.id) === null, deleted);
+    } finally {
+      db.close();
+    }
+  });

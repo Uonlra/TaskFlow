@@ -1,6 +1,7 @@
 import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
 import type { TaskEvolutionCommand } from "@/features/tasks/schemas/task-evolution-schema";
 import type { Task } from "@/features/tasks/types/task.types";
+import type { TaskEditField } from "@/features/tasks/sync/task-sync-merge";
 import type { TaskBranchTransferResult } from "@/features/tasks/domain/task-evolution-storage";
 import type {
   TaskSyncConflict,
@@ -18,7 +19,7 @@ export type DesktopLocalTasksBridge = {
   executeEvolution(input: { accountId: string; taskId: string; command: TaskEvolutionCommand }): Promise<Task>;
   list(input: { accountId: string }): Promise<Task[]>;
   get(input: { accountId: string; taskId: string }): Promise<Task | null>;
-  upsert(input: { accountId: string; tasks: Task[] }): Promise<Task[]>;
+  upsert(input: { accountId: string; tasks: Task[]; watermark?: string }): Promise<Task[]>;
   create(input: { accountId: string; task: TaskFormValues }): Promise<Task>;
   update(input: { accountId: string; taskId: string; task: TaskFormValues }): Promise<Task>;
   updateStatus(input: { accountId: string; taskId: string; status: Task["status"] }): Promise<Task>;
@@ -32,17 +33,28 @@ export type DesktopSyncOperation = {
   operation: "upsert" | "delete";
   payload: unknown;
   clientUpdatedAt: string;
+  baseUpdatedAt?: string | null;
+  base?: Task;
+  touchedFields?: TaskEditField[];
   attempts: number;
   lastError?: string;
   createdAt: string;
 };
 
+export type SyncHistoryEntry = { id: number; source: "local" | "cloud"; savedAt: string; task: Task };
 export type DesktopSyncQueueBridge = {
+  checkpoint?(input: { accountId: string }): Promise<string | null>;
+  history?(input: { accountId: string }): Promise<SyncHistoryEntry[]>;
+  restoreHistory?(input: { accountId: string; id: number }): Promise<Task>;
   conflicts?(input: { accountId: string }): Promise<TaskSyncConflict[]>;
   refreshConflict?(input: { accountId: string; taskId: string; operationId: string; remote: Task }): Promise<void>;
   resolution?(input: { accountId: string; resolutionId: string }): Promise<TaskSyncResolution | null>;
   resolve?(input: ResolveTaskSyncConflict): Promise<TaskSyncResolution>;
-  settle?(input: { accountId: string; operations: Array<{ operationId: string }>; tasks: Task[] }): Promise<Task[]>;
+  settle?(input: {
+    accountId: string;
+    operations: Array<{ operationId: string; submitted?: Task }>;
+    tasks: Task[];
+  }): Promise<Task[]>;
   list(input: { accountId: string; limit?: number }): Promise<DesktopSyncOperation[]>;
   acknowledge(input: { accountId: string; operations: Array<{ operationId: string }> }): Promise<void>;
   fail(input: {

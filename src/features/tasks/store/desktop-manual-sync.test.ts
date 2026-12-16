@@ -25,7 +25,7 @@ beforeEach(() => {
   workspace.mockResolvedValue({ accountId: "user-1", syncEnabled: true });
   auth.mockResolvedValue({ user: { id: "user-1" } });
   cloud.flush.mockResolvedValue({ processed: 0, failed: 0 });
-  cloud.pull.mockResolvedValue([remote]);
+  cloud.pull.mockResolvedValue({ tasks: [remote] });
   upsert.mockResolvedValue([remote]);
   window.taskflowDesktop = {
     isDesktop: true,
@@ -80,6 +80,23 @@ it("同步失败保留本地记录，结束忙碌状态并等待用户重试", a
   expect(cloud.pull).toHaveBeenCalledTimes(1);
 });
 
+it("增量拉取失败不提交进度，重试沿用原起点并随任务一起提交", async () => {
+  const since = "2026-11-25T00:00:00.000Z";
+  const watermark = "2026-11-27T00:00:00.000Z";
+  window.taskflowDesktop!.syncQueue = {
+    checkpoint: vi.fn().mockResolvedValue(since),
+  } as unknown as TaskflowDesktopBridge["syncQueue"];
+  cloud.pull.mockRejectedValueOnce(new Error("断网")).mockResolvedValueOnce({ tasks: [remote], watermark });
+  await expect(useTaskStore.getState().syncCloudTasks("user-1")).rejects.toThrow("断网");
+  expect(upsert).not.toHaveBeenCalled();
+  await useTaskStore.getState().syncCloudTasks("user-1");
+  expect(cloud.pull.mock.calls).toEqual([
+    [since, "user-1"],
+    [since, "user-1"],
+  ]);
+  expect(upsert).toHaveBeenCalledWith({ accountId: "user-1", tasks: [remote], watermark });
+});
+
 it("断开连接时拒绝同步，不发起云端请求", async () => {
   workspace.mockResolvedValue({ accountId: "user-1", syncEnabled: false });
   await expect(useTaskStore.getState().syncCloudTasks("user-1")).rejects.toThrow("连接已关闭");
@@ -90,7 +107,7 @@ it("断开连接时拒绝同步，不发起云端请求", async () => {
 it("等待云端响应期间退出账户，不导入响应或覆盖本地内容", async () => {
   cloud.pull.mockImplementation(async () => {
     auth.mockResolvedValue(null);
-    return [remote];
+    return { tasks: [remote] };
   });
   await expect(useTaskStore.getState().syncCloudTasks("user-1")).rejects.toThrow("账户已切换");
   expect(upsert).not.toHaveBeenCalled();

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
-import { taskSchema } from "@/features/tasks/schemas/task-schema";
+import { taskUpdateSchema } from "@/features/tasks/schemas/task-schema";
 import { taskStatusSchema as taskStatusValueSchema } from "@/features/tasks/types/task-values";
 import type { Task } from "@/features/tasks/types/task.types";
 import { handleApiError } from "@/shared/lib/api/error";
@@ -55,7 +55,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
       return NextResponse.json({ task });
     }
 
-    const parsedTask = taskSchema.safeParse(payload);
+    const parsedTask = taskUpdateSchema.safeParse(payload);
 
     if (!parsedTask.success) {
       return NextResponse.json(

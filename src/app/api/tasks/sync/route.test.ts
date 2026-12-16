@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   deleteTask: vi.fn(),
   getTask: vi.fn(),
   updateTask: vi.fn(),
+  getSyncWatermark: vi.fn(),
   listSyncTasksPage: vi.fn(),
   AppwriteRequestError: class MockAppwriteRequestError extends Error {
     status: number;
@@ -35,6 +36,7 @@ vi.mock("@/shared/lib/appwrite/tasks", () => ({
   deleteTask: mocks.deleteTask,
   getTask: mocks.getTask,
   updateTask: mocks.updateTask,
+  getSyncWatermark: mocks.getSyncWatermark,
   listSyncTasksPage: mocks.listSyncTasksPage,
 }));
 
@@ -156,6 +158,71 @@ describe("/api/tasks/sync", () => {
     vi.clearAllMocks();
     mocks.getAppwriteSessionSecret.mockResolvedValue("session-secret");
     mocks.getCurrentAuthEnvelope.mockResolvedValue(authEnvelope);
+  });
+
+  const base = {
+    ...upsertOperation().payload,
+    description: "",
+    priority: "medium",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    updatedAt: "2026-10-02T00:00:00.000Z",
+  };
+  const local = { ...base, description: "重要会议记录" };
+  const cloud = { ...base, priority: "high", updatedAt: "2026-10-03T00:00:00.000Z" };
+  const checked = upsertOperation({
+    operation: "checkedUpsert",
+    base,
+    baseUpdatedAt: base.updatedAt,
+    payload: local,
+    clientUpdatedAt: "2099-01-01T00:00:00.000Z",
+  });
+  it("三方合并离线说明与网页优先级，重试不重复写入", async () => {
+    const saved = { ...cloud, description: local.description };
+    mocks.getTask.mockResolvedValueOnce(cloud).mockResolvedValueOnce(saved);
+    mocks.updateTask.mockResolvedValue(saved);
+    for (let i = 0; i < 2; i++) {
+      const response = await POST(requestFor([checked]));
+      expect((await response.json()).results[0]).toMatchObject({ status: "applied", task: saved });
+    }
+    expect(mocks.updateTask).toHaveBeenCalledTimes(1);
+    expect(mocks.updateTask).toHaveBeenCalledWith(
+      "session-secret",
+      base.id,
+      expect.objectContaining({ description: local.description, priority: "high" }),
+      expect.any(NextRequest),
+      expect.not.stringContaining("2099"),
+      "user-1",
+      cloud,
+    );
+  });
+  it("同字段分歧和删除与编辑并发均不能覆盖远端", async () => {
+    const remote = { ...cloud, description: "网页记录" };
+    mocks.getTask.mockResolvedValue(remote);
+    for (const op of [
+      checked,
+      { ...checked, operation: "checkedDelete", payload: { ...local, deletedAt: cloud.updatedAt } },
+    ]) {
+      const response = await POST(requestFor([op]));
+      expect((await response.json()).results[0]).toMatchObject({ status: "stale", task: remote });
+    }
+    expect(mocks.updateTask).not.toHaveBeenCalled();
+    expect(mocks.deleteTask).not.toHaveBeenCalled();
+  });
+  it("增量首屏在分页前记录水位，后续页沿用起点", async () => {
+    mocks.getSyncWatermark.mockResolvedValue(cloud.updatedAt);
+    mocks.listSyncTasksPage.mockResolvedValue({ tasks: [cloud], nextCursor: null });
+    const url = "http://localhost/api/tasks/sync?delta=1&since=" + base.updatedAt;
+    expect(await (await GET(new NextRequest(url))).json()).toMatchObject({ watermark: cloud.updatedAt });
+    await GET(new NextRequest(url + "&cursor=last"));
+    expect(mocks.getSyncWatermark).toHaveBeenCalledTimes(1);
+    expect(mocks.listSyncTasksPage).toHaveBeenLastCalledWith(
+      "session-secret",
+      expect.any(NextRequest),
+      "last",
+      true,
+      base.updatedAt,
+    );
+    expect((await GET(new NextRequest("http://localhost/api/tasks/sync?delta=1&since=invalid"))).status).toBe(400);
   });
 
   it("未登录时返回 401", async () => {

@@ -4,6 +4,7 @@ import { create } from "zustand";
 import type { TaskEvolutionCommand } from "@/features/tasks/schemas/task-evolution-schema";
 import {
   assertOrdinaryTaskEdit,
+  mergeOrdinaryTaskEdit,
   executeTaskEvolution,
   transferTaskBranch,
   restoreTaskEvolution,
@@ -20,6 +21,7 @@ import { flushDesktopSyncQueue, pullDesktopSyncRecords } from "@/features/tasks/
 import { parseTagsInput } from "@/features/tasks/utils/task-tags";
 import { hasAppwritePublicEnv } from "@/shared/lib/appwrite/env";
 import { getDesktopBridge, isDesktopRuntime } from "@/shared/lib/desktop/bridge";
+import { ApiRequestError } from "@/shared/lib/api/client";
 
 let taskLoadVersion = 0;
 let manualSync: { accountId: string; promise: Promise<void> } | null = null;
@@ -161,13 +163,17 @@ export const useTaskStore = create<TaskStore>()((set, get) => ({
         const remaining =
           batches === MAX_MANUAL_SYNC_BATCHES ? await bridge.syncQueue.list({ accountId: userId, limit: 1 }) : [];
         await ensureWorkspace();
-        const remoteTasks = await pullDesktopSyncRecords();
+        const since = await bridge.syncQueue?.checkpoint?.({ accountId: userId });
+        const { tasks: remoteTasks, watermark } = await pullDesktopSyncRecords(since, userId);
         await ensureWorkspace();
-        await new DesktopTaskRepository(userId).importRemoteTasks(remoteTasks, userId);
+        await new DesktopTaskRepository(userId).importRemoteTasks(remoteTasks, userId, watermark);
         await ensureWorkspace();
         await get().syncTasks(userId);
         if (get().error) throw new Error(get().error!);
         window.dispatchEvent(new CustomEvent("taskflow:tasks-refreshed", { detail: { accountId: userId } }));
+        const conflicts = await bridge.syncQueue?.conflicts?.({ accountId: userId });
+        if (conflicts?.length)
+          throw new Error(`有 ${conflicts.length} 项同步冲突，已保留本地修改。请打开“同步待处理”查看。`);
         if (failed) throw new Error(`已更新本地任务，仍有 ${failed} 项上传失败，请处理后手动重试。`);
         if (remaining.length) throw new Error("已更新本地任务，仍有待上传内容，请再次点击立即同步。");
       } finally {
@@ -263,7 +269,18 @@ export const useTaskStore = create<TaskStore>()((set, get) => ({
       return;
     }
 
-    const updatedTask = normalizeTask(await getTaskRepository(userId).update(id, input));
+    const repository = getTaskRepository(userId);
+    const updatedTask = normalizeTask(
+      await repository.update(id, input).catch(async (error: unknown) => {
+        // HTTP and Electron IPC both lose the typed conflict. Re-read only this task, then
+        // compare it with the original draft. Desktop reads stay entirely in SQLite.
+        if (input.editBase && (isDesktopRuntime() || (error instanceof ApiRequestError && error.status === 409))) {
+          const current = await repository.get(id).catch(() => null);
+          if (current) mergeOrdinaryTaskEdit(current, input);
+        }
+        throw error;
+      }),
+    );
     set((state) => ({
       tasks: replaceKnownTask(state.tasks, updatedTask),
       error: null,
@@ -328,7 +345,8 @@ function createGuestTask(input: TaskFormValues): Task {
   return input.evolution ? projectTaskEvolution(task, restoreTaskEvolution(input.evolution, task.id), now) : task;
 }
 
-function updateGuestTask(task: Task, input: TaskFormValues): Task {
+function updateGuestTask(task: Task, values: TaskFormValues): Task {
+  const input = mergeOrdinaryTaskEdit(task, values);
   assertOrdinaryTaskEdit(task, input);
   const updatedAt = new Date().toISOString();
   return {

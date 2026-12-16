@@ -3,7 +3,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Task } from "@/features/tasks/types/task.types";
-import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
+import { taskEditValues, type TaskFormValues } from "@/features/tasks/schemas/task-schema";
+import { ApiRequestError } from "@/shared/lib/api/client";
 import { GUEST_TASKS_STORAGE_KEY, useTaskStore } from "@/features/tasks/store/task-store";
 import { branchTransferFixture } from "../../../../test/fixtures/task-branch-transfer";
 import { transferTaskBranch } from "@/features/tasks/domain/task-evolution-storage";
@@ -47,6 +48,25 @@ const formValues: TaskFormValues = {
   tags: "测试，学习",
   dueDate: "",
 };
+
+it("网页编辑仅在冲突时读取这一项的新值，读取失败也不自动重试写入", async () => {
+  const input = { ...taskEditValues(makeTask()), description: "我的记录" };
+  const conflict = new ApiRequestError("冲突", 409);
+  repositoryMocks.update
+    .mockRejectedValueOnce(conflict)
+    .mockRejectedValueOnce(conflict)
+    .mockRejectedValueOnce(new ApiRequestError("网络失败", 503));
+  repositoryMocks.get
+    .mockResolvedValueOnce(makeTask({ description: "其他记录" }))
+    .mockRejectedValueOnce(new Error("暂时离线"));
+  const save = () => useTaskStore.getState().updateTask("task-1", input, "user");
+  await expect(save()).rejects.toMatchObject({ fields: ["description"], latest: { description: "其他记录" } });
+  await expect(save()).rejects.toBe(conflict);
+  await expect(save()).rejects.toThrow("网络失败");
+  expect(repositoryMocks.get).toHaveBeenCalledWith("task-1");
+  expect(repositoryMocks.get).toHaveBeenCalledTimes(2);
+  expect(repositoryMocks.update).toHaveBeenCalledTimes(3);
+});
 
 afterEach(() => {
   window.sessionStorage.removeItem(GUEST_TASKS_STORAGE_KEY);

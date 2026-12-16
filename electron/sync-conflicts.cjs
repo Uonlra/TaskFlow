@@ -7,7 +7,7 @@ function latest(database, accountId, taskId) {
     .get(accountId, taskId);
 }
 function fingerprint(task) {
-  return JSON.stringify(normalizeImportedTask(task));
+  return JSON.stringify([normalizeImportedTask(task), task.updatedAt]);
 }
 function readSyncConflicts(database, accountId) {
   return database
@@ -21,7 +21,7 @@ function readSyncConflicts(database, accountId) {
             {
               taskId: row.task_id,
               operationId: operation.operation_id,
-              local: mapTaskRow(task),
+              local: { ...mapTaskRow(task), deletedAt: task.deleted_at ?? undefined },
               remote: JSON.parse(row.remote_json),
               detectedAt: row.detected_at,
             },
@@ -45,11 +45,45 @@ function readSyncResolution(database, accountId, resolutionId) {
     .get(accountId, resolutionId);
   return row ? { taskId: row.task_id, copyTaskId: row.copy_task_id } : null;
 }
+function readSyncHistory(database, { accountId }) {
+  return database
+    .prepare("SELECT id, source, saved_at AS savedAt, snapshot FROM sync_history WHERE account_id=? ORDER BY id DESC")
+    .all(accountId)
+    .map(({ snapshot, ...row }) => ({ ...row, task: JSON.parse(snapshot) }));
+}
+function restoreSyncHistory(database, { accountId, id }) {
+  const row = database.prepare("SELECT snapshot FROM sync_history WHERE account_id=? AND id=?").get(accountId, id);
+  if (!row) throw new Error("此历史版本不可用。");
+  return createLocalTask(database, accountId, JSON.parse(row.snapshot));
+}
+
+function queueLocalChoice(database, input, local, remote) {
+  if (JSON.stringify(local.evolution) !== JSON.stringify(remote.evolution))
+    throw new Error("演进历史不同，请保留双方版本或采用云端版本。");
+  const now = new Date(
+    Math.max(Date.now(), Date.parse(local.updatedAt) + 1, Date.parse(remote.updatedAt) + 1),
+  ).toISOString();
+  const deletedAt = local.deletedAt ? now : null;
+  database
+    .prepare(
+      "UPDATE tasks SET updated_at=?, deleted_at=?, remote_updated_at=?, sync_base_json=?, sync_state='pending' WHERE account_id=? AND id=?",
+    )
+    .run(now, deletedAt, input.remote.updatedAt, JSON.stringify(input.remote), input.accountId, input.taskId);
+  queueOperation(database, {
+    accountId: input.accountId,
+    taskId: input.taskId,
+    operation: deletedAt ? "delete" : "upsert",
+    resetBase: true,
+    payload: { ...local, updatedAt: now, deletedAt: deletedAt ?? undefined, plannedDate: local.plannedDate ?? "" },
+    clientUpdatedAt: now,
+  });
+}
+
 function resolveSyncConflict(database, input) {
   const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
   if (!uuid.test(input.resolutionId) || !uuid.test(input.copyTaskId)) throw new Error("恢复操作标识不正确。");
-  if (!["keep_both", "use_cloud"].includes(input.mode)) throw new Error("恢复方式不正确。");
-  if (input.mode === "use_cloud" && input.discardConfirmed !== true) throw new Error("请确认替换本地未同步的修改。");
+  if (!["keep_both", "use_cloud", "use_local"].includes(input.mode)) throw new Error("恢复方式不正确。");
+  if (input.mode !== "keep_both" && input.discardConfirmed !== true) throw new Error("请确认替换另一端的修改。");
   const signature = JSON.stringify([
     input.taskId,
     input.operationId,
@@ -74,6 +108,10 @@ function resolveSyncConflict(database, input) {
       throw new Error("云端版本已有变化，请重新查看。");
     const remote = normalizeImportedTask(input.remote);
     if (remote.id !== input.taskId) throw new Error("云端任务不匹配。");
+    const save = database.prepare("INSERT INTO sync_history (account_id, source, snapshot, saved_at) VALUES (?,?,?,?)");
+    const savedAt = new Date().toISOString();
+    save.run(input.accountId, "local", JSON.stringify(conflict.local), savedAt);
+    save.run(input.accountId, "cloud", JSON.stringify(input.remote), savedAt);
     let copyTaskId = null;
     if (input.mode === "keep_both") {
       const now = new Date().toISOString();
@@ -89,28 +127,35 @@ function resolveSyncConflict(database, input) {
       createLocalTask(database, input.accountId, copy, copy);
       copyTaskId = copy.id;
     }
-    preserveUncommittedDescendants(database, input.accountId, input.taskId, remote);
-    database.prepare("DELETE FROM sync_queue WHERE account_id = ? AND task_id = ?").run(input.accountId, input.taskId);
-    // Explicit user resolution is the only path that replaces divergent local history.
-    database
-      .prepare(
-        `UPDATE tasks SET title=@title, description=@description, status=@status, priority=@priority,
+    if (input.mode === "use_local") {
+      queueLocalChoice(database, input, conflict.local, remote);
+    } else {
+      preserveUncommittedDescendants(database, input.accountId, input.taskId, remote);
+      database
+        .prepare("DELETE FROM sync_queue WHERE account_id = ? AND task_id = ?")
+        .run(input.accountId, input.taskId);
+      // Explicit user resolution is the only path that replaces divergent local history.
+      database
+        .prepare(
+          `UPDATE tasks SET title=@title, description=@description, status=@status, priority=@priority,
       tags_json=@tagsJson, due_date=@dueDate, planned_date=@plannedDate, completed_at=@completedAt, created_at=@createdAt,
-      updated_at=@updatedAt, deleted_at=@deletedAt, remote_updated_at=@remoteUpdatedAt,
+      updated_at=@updatedAt, deleted_at=@deletedAt, remote_updated_at=@remoteUpdatedAt, sync_base_json=@baseJson,
       evolution_json=@evolutionJson, sync_state='synced' WHERE id=@id AND account_id=@accountId`,
-      )
-      .run({
-        ...remote,
-        accountId: input.accountId,
-        tagsJson: JSON.stringify(remote.tags),
-        dueDate: remote.dueDate ?? null,
-        plannedDate: remote.plannedDate || null,
-        completedAt: remote.completedAt ?? null,
-        deletedAt: remote.deletedAt ?? null,
-        updatedAt: remote.updatedAt,
-        remoteUpdatedAt: input.remote.updatedAt,
-        evolutionJson: remote.evolution ? JSON.stringify(remote.evolution) : null,
-      });
+        )
+        .run({
+          ...remote,
+          accountId: input.accountId,
+          tagsJson: JSON.stringify(remote.tags),
+          dueDate: remote.dueDate ?? null,
+          plannedDate: remote.plannedDate || null,
+          completedAt: remote.completedAt ?? null,
+          deletedAt: remote.deletedAt ?? null,
+          updatedAt: remote.updatedAt,
+          remoteUpdatedAt: input.remote.updatedAt,
+          baseJson: JSON.stringify(input.remote),
+          evolutionJson: remote.evolution ? JSON.stringify(remote.evolution) : null,
+        });
+    }
     database
       .prepare("DELETE FROM sync_conflicts WHERE account_id = ? AND task_id = ?")
       .run(input.accountId, input.taskId);
@@ -151,7 +196,7 @@ function preserveUncommittedDescendants(database, accountId, sourceId, remote) {
         accountId,
         taskId: task.id,
         operation: operation.operation,
-        payload: task,
+        payload: { ...task, deletedAt: row.deleted_at ?? undefined },
         clientUpdatedAt: task.updatedAt,
       });
       detachedParents.add(task.id);
@@ -159,4 +204,11 @@ function preserveUncommittedDescendants(database, accountId, sourceId, remote) {
     }
   }
 }
-module.exports = { readSyncConflicts, refreshSyncConflict, readSyncResolution, resolveSyncConflict };
+module.exports = {
+  readSyncHistory,
+  restoreSyncHistory,
+  readSyncConflicts,
+  refreshSyncConflict,
+  readSyncResolution,
+  resolveSyncConflict,
+};

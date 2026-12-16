@@ -41,6 +41,9 @@ jobs:
       - name: Run unit and component tests
         run: pnpm test
 
+      - name: Desktop SQLite, task history and sync conflicts
+        run: pnpm test:desktop-evolution
+
       - name: Desktop updater policy tests
         run: pnpm test:desktop-updater
 

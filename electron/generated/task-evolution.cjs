@@ -26,8 +26,10 @@ __export(task_evolution_storage_exports, {
   assertOrdinaryTaskEdit: () => assertOrdinaryTaskEdit,
   assertTaskEvolutionProjection: () => assertTaskEvolutionProjection,
   buildTransferredTask: () => buildTransferredTask,
+  changedTaskFields: () => changedTaskFields,
   detachTaskEvolutionLinks: () => detachTaskEvolutionLinks,
   executeTaskEvolution: () => executeTaskEvolution,
+  mergeOrdinaryTaskEdit: () => mergeOrdinaryTaskEdit,
   newTransferredTasks: () => newTransferredTasks,
   orderTaskTransfers: () => orderTaskTransfers,
   parseTaskEvolution: () => parseTaskEvolution,
@@ -398,6 +400,121 @@ var taskEvolutionSnapshotSchema = import_zod3.z.strictObject({
   ).min(1)
 });
 
+// src/features/tasks/schemas/task-schema.ts
+var import_zod4 = require("zod");
+
+// src/features/tasks/utils/task-tags.ts
+function parseTagsInput(value) {
+  if (!value) {
+    return [];
+  }
+  return Array.from(
+    new Set(
+      value.split(/[，,]/).map((item) => item.trim()).filter(Boolean)
+    )
+  );
+}
+function formatTagsInput(tags) {
+  return tags?.join("\uFF0C") ?? "";
+}
+
+// src/features/tasks/schemas/task-schema.ts
+var plannedDateSchema = import_zod4.z.union([import_zod4.z.iso.date(), import_zod4.z.literal("")]).optional();
+var taskSchema = import_zod4.z.object({
+  title: import_zod4.z.string().min(1, "\u6807\u9898\u81F3\u5C11\u9700\u8981 1 \u4E2A\u5B57\u7B26\u3002"),
+  description: import_zod4.z.string(),
+  status: taskStatusSchema,
+  priority: taskPrioritySchema,
+  tags: import_zod4.z.string().optional(),
+  dueDate: import_zod4.z.string().optional(),
+  plannedDate: plannedDateSchema,
+  evolution: taskEvolutionSnapshotSchema.optional()
+});
+var editBaseSchema = taskSchema.omit({ evolution: true }).extend({ id: import_zod4.z.string().min(1) });
+var taskUpdateSchema = taskSchema.extend({ editBase: editBaseSchema.optional() });
+function taskEditValues(task) {
+  const values = {
+    title: task.title,
+    description: task.description,
+    status: task.status,
+    priority: task.priority,
+    tags: formatTagsInput(task.tags),
+    dueDate: task.dueDate ?? "",
+    plannedDate: task.plannedDate ?? ""
+  };
+  return { ...values, editBase: { id: task.id, ...values } };
+}
+
+// src/features/tasks/sync/task-sync-merge.ts
+var TASK_EDIT_FIELDS = [
+  "title",
+  "description",
+  "priority",
+  "status",
+  "tags",
+  "dueDate",
+  "plannedDate"
+];
+function field(task, key) {
+  return task[key] ?? "";
+}
+function changedTaskFields(before, after) {
+  return TASK_EDIT_FIELDS.filter((key) => JSON.stringify(field(before, key)) !== JSON.stringify(field(after, key)));
+}
+function mergeTaskFields(base, local, remote, touchedFields = []) {
+  const merged = { ...remote };
+  const conflicts = [];
+  const ours = /* @__PURE__ */ new Set([...changedTaskFields(base, local), ...touchedFields]);
+  const theirs = changedTaskFields(base, remote);
+  for (const key of ours) {
+    if (theirs.includes(key) && JSON.stringify(field(local, key)) !== JSON.stringify(field(remote, key)))
+      conflicts.push(key);
+    Object.assign(merged, { [key]: field(local, key) });
+  }
+  return { merged, conflicts };
+}
+
+// src/features/tasks/domain/task-edit.ts
+var taskEditLabels = {
+  title: "\u4EFB\u52A1\u540D\u79F0",
+  description: "\u5907\u6CE8\u8BF4\u660E",
+  status: "\u72B6\u6001",
+  priority: "\u4F18\u5148\u7EA7",
+  tags: "\u6807\u7B7E",
+  dueDate: "\u622A\u6B62\u65E5",
+  plannedDate: "\u8BA1\u5212\u6267\u884C\u65E5"
+};
+var TaskEditConflictError = class extends TaskEvolutionError {
+  constructor(fields, latest) {
+    super(
+      "conflict",
+      `\u5176\u4ED6\u4F4D\u7F6E\u4E5F\u4FEE\u6539\u4E86${fields.map((key) => taskEditLabels[key]).join("\u3001")}\u3002\u5F53\u524D\u8F93\u5165\u5DF2\u4FDD\u7559\uFF0C\u8BF7\u6838\u5BF9\u540E\u518D\u4FDD\u5B58\u3002`
+    );
+    this.fields = fields;
+    this.latest = latest;
+  }
+};
+function mergeOrdinaryTaskEdit(current, input) {
+  const base = input.editBase;
+  if (!base) return input;
+  if (base.id !== current.id) throw new TaskEvolutionError("conflict", "\u7F16\u8F91\u7684\u4EFB\u52A1\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u4EFB\u52A1\u3002");
+  const { merged, conflicts } = mergeTaskFields(
+    { ...base, tags: parseTagsInput(base.tags) },
+    { ...input, tags: parseTagsInput(input.tags), plannedDate: input.plannedDate ?? base.plannedDate },
+    current
+  );
+  if (conflicts.length) throw new TaskEditConflictError(conflicts, taskEditValues(current));
+  return {
+    title: merged.title,
+    description: merged.description,
+    priority: merged.priority,
+    status: merged.status,
+    tags: formatTagsInput(merged.tags),
+    dueDate: merged.dueDate ?? "",
+    plannedDate: merged.plannedDate ?? ""
+  };
+}
+
 // src/features/tasks/utils/task-transfer-order.ts
 function orderTaskTransfers(operations) {
   const byId = new Map(operations.map((operation) => [operation.taskId, operation]));
@@ -583,8 +700,10 @@ function detachTaskEvolutionLinks(value) {
   assertOrdinaryTaskEdit,
   assertTaskEvolutionProjection,
   buildTransferredTask,
+  changedTaskFields,
   detachTaskEvolutionLinks,
   executeTaskEvolution,
+  mergeOrdinaryTaskEdit,
   newTransferredTasks,
   orderTaskTransfers,
   parseTaskEvolution,
