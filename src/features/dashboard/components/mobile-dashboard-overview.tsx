@@ -3,6 +3,7 @@
 import type { CSSProperties } from "react";
 import Link from "next/link";
 
+import { DashboardDeadlinePanel } from "@/features/dashboard/components/dashboard-deadline-panel";
 import { TaskFormDialog } from "@/features/tasks/components/task-form-dialog";
 import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
 import type { Task } from "@/features/tasks/types/task.types";
@@ -11,6 +12,7 @@ import { parseTaskDueDateValue } from "@/features/tasks/utils/task-date-filters"
 import { ROUTES } from "@/shared/lib/constants/routes";
 import { PageToolbar } from "@/shared/components/layout/page-toolbar";
 import { PageToolbarTemporalContext } from "@/shared/components/layout/page-toolbar-context";
+import { useDesktopRuntime } from "@/shared/hooks/use-desktop-runtime";
 
 type MobileDashboardRange = "today" | "week" | "all";
 
@@ -51,7 +53,8 @@ export function MobileDashboardOverview({
   onCreateTask,
   onPreviewTask,
 }: MobileDashboardOverviewProps) {
-  const focusTasks = stats.focusTasks.slice(0, 4);
+  const isDesktop = useDesktopRuntime();
+  const focusTasks = isDesktop ? stats.focusTasks : stats.focusTasks.slice(0, 4);
   const timelineTasks = stats.upcomingDeadlines.slice(0, 5);
   const projectEntries = stats.tagTop.slice(0, 4).map((item) => ({ tag: item.tag, count: item.count }));
   const hasRisk = !isLoading && stats.overdueCount > 0;
@@ -67,14 +70,13 @@ export function MobileDashboardOverview({
     <section className="mobile-dashboard" aria-label="移动端任务总览">
       <PageToolbar
         accessibleTitle="总览"
-        className="mobile-dashboard__toolbar"
+        className="page-toolbar--compact mobile-dashboard__toolbar"
         context={
           <div className="mobile-dashboard__toolbar-context">
-            <div>
-              <span>FOCUS MODE</span>
-              <strong>工作总览</strong>
-            </div>
-            <PageToolbarTemporalContext rangeLabel={rangeLabel} />
+            <strong className="page-toolbar__title" aria-hidden="true">
+              工作总览
+            </strong>
+            <PageToolbarTemporalContext />
             <small className={hasRisk ? "is-risk" : ""}>{pulseSummary}</small>
           </div>
         }
@@ -125,6 +127,10 @@ export function MobileDashboardOverview({
         </div>
       </section>
 
+      {isDesktop && (isLoading || stats.totalCount > 0) && (
+        <DashboardDeadlinePanel stats={stats} isLoading={isLoading} onPreviewTask={onPreviewTask} />
+      )}
+
       <div className="mobile-dashboard__metric-grid" aria-label="任务统计">
         <MetricCard label="待办" value={stats.activeCount} tone="neutral" />
         <MetricCard label="进行中" value={stats.inProgressCount} tone="blue" />
@@ -146,19 +152,21 @@ export function MobileDashboardOverview({
         </div>
       </section>
 
-      <section className="mobile-dashboard__section">
-        <div className="mobile-dashboard__section-head">
-          <h2>时间线</h2>
-          <Link href={ROUTES.tasks}>全部</Link>
-        </div>
-        <div className="mobile-dashboard__timeline">
-          {timelineTasks.length ? (
-            timelineTasks.map((task) => <TimelineItem key={task.id} task={task} onPreviewTask={onPreviewTask} />)
-          ) : (
-            <p className="mobile-dashboard__empty mobile-empty-state">没有临近日程</p>
-          )}
-        </div>
-      </section>
+      {!isDesktop && (
+        <section className="mobile-dashboard__section">
+          <div className="mobile-dashboard__section-head">
+            <h2>时间线</h2>
+            <Link href={ROUTES.tasks}>全部</Link>
+          </div>
+          <div className="mobile-dashboard__timeline">
+            {timelineTasks.length ? (
+              timelineTasks.map((task) => <TimelineItem key={task.id} task={task} onPreviewTask={onPreviewTask} />)
+            ) : (
+              <p className="mobile-dashboard__empty mobile-empty-state">没有临近日程</p>
+            )}
+          </div>
+        </section>
+      )}
 
       <section className="mobile-dashboard__section">
         <div className="mobile-dashboard__section-head">

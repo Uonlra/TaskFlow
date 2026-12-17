@@ -8,7 +8,9 @@ import { taskEvolutionSnapshotSchema } from "@/features/tasks/schemas/task-evolu
 import type { Task } from "@/features/tasks/types/task.types";
 import type { TaskEvolution } from "@/features/tasks/types/task-evolution.types";
 import { taskEvolutionCommandSchema } from "@/features/tasks/schemas/task-evolution-schema";
+export { mergeOrdinaryTaskEdit } from "./task-edit";
 export { orderTaskTransfers } from "../utils/task-transfer-order";
+export { changedTaskFields } from "../sync/task-sync-merge";
 
 // A bounded single-row aggregate makes all supported stores commit it atomically.
 export const MAX_EVOLUTION_BYTES = 1000000;

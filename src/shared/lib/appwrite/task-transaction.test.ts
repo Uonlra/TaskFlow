@@ -14,7 +14,7 @@ vi.mock("./request", () => ({
     }
   },
 }));
-import { executeTaskEvolutionRemote, updateTaskStatus, deleteTask, updateTask } from "./tasks";
+import { mapTaskRow, executeTaskEvolutionRemote, updateTaskStatus, deleteTask, updateTask } from "./tasks";
 import { executeTaskEvolution } from "@/features/tasks/domain/task-evolution-storage";
 import { AppwriteRequestError } from "./request";
 
@@ -82,6 +82,25 @@ beforeEach(() => {
 });
 
 describe("cloud evolution transactions", () => {
+  it("rejects a changed server version between the sync read and the transaction for writes and deletes", async () => {
+    const old = { ...mapTaskRow(row), description: "another edit in the same millisecond" };
+    const now = "2026-12-01T00:00:00.000Z";
+    await expect(
+      updateTask(
+        "session",
+        "t",
+        { title: "local", status: "todo", priority: "high", description: "" },
+        undefined,
+        now,
+        "account",
+        old,
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(deleteTask("session", "t", undefined, now, undefined, "account", old)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    expect(remoteVersion).toBe(0);
+  });
   it("does not mistake staged fence timestamps for a newer committed remote edit", async () => {
     const base = await executeTaskEvolutionRemote("session", "t", start);
     const incoming = executeTaskEvolution(

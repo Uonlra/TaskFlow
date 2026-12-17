@@ -26,7 +26,6 @@ export async function GET(request: NextRequest) {
     const priority = parsePriority(searchParams.get("priority"));
     const due = parseDue(searchParams.get("due"));
     const result = await listTasksForDashboard(sessionSecret, range, request);
-    const stats = buildDashboardStats(mergeTasks(result.tasks, result.paceTasks), { range });
     const focusCandidates = result.tasks.filter(
       (task) =>
         (status === "all" || task.status === status) &&
@@ -34,7 +33,8 @@ export async function GET(request: NextRequest) {
         (!due || matchesTaskDueFilter(task, due)),
     );
 
-    stats.focusTasks = buildFocusTasks(focusCandidates, { includeCompleted: status === "done" });
+    const focusTasks = buildFocusTasks(focusCandidates, { includeCompleted: status === "done" });
+    const stats = buildDashboardStats(mergeTasks(result.tasks, result.paceTasks), { range, focusTasks });
     const evolutionFlags = await getDashboardEvolutionFlags(
       sessionSecret,
       stats.focusTasks.map((task) => task.id),

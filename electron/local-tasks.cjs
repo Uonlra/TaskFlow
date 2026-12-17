@@ -1,6 +1,9 @@
 const crypto = require("node:crypto");
 const {
   assertOrdinaryTaskEdit,
+  mergeOrdinaryTaskEdit,
+  buildTransferredTask,
+  changedTaskFields,
   executeTaskEvolution,
   transferTaskBranch,
   orderTaskTransfers,
@@ -94,22 +97,30 @@ function queueOperation(database, input) {
     return;
   }
   let payload = input.payload;
+  const previous = database
+    .prepare(
+      "SELECT payload_json, touched_fields_json FROM sync_queue WHERE account_id=? AND task_id=? ORDER BY id DESC LIMIT 1",
+    )
+    .get(input.accountId, input.taskId);
+  const prior = previous && JSON.parse(previous.payload_json);
+  // Keep the intent of a revert, even if an earlier upload succeeded without a reply.
+  const touched =
+    prior && !input.resetBase
+      ? [...new Set([...JSON.parse(previous.touched_fields_json ?? "[]"), ...changedTaskFields(prior, payload)])]
+      : [];
   if (input.operation === "upsert" && payload.plannedDate === undefined) {
     // The queue sends the newest snapshot. Carry a pending date clear through later unrelated edits.
-    const previous = database
-      .prepare("SELECT payload_json FROM sync_queue WHERE account_id=? AND task_id=? ORDER BY id DESC LIMIT 1")
-      .get(input.accountId, input.taskId);
-    if (input.clearedPlan || (previous && JSON.parse(previous.payload_json).plannedDate === "")) {
+    if (input.clearedPlan || prior?.plannedDate === "") {
       payload = { ...payload, plannedDate: "" };
     }
   }
-  // Retain older entries until the newest snapshot is acknowledged. A new
-  // edit can arrive while a previous snapshot is already in flight.
+  // The replacement has a fresh operation ID. Late acknowledgements cannot delete it.
+  database.prepare("DELETE FROM sync_queue WHERE account_id=? AND task_id=?").run(input.accountId, input.taskId);
   database
     .prepare(
       `INSERT INTO sync_queue
-        (operation_id, account_id, task_id, operation, payload_json, client_updated_at, created_at)
-       VALUES (@operationId, @accountId, @taskId, @operation, @payloadJson, @clientUpdatedAt, @createdAt)`,
+        (operation_id, account_id, task_id, operation, payload_json, touched_fields_json, client_updated_at, created_at)
+       VALUES (@operationId, @accountId, @taskId, @operation, @payloadJson, @touchedFieldsJson, @clientUpdatedAt, @createdAt)`,
     )
     .run({
       operationId: crypto.randomUUID(),
@@ -117,6 +128,7 @@ function queueOperation(database, input) {
       taskId: input.taskId,
       operation: input.operation,
       payloadJson: JSON.stringify(payload),
+      touchedFieldsJson: touched.length ? JSON.stringify(touched) : null,
       clientUpdatedAt: input.clientUpdatedAt,
       createdAt: input.clientUpdatedAt,
     });
@@ -179,12 +191,14 @@ function createLocalTask(database, accountId, input, preparedTask, id = prepared
   return task;
 }
 
-function updateLocalTask(database, accountId, taskId, input) {
+function updateLocalTask(database, accountId, taskId, values) {
   const normalizedAccountId = normalizeAccountId(accountId);
-  const taskInput = normalizeTaskInput(input);
   const current = getTaskRow(database, normalizedAccountId, taskId);
   if (!current) throw new Error("任务不存在。");
-  assertOrdinaryTaskEdit(mapTaskRow(current), taskInput);
+  const taskBefore = mapTaskRow(current);
+  const input = mergeOrdinaryTaskEdit(taskBefore, values);
+  const taskInput = normalizeTaskInput(input);
+  assertOrdinaryTaskEdit(taskBefore, taskInput);
 
   const now = nextTaskTimestamp(current.updated_at);
   const task = {
@@ -332,7 +346,14 @@ function listLocalTasks(database, accountId) {
     .map(mapTaskRow);
 }
 
-function upsertLocalTasks(database, accountId, tasks) {
+function readSyncCheckpoint(database, accountId) {
+  return (
+    database.prepare("SELECT watermark FROM sync_checkpoints WHERE account_id=?").get(normalizeAccountId(accountId))
+      ?.watermark ?? null
+  );
+}
+
+function upsertLocalTasks(database, accountId, tasks, watermark) {
   const normalizedAccountId = normalizeAccountId(accountId);
   if (!Array.isArray(tasks)) throw new TypeError("任务列表格式不正确。");
 
@@ -340,10 +361,10 @@ function upsertLocalTasks(database, accountId, tasks) {
     const statement = database.prepare(`
       INSERT INTO tasks
         (id, account_id, title, description, status, priority, tags_json, due_date, planned_date, completed_at,
-         created_at, updated_at, deleted_at, remote_updated_at, sync_state, evolution_json)
+         created_at, updated_at, deleted_at, remote_updated_at, sync_state, evolution_json, sync_base_json)
       VALUES
         (@id, @accountId, @title, @description, @status, @priority, @tagsJson, @dueDate, @plannedDate, @completedAt,
-         @createdAt, @updatedAt, @deletedAt, @remoteUpdatedAt, 'synced', @evolutionJson)
+         @createdAt, @updatedAt, @deletedAt, @remoteUpdatedAt, 'synced', @evolutionJson, @baseJson)
       ON CONFLICT(id) DO UPDATE SET
         title = excluded.title,
         description = excluded.description,
@@ -357,10 +378,11 @@ function upsertLocalTasks(database, accountId, tasks) {
         updated_at = excluded.updated_at,
         deleted_at = excluded.deleted_at,
         remote_updated_at = excluded.remote_updated_at,
+        sync_base_json = excluded.sync_base_json,
         evolution_json = excluded.evolution_json,
         sync_state = 'synced'
       WHERE tasks.account_id = excluded.account_id
-        AND (tasks.updated_at <= excluded.updated_at OR @historyAdvance = 1)
+        AND (tasks.sync_base_json IS NULL OR tasks.remote_updated_at IS NULL OR julianday(tasks.remote_updated_at) <= julianday(excluded.remote_updated_at) OR @historyAdvance = 1)
         AND NOT EXISTS (
           SELECT 1 FROM sync_queue
           WHERE sync_queue.account_id = tasks.account_id
@@ -400,11 +422,22 @@ function upsertLocalTasks(database, accountId, tasks) {
         completedAt: task.completedAt ?? null,
         createdAt: task.createdAt,
         updatedAt: task.updatedAt,
-        remoteUpdatedAt: task.updatedAt,
+        remoteUpdatedAt: input.updatedAt ?? task.updatedAt,
+        baseJson: JSON.stringify(input),
         deletedAt: task.deletedAt ?? null,
         evolutionJson: task.evolution ? JSON.stringify(task.evolution) : null,
         historyAdvance: task.evolution && task.evolution.revision > (current?.evolution?.revision ?? -1) ? 1 : 0,
       });
+    }
+    if (watermark) {
+      if (!Number.isFinite(Date.parse(watermark))) throw new Error("无效的同步时间。");
+      database
+        .prepare(
+          `INSERT INTO sync_checkpoints(account_id,watermark) VALUES (?,?)
+        ON CONFLICT(account_id) DO UPDATE SET watermark=excluded.watermark
+        WHERE excluded.watermark > sync_checkpoints.watermark`,
+        )
+        .run(normalizedAccountId, new Date(watermark).toISOString());
     }
   });
 
@@ -450,12 +483,14 @@ function deleteLocalTask(database, accountId, taskId) {
 function listPendingSyncOperations(database, accountId, limit = 50) {
   const normalizedAccountId = normalizeAccountId(accountId);
   const normalizedLimit = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 100) : 50;
+  const findSource = database.prepare("SELECT evolution_json FROM tasks WHERE account_id = ? AND id = ?");
 
   const operations = database
     .prepare(
       `SELECT queue.operation_id, queue.account_id, queue.task_id, queue.operation,
-              queue.payload_json, queue.client_updated_at, queue.attempts, queue.last_error, queue.created_at
-       FROM sync_queue AS queue
+              tasks.remote_updated_at, tasks.sync_base_json, queue.payload_json, queue.touched_fields_json,
+              queue.client_updated_at, queue.attempts, queue.last_error, queue.created_at
+       FROM sync_queue AS queue JOIN tasks ON tasks.id = queue.task_id AND tasks.account_id = queue.account_id
        WHERE queue.account_id = ?
          AND queue.id = (
            SELECT MAX(latest.id) FROM sync_queue AS latest
@@ -464,17 +499,38 @@ function listPendingSyncOperations(database, accountId, limit = 50) {
        ORDER BY queue.id ASC`,
     )
     .all(normalizedAccountId)
-    .map((row) => ({
-      operationId: row.operation_id,
-      accountId: row.account_id,
-      taskId: row.task_id,
-      operation: row.operation,
-      payload: JSON.parse(row.payload_json),
-      clientUpdatedAt: row.client_updated_at,
-      attempts: row.attempts,
-      lastError: row.last_error ?? undefined,
-      createdAt: row.created_at,
-    }));
+    .map((row) => {
+      const payload = JSON.parse(row.payload_json);
+      let base = row.sync_base_json ? JSON.parse(row.sync_base_json) : undefined;
+      const { origin, detachedTaskLinksThrough } = payload.evolution ?? {};
+      if (!base && row.remote_updated_at === null && origin && detachedTaskLinksThrough === undefined) {
+        // The parent may create this row before the child's first upload. Use the same
+        // initial snapshot as the server to verify that its reply includes all local edits.
+        const source = findSource.get(normalizedAccountId, origin.taskId);
+        const history = readTaskEvolutionJson(source?.evolution_json, origin.taskId);
+        const event = history?.events.find((item) => item.id === origin.eventId);
+        if (
+          event?.command?.action.targetTaskId === row.task_id &&
+          event.revision > (history.detachedTaskLinksThrough ?? -1)
+        ) {
+          base = buildTransferredTask(history, origin.eventId);
+        }
+      }
+      return {
+        operationId: row.operation_id,
+        accountId: row.account_id,
+        taskId: row.task_id,
+        operation: row.operation,
+        payload,
+        clientUpdatedAt: row.client_updated_at,
+        baseUpdatedAt: row.remote_updated_at,
+        ...(base ? { base } : {}),
+        ...(row.touched_fields_json ? { touchedFields: JSON.parse(row.touched_fields_json) } : {}),
+        attempts: row.attempts,
+        lastError: row.last_error ?? undefined,
+        createdAt: row.created_at,
+      };
+    });
   const blocked = new Set(
     database
       .prepare("SELECT task_id FROM sync_conflicts WHERE account_id = ?")
@@ -579,11 +635,21 @@ function recordSyncOperationFailures(database, accountId, failures) {
 function settleSyncOperations(database, accountId, operations, tasks) {
   return database.transaction(() => {
     acknowledgeSyncOperations(database, accountId, operations);
+    // A newer edit was based on the submitted fields, not on unseen fields merged on the server.
+    const versions = new Map(tasks.map((task) => [task.id, task.updatedAt]));
+    const rebase = database.prepare(`UPDATE tasks SET remote_updated_at=?, sync_base_json=?
+      WHERE account_id=? AND id=? AND sync_state='pending'
+      AND (remote_updated_at IS NULL OR julianday(remote_updated_at) <= julianday(?))`);
+    for (const { submitted } of operations) {
+      const version = submitted && versions.get(submitted.id);
+      if (version) rebase.run(version, JSON.stringify(submitted), accountId, submitted.id, version);
+    }
     return upsertLocalTasks(database, accountId, tasks);
   })();
 }
 
 module.exports = {
+  readSyncCheckpoint,
   normalizeImportedTask,
   mapTaskRow,
   queueOperation,

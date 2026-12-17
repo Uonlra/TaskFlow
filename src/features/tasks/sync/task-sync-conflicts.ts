@@ -9,13 +9,22 @@ function queue() {
     throw new Error("请更新桌面应用后处理同步冲突。");
   return bridge as Required<typeof bridge>;
 }
+async function readCloudVersion(accountId: string, taskId: string) {
+  const result = await requestJson<{ accountId: string; task: Task }>(
+    `/api/tasks/${encodeURIComponent(taskId)}/sync-state`,
+    {
+      cache: "no-store",
+    },
+  );
+  if (result?.accountId !== accountId || result.task?.id !== taskId)
+    throw new Error("云端账户或任务与当前工作区不一致，请重新核对。");
+  return result.task;
+}
 export async function refreshTaskSyncConflict(
   accountId: string,
   conflict: Pick<TaskSyncConflict, "taskId" | "operationId">,
 ) {
-  const { task } = await requestJson<{ task: Task }>(`/api/tasks/${encodeURIComponent(conflict.taskId)}/sync-state`, {
-    cache: "no-store",
-  });
+  const task = await readCloudVersion(accountId, conflict.taskId);
   await queue().refreshConflict({
     accountId,
     taskId: conflict.taskId,
@@ -27,15 +36,13 @@ export async function resolveTaskSyncConflict(
   accountId: string,
   conflict: TaskSyncConflict,
   ids: { resolutionId: string; copyTaskId: string },
-  mode: "keep_both" | "use_cloud",
+  mode: "keep_both" | "use_cloud" | "use_local",
   discardConfirmed = false,
 ): Promise<TaskSyncResolution> {
   const bridge = queue();
   const receipt = await bridge.resolution({ accountId, resolutionId: ids.resolutionId });
   if (receipt) return receipt;
-  const { task } = await requestJson<{ task: Task }>(`/api/tasks/${encodeURIComponent(conflict.taskId)}/sync-state`, {
-    cache: "no-store",
-  });
+  const task = await readCloudVersion(accountId, conflict.taskId);
   try {
     return await bridge.resolve({
       accountId,

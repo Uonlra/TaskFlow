@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Task } from "@/features/tasks/types/task.types";
-import { buildDashboardStats } from "@/features/tasks/utils/task-analytics";
+import { buildDashboardStats, buildFocusTasks } from "@/features/tasks/utils/task-analytics";
 
 const makeTask = (overrides: Partial<Task> = {}): Task => ({
   id: "task-1",
@@ -15,6 +15,17 @@ const makeTask = (overrides: Partial<Task> = {}): Task => ({
 });
 
 describe("buildDashboardStats", () => {
+  it("excludes the displayed focus tasks before selecting deadline previews", () => {
+    const tasks = [
+      makeTask({ id: "urgent", priority: "high", dueDate: "2026-08-01" }),
+      makeTask({ id: "selected", priority: "low", dueDate: "2026-08-03" }),
+    ];
+    const stats = buildDashboardStats(tasks, { range: "all", focusTasks: buildFocusTasks([tasks[1]]) });
+
+    expect(stats.focusTasks.map((task) => task.id)).toEqual(["selected"]);
+    expect(stats.upcomingDeadlines.map((task) => task.id)).toEqual(["urgent"]);
+  });
+
   it("builds today pace from real completion times, statuses, and due dates", () => {
     const referenceDate = new Date(2026, 7, 2, 10, 0, 0);
     const tasks = [

@@ -88,6 +88,7 @@ function ConflictDialog({
   const reading = finishedRead !== readKey;
   const [saving, setSaving] = useState(false);
   const [discardKey, setDiscardKey] = useState<string | null>(null);
+  const [useLocal, setUseLocal] = useState(false);
   const confirmDiscard = discardKey === readKey;
   const setConfirmDiscard = (value: boolean) => setDiscardKey(value ? readKey : null);
   const [error, setError] = useState<string | null>(null);
@@ -120,7 +121,7 @@ function ConflictDialog({
     // A changed local operation must be reviewed afresh; refreshing the cloud snapshot alone must not loop.
   }, [accountId, taskId, operationId, readKey, reload]);
 
-  async function resolve(mode: "keep_both" | "use_cloud") {
+  async function resolve(mode: "keep_both" | "use_cloud" | "use_local") {
     if (busy.current || reading) return;
     busy.current = true;
     setSaving(true);
@@ -135,7 +136,14 @@ function ConflictDialog({
         new CustomEvent("taskflow:task-sync-resolved", { detail: { taskId: result.taskId, accountId } }),
       );
       await reload();
-      showToast({ title: result.copyTaskId ? "已保留本地副本并恢复同步" : "已采用云端版本", tone: "success" });
+      showToast({
+        title: result.copyTaskId
+          ? "已保留本地副本并恢复同步"
+          : mode === "use_local"
+            ? "已保留本地版本，请再次同步上传"
+            : "已采用云端版本",
+        tone: "success",
+      });
       onClose();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "处理失败，请重试。");
@@ -160,7 +168,7 @@ function ConflictDialog({
       }}
     >
       <header>
-        <h2 id={headingId}>{confirmDiscard ? "替换本地版本？" : "处理同步冲突"}</h2>
+        <h2 id={headingId}>{confirmDiscard ? (useLocal ? "采用本地版本？" : "替换本地版本？") : "处理同步冲突"}</h2>
         <button aria-label="关闭同步冲突" disabled={saving} onClick={onClose}>
           <X size={18} />
         </button>
@@ -198,7 +206,10 @@ function ConflictDialog({
         </p>
       ) : null}
       {confirmDiscard ? (
-        <p>此设备尚未同步的修改将被替换。保留云端版本后，原任务继续同步。</p>
+        <p>
+          {useLocal ? "下次同步时，本地版本将替换云端版本。" : "此设备尚未同步的修改将被替换。"}
+          两份版本都可以在设置中的同步冲突历史里恢复为副本。
+        </p>
       ) : (
         <div
           className="task-sync-comparison"
@@ -218,13 +229,30 @@ function ConflictDialog({
             <button disabled={saving} onClick={() => setConfirmDiscard(false)}>
               返回对比
             </button>
-            <button disabled={saving || reading} onClick={() => void resolve("use_cloud")}>
-              确认采用云端版本
+            <button disabled={saving || reading} onClick={() => void resolve(useLocal ? "use_local" : "use_cloud")}>
+              {useLocal ? "确认采用本地版本" : "确认采用云端版本"}
             </button>
           </>
         ) : (
           <>
-            <button disabled={saving || reading || Boolean(error)} onClick={() => setConfirmDiscard(true)}>
+            {JSON.stringify(conflict.local.evolution) === JSON.stringify(conflict.remote.evolution) ? (
+              <button
+                disabled={saving || reading || Boolean(error)}
+                onClick={() => {
+                  setUseLocal(true);
+                  setConfirmDiscard(true);
+                }}
+              >
+                采用本地版本
+              </button>
+            ) : null}
+            <button
+              disabled={saving || reading || Boolean(error)}
+              onClick={() => {
+                setUseLocal(false);
+                setConfirmDiscard(true);
+              }}
+            >
               采用云端版本
             </button>
             <button
@@ -275,7 +303,15 @@ function ConflictVersion({ label, task, other }: { label: string; task: Task; ot
       >
         {task.evolution?.goal.successCriteria || "尚未设置完成标准"}
       </p>
-      {task.description !== other.description ? <p>{task.description || "无说明"}</p> : null}
+      {task.description !== other.description ? (
+        <p className="task-sync-difference">{task.description || "无说明"}</p>
+      ) : null}
+      {task.priority !== other.priority ? (
+        <p>优先级 · {{ high: "高", medium: "中", low: "低" }[task.priority]}</p>
+      ) : null}
+      {task.dueDate !== other.dueDate ? <p>截止日 · {task.dueDate || "未设置"}</p> : null}
+      {task.plannedDate !== other.plannedDate ? <p>计划日 · {task.plannedDate || "未设置"}</p> : null}
+      {JSON.stringify(task.tags) !== JSON.stringify(other.tags) ? <p>标签 · {task.tags.join("、") || "无"}</p> : null}
       <ol>
         {(expanded ? additions : additions.slice(-5)).map((event) => {
           const copy = describeEvolutionEvent(task.evolution!, event);

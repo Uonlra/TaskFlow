@@ -2,6 +2,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Check, CheckSquare, Clock3, Play } from "lucide-react";
 
+import { DashboardDeadlinePanel } from "@/features/dashboard/components/dashboard-deadline-panel";
 import type { DashboardStats, DashboardTaskPreview } from "@/features/tasks/utils/task-analytics";
 import { getTaskDueMeta } from "@/features/tasks/utils/task-deadline";
 import { buildTaskEvolutionHref } from "@/features/tasks/utils/task-evolution-navigation";
@@ -10,6 +11,7 @@ type DashboardWorkspaceProps = {
   stats: DashboardStats;
   priorityTasks: DashboardTaskPreview[];
   isLoading?: boolean;
+  hasPreviousData?: boolean;
   isRangeEmpty?: boolean;
   onStatusFilter: (filter: "active" | "in_progress" | "near") => void;
   onPreviewTask: (task: DashboardTaskPreview) => void;
@@ -22,6 +24,7 @@ export function DashboardWorkspace({
   stats,
   priorityTasks,
   isLoading = false,
+  hasPreviousData = false,
   isRangeEmpty = false,
   onPreviewTask,
   onToggleTask,
@@ -66,32 +69,44 @@ export function DashboardWorkspace({
           )}
         </section>
 
-        <section className="dashboard-workspace__progress" aria-label={progressTitle}>
-          <div className="dashboard-workspace__head">
-            <h2>{progressTitle}</h2>
-          </div>
-          <div className="dashboard-workspace__progress-body" aria-busy={isLoading}>
-            {isLoading ? (
-              <p className="dashboard-workspace__progress-note" role="status">
-                正在加载进度…
-              </p>
-            ) : (
-              <p className="dashboard-workspace__progress-count">
-                已完成{" "}
-                <strong>
-                  {stats.completedCount} / {stats.totalCount}
-                </strong>
-              </p>
-            )}
-            <progress
-              className="dashboard-workspace__progress-track"
-              aria-label={progressTitle}
-              aria-hidden={isLoading || stats.totalCount === 0}
-              max={Math.max(1, stats.totalCount)}
-              value={isLoading ? 0 : stats.completedCount}
+        <div className="dashboard-workspace__summary">
+          <section className="dashboard-workspace__progress" aria-label={progressTitle}>
+            <div className="dashboard-workspace__head">
+              <h2>{progressTitle}</h2>
+            </div>
+            <div className="dashboard-workspace__progress-body" aria-busy={isLoading}>
+              {isLoading ? (
+                <p className="dashboard-workspace__progress-note" role="status">
+                  正在加载进度…
+                </p>
+              ) : (
+                <p className="dashboard-workspace__progress-count">
+                  已完成{" "}
+                  <strong>
+                    {stats.completedCount} / {stats.totalCount}
+                  </strong>
+                </p>
+              )}
+              <progress
+                className="dashboard-workspace__progress-track"
+                aria-label={progressTitle}
+                aria-hidden={isLoading || stats.totalCount === 0}
+                max={Math.max(1, stats.totalCount)}
+                value={isLoading ? 0 : stats.completedCount}
+              />
+              {!isLoading && stats.totalCount > 0 && (
+                <p className="dashboard-workspace__remaining">剩余 {stats.activeCount} 项</p>
+              )}
+            </div>
+          </section>
+          {!isRangeEmpty && (
+            <DashboardDeadlinePanel
+              stats={stats}
+              isLoading={isLoading && !hasPreviousData}
+              onPreviewTask={onPreviewTask}
             />
-          </div>
-        </section>
+          )}
+        </div>
       </section>
 
       <section className="dashboard-workspace__status-grid" aria-label="任务状态概览" aria-busy={isLoading}>

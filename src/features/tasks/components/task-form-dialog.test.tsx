@@ -5,8 +5,50 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TaskFormDialog } from "@/features/tasks/components/task-form-dialog";
+import { TaskEditConflictError } from "../domain/task-edit";
+import { taskEditValues } from "../schemas/task-schema";
 
 describe("TaskFormDialog", () => {
+  it("打开期间保留初始版本，逐项核对冲突后才允许重新提交", async () => {
+    const user = userEvent.setup();
+    const task = {
+      id: "meeting",
+      title: "会议",
+      description: "",
+      tags: [],
+      status: "todo" as const,
+      priority: "medium" as const,
+      createdAt: "2026-01-02T00:00:00.000Z",
+    };
+    const before = taskEditValues(task);
+    const latest = taskEditValues({ ...task, title: "另一标题", description: "另一记录", priority: "high" });
+    const save = vi.fn().mockRejectedValueOnce(new TaskEditConflictError(["title", "description"], latest));
+    const form = (initialValues: typeof before) => (
+      <TaskFormDialog initiallyOpen initialValues={initialValues} onSubmitTask={save} submitLabel="保存修改" />
+    );
+    const { rerender } = render(form(before));
+    await user.type(screen.getByRole("textbox", { name: "任务名称" }), "纪要");
+    await user.type(screen.getByRole("textbox", { name: "备注" }), "保留输入");
+    rerender(form(latest));
+    const submit = screen.getByRole("button", { name: "保存修改" });
+    await user.click(submit);
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ editBase: before.editBase }));
+    expect(screen.getByRole("alert")).toHaveTextContent("逐项选择");
+    expect(screen.getByText("最新内容 · 另一记录")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "采用最新任务名称" }));
+    expect(submit).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "保留我的备注说明" }));
+    expect(save).toHaveBeenCalledTimes(1);
+    await user.click(submit);
+    expect(save).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        title: "另一标题",
+        description: "保留输入",
+        editBase: { ...before.editBase, title: "另一标题", description: "另一记录" },
+      }),
+    );
+  });
+
   it("已有演进的任务保留目标和状态，只允许编辑普通属性", async () => {
     const user = userEvent.setup();
     const save = vi.fn();

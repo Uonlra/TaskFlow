@@ -98,6 +98,19 @@ describe("compact sync conflict entry", () => {
     expect(mocks.resolve.mock.calls[1][2]).toEqual(mocks.resolve.mock.calls[0][2]);
     expect(mocks.sync).toHaveBeenCalledWith("account");
   });
+  it("requires confirmation before queuing the local version", async () => {
+    const user = userEvent.setup();
+    render(<TaskSyncConflicts />);
+    await user.click(await screen.findByRole("button", { name: /同步待处理/ }));
+    const local = screen.getByRole("button", { name: "采用本地版本" });
+    await waitFor(() => expect(local).toBeEnabled());
+    await user.click(local);
+    expect(mocks.resolve).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "确认采用本地版本" }));
+    await waitFor(() =>
+      expect(mocks.resolve).toHaveBeenCalledWith("account", conflict, expect.any(Object), "use_local", true),
+    );
+  });
   it("requires a second explicit confirmation to replace local changes", async () => {
     const user = userEvent.setup();
     render(<TaskSyncConflicts />);

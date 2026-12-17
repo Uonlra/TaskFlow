@@ -9,6 +9,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { CustomSelect, type CustomSelectOption } from "@/shared/components/common/custom-select";
 import { taskSchema, type TaskFormValues } from "@/features/tasks/schemas/task-schema";
 import { formatTagsInput, parseTagsInput } from "@/features/tasks/utils/task-tags";
+import { TaskEditConflictError, taskEditLabels } from "../domain/task-edit";
+import type { TaskEditField } from "../sync/task-sync-merge";
 
 type TaskFormDialogProps = {
   onSubmitTask: (values: TaskFormValues) => void | Promise<void>;
@@ -61,8 +63,11 @@ export function TaskFormDialog({
   const tagsErrorId = `${headingId}-tags-error`;
   const dueDateErrorId = `${headingId}-due-date-error`;
   const [open, setOpen] = useState(initiallyOpen);
+  // A refresh while typing must not move the baseline of an already-open form.
+  const editBase = useRef(initialValues?.editBase);
   const [mounted, setMounted] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<Pick<TaskEditConflictError, "fields" | "latest"> | null>(null);
   const [showPlanning, setShowPlanning] = useState(Boolean(initialValues));
   const [hasSavedDraft, setHasSavedDraft] = useState(false);
   const [isDateCalendarOpen, setIsDateCalendarOpen] = useState(false);
@@ -73,6 +78,7 @@ export function TaskFormDialog({
   const dueDateInputRef = useRef<HTMLInputElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const conflictRef = useRef<HTMLElement | null>(null);
   const dateComposerRef = useRef<HTMLDivElement | null>(null);
   const dateCalendarTriggerRef = useRef<HTMLButtonElement | null>(null);
   const dateCalendarRef = useRef<HTMLDivElement | null>(null);
@@ -97,6 +103,10 @@ export function TaskFormDialog({
   const selectedDueDate = parseDateParam(dueDate ?? "");
   const visibleWeek = Array.from({ length: 7 }, (_, index) => addDays(today, index));
   const calendarDays = getCalendarDays(calendarMonth);
+
+  useEffect(() => {
+    if (conflict) conflictRef.current?.focus();
+  }, [conflict]);
 
   useEffect(() => {
     setMounted(true);
@@ -228,12 +238,14 @@ export function TaskFormDialog({
   };
 
   const onSubmit = async (values: TaskFormValues) => {
+    if (conflict) return;
     setSubmitError(null);
 
     try {
       await onSubmitTask({
         ...values,
         tags: formatTagsInput(parseTagsInput(values.tags)),
+        ...(editBase.current ? { editBase: editBase.current } : {}),
       });
 
       if (!initialValues) {
@@ -244,12 +256,29 @@ export function TaskFormDialog({
       reset(initialValues ?? createValues);
       closeDialog();
     } catch (error) {
+      if (error instanceof TaskEditConflictError) {
+        setConflict(error);
+        return;
+      }
       setSubmitError(error instanceof Error ? error.message : "保存任务时出了点问题，稍后再试。");
     }
   };
 
+  const chooseField = (field: TaskEditField, useLatest: boolean) => {
+    if (!conflict || !editBase.current) return;
+    const latest = conflict.latest[field];
+    if (useLatest) setValue(field, latest, { shouldDirty: true, shouldValidate: true });
+    // Only advance the chosen field. A second change before saving must conflict again.
+    editBase.current = { ...editBase.current, [field]: latest };
+    const remaining = conflict.fields.filter((key) => key !== field);
+    setConflict(remaining.length ? { ...conflict, fields: remaining } : null);
+  };
+
   const openDialog = () => {
     let nextValues = initialValues ?? createValues;
+    editBase.current = initialValues?.editBase;
+    setSubmitError(null);
+    setConflict(null);
 
     if (!initialValues) {
       try {
@@ -739,6 +768,41 @@ export function TaskFormDialog({
                     </section>
                   ) : null}
 
+                  {conflict ? (
+                    <section
+                      ref={conflictRef}
+                      tabIndex={-1}
+                      className="task-dialog__conflict"
+                      aria-label="核对其他修改"
+                    >
+                      <strong role="alert">任务有新修改，请逐项选择要保留的内容。</strong>
+                      {conflict.fields.map((field) => (
+                        <div key={field}>
+                          <strong>{taskEditLabels[field]}</strong>
+                          <p tabIndex={0}>我的输入 · {displayEditValue(field, values)}</p>
+                          <p tabIndex={0}>最新内容 · {displayEditValue(field, conflict.latest)}</p>
+                          <div className="task-dialog__actions">
+                            <button
+                              type="button"
+                              className="tesla-action tesla-action--secondary"
+                              aria-label={`采用最新${taskEditLabels[field]}`}
+                              onClick={() => chooseField(field, true)}
+                            >
+                              采用最新内容
+                            </button>
+                            <button
+                              type="button"
+                              className="tesla-action tesla-action--secondary"
+                              aria-label={`保留我的${taskEditLabels[field]}`}
+                              onClick={() => chooseField(field, false)}
+                            >
+                              保留我的输入
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </section>
+                  ) : null}
                   <div className="task-dialog__actions">
                     <button
                       type="button"
@@ -748,7 +812,11 @@ export function TaskFormDialog({
                     >
                       取消
                     </button>
-                    <button type="submit" disabled={isSubmitting} className="tesla-action tesla-action--primary">
+                    <button
+                      type="submit"
+                      disabled={isSubmitting || Boolean(conflict)}
+                      className="tesla-action tesla-action--primary"
+                    >
                       {isSubmitting ? "保存中..." : submitLabel}
                     </button>
                   </div>
@@ -810,6 +878,12 @@ const taskPriorityOptions: Array<CustomSelectOption<TaskFormValues["priority"]>>
   { value: "medium", label: "中", description: "正常推进就好" },
   { value: "high", label: "高", description: "建议先安排" },
 ];
+
+function displayEditValue(field: TaskEditField, values: TaskFormValues) {
+  if (field === "priority") return taskPriorityOptions.find((option) => option.value === values.priority)?.label;
+  if (field === "status") return taskStatusOptions.find((option) => option.value === values.status)?.label;
+  return values[field] || "空";
+}
 
 function addDays(date: Date, amount: number) {
   const next = new Date(date);

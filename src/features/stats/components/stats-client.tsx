@@ -178,10 +178,10 @@ export function StatsToolbar({
   return (
     <PageToolbar
       accessibleTitle="统计"
-      className="stats-toolbar"
+      className="page-toolbar--compact stats-toolbar"
       context={
         <>
-          <strong className="stats-toolbar__title" aria-hidden="true">
+          <strong className="page-toolbar__title" aria-hidden="true">
             统计
           </strong>
           <span className="stats-toolbar__scope" aria-live="polite">

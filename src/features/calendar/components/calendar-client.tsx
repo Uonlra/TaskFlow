@@ -1,5 +1,7 @@
 "use client";
 
+import { TaskEditConflictError } from "@/features/tasks/domain/task-edit";
+
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -182,6 +184,7 @@ export function CalendarClient({ initialDate, initialRange }: CalendarClientProp
         tone: refreshed ? "success" : "info",
       });
     } catch (error) {
+      if (error instanceof TaskEditConflictError) throw error;
       showToast({
         title: "更新失败",
         description: error instanceof Error ? error.message : "请稍后再试。",

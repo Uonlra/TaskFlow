@@ -17,6 +17,9 @@ let signedIn = null;
 let offline = false;
 let failSync = false;
 let syncRequests = 0;
+let serverTime = Date.now();
+const tick = () => new Date(++serverTime).toISOString();
+const pulls = [];
 const unexpected = [];
 const account = (id) => ({
   user: { id, email: `${id}@example.invalid`, name: id, emailVerified: true },
@@ -37,7 +40,7 @@ async function mockCloud(route) {
     unexpected.push(url.origin);
     return route.abort();
   }
-  if (url.pathname === "/api/auth/lookup") return reply({ status: "existing" });
+  if (url.pathname === "/api/auth/lookup") return reply({ status: "registered" });
   if (url.pathname === "/api/auth/login") {
     signedIn = request.postDataJSON().email.split("@")[0];
     return reply(account(signedIn));
@@ -47,27 +50,44 @@ async function mockCloud(route) {
     signedIn = null;
     return reply({});
   }
+  if (url.pathname.endsWith("/sync-state")) {
+    const task = cloud().get(url.pathname.split("/").at(-2));
+    return task ? reply({ accountId: signedIn, task }) : reply({}, 404);
+  }
   if (url.pathname === "/api/tasks/sync") {
-    if (request.method() === "GET") return reply({ tasks: [...cloud().values()], nextCursor: null });
     syncRequests++;
     if (failSync) return reply({ message: "模拟服务暂不可用" }, 503);
     if (!signedIn) return reply({}, 401);
+    if (request.method() === "GET") {
+      assert.equal(url.searchParams.get("delta"), "1");
+      const since = url.searchParams.get("since");
+      pulls.push(since);
+      const all = [...cloud().values()];
+      return reply({
+        accountId: signedIn,
+        tasks: all.filter((task) => !since || task.updatedAt >= since),
+        watermark:
+          all
+            .map((task) => task.updatedAt)
+            .sort()
+            .at(-1) ?? null,
+        nextCursor: null,
+      });
+    }
     const results = request.postDataJSON().operations.map((operation) => {
       assert.equal(operation.accountId, signedIn, "不应发送其他账户的队列");
-      if (operation.operation === "delete") {
-        const timestamp = operation.clientUpdatedAt;
-        const task = {
-          ...cloud().get(operation.taskId),
-          deletedAt: timestamp,
-          updatedAt: timestamp,
-          syncClientUpdatedAt: timestamp,
-        };
-        cloud().set(operation.taskId, task);
-        return { operationId: operation.operationId, taskId: operation.taskId, status: "deleted", task };
-      }
-      const task = { ...operation.payload, updatedAt: operation.clientUpdatedAt };
+      assert.ok(["checkedUpsert", "checkedDelete"].includes(operation.operation));
+      const previous = cloud().get(operation.taskId);
+      if (previous && previous.updatedAt !== operation.baseUpdatedAt)
+        return { operationId: operation.operationId, taskId: operation.taskId, status: "stale", task: previous };
+      const task = { ...operation.payload, updatedAt: tick() };
       cloud().set(task.id, task);
-      return { operationId: operation.operationId, taskId: task.id, status: "applied", task };
+      return {
+        operationId: operation.operationId,
+        taskId: task.id,
+        status: task.deletedAt ? "deleted" : "applied",
+        task,
+      };
     });
     return reply({ results });
   }
@@ -121,9 +141,12 @@ async function launch() {
     const context = browser.contexts()[0];
     await context.route(/^https?:\/\//, mockCloud);
     for (let i = 0; i < 160 && !context.pages().length; i++) await delay(250);
-    const page = context.pages()[0];
+    const page = context.pages().find((page) => !page.url().includes("assistant-bubble")) ?? context.pages()[0];
     assert.ok(page, "桌面窗口未打开");
-    await page.waitForLoadState("domcontentloaded");
+    page.setDefaultTimeout(15_000);
+    await page.waitForURL((url) => url.protocol === "app:" && url.hostname === "taskflow", {
+      waitUntil: "domcontentloaded",
+    });
     return { child, browser, context, page };
   } catch (error) {
     child.kill();
@@ -154,16 +177,37 @@ const bridge = (operation, args) =>
     { operation, args },
   );
 const queue = (id) => bridge("syncQueue.list", { accountId: id });
-const replay = () => app.page.evaluate(() => window.dispatchEvent(new Event("online")));
+const readSession = () =>
+  bridge("auth.get").catch((error) => {
+    // Login and logout replace the document while the encrypted session is being checked.
+    if (error.message.includes("Execution context was destroyed")) return undefined;
+    throw error;
+  });
+const button = (name) => app.page.getByRole("button", { name, exact: true });
+const replay = async () => {
+  const before = syncRequests;
+  const sync = app.page
+    .getByRole("banner", { name: "应用标题栏" })
+    .getByRole("button", { name: "立即同步", exact: true });
+  await sync.click();
+  await expect.poll(() => syncRequests).toBeGreaterThan(before);
+  await expect(sync).toBeEnabled();
+};
+async function checkNoAutomaticSync() {
+  const before = syncRequests;
+  await app.page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await delay(350);
+  assert.equal(syncRequests, before, "联网不能自动同步");
+}
 async function login(id) {
   await app.page.goto("app://taskflow/login/?next=%2Fsettings");
   await app.page.getByRole("textbox", { name: "邮箱", exact: true }).fill(`${id}@example.invalid`);
-  await app.page.getByRole("textbox", { name: "密码", exact: true }).fill("Smoke-test-123!");
+  await app.page.getByLabel("密码", { exact: true }).fill("Smoke-test-123!");
   await app.page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect.poll(async () => (await bridge("auth.get"))?.user?.id).toBe(id);
-  // The desktop auth layout currently redirects authenticated users to the overview.
-  await app.page.goto("app://taskflow/settings/");
-  await expect(app.page.getByRole("button", { name: /开启同步|开启云同步/ })).toBeVisible();
+  await app.page.waitForURL((url) => !url.pathname.startsWith("/login"), { waitUntil: "domcontentloaded" });
+  await expect.poll(async () => (await readSession())?.user?.id).toBe(id);
+  await app.page.goto("app://taskflow/settings/?section=data");
+  await expect(app.page.getByRole("button", { name: /连接云端账户|切换并连接当前账户/ })).toBeVisible();
 }
 
 try {
@@ -183,7 +227,11 @@ try {
   await login("smoke-a");
   assert.equal(syncRequests, 0, "登录本身不能触发上传");
   assert.equal((await queue("local:device")).length, 0);
-  await app.page.getByRole("button", { name: "开启云同步", exact: true }).click();
+  await button("连接云端账户").click();
+  await expect(button("断开云端连接")).toBeVisible();
+  await checkNoAutomaticSync();
+  assert.equal(syncRequests, 0, "连接不应自动上传或拉取");
+  await replay();
   await expect.poll(() => cloud().has(task.id)).toBe(true);
   await expect.poll(async () => (await queue("smoke-a")).length).toBe(0);
 
@@ -202,53 +250,98 @@ try {
   assert.equal((await bridge("localTasks.get", { accountId: "smoke-a", taskId: task.id })).status, "done");
   offline = false;
   failSync = false;
+  await checkNoAutomaticSync();
   await replay();
   await expect.poll(async () => (await queue("smoke-a")).length).toBe(0);
   assert.equal(cloud().get(task.id).status, "done");
 
   // Verify pull through the actual repository instead of inserting into SQLite.
-  const remote = { ...task, id: "remote-only-smoke", title: "云端下载验收任务" };
+  assert.equal(pulls[0], null);
+  assert.ok(pulls[1], "离线重启后必须沿用本机增量进度");
+  const remote = { ...task, id: "remote-only-smoke", title: "云端下载验收任务", updatedAt: tick() };
   cloud().set(remote.id, remote);
   await replay();
   await expect
     .poll(() => bridge("localTasks.get", { accountId: "smoke-a", taskId: remote.id }))
     .toMatchObject({ title: remote.title });
-  await app.page.goto("app://taskflow/settings/");
-  await app.page.getByRole("button", { name: "暂停云同步", exact: true }).click();
+  await app.page.goto("app://taskflow/settings/?section=data");
+  await button("断开云端连接").click();
   await expect.poll(() => bridge("workspace.get")).toMatchObject({ syncEnabled: false });
   await bridge("localTasks.updateStatus", { accountId: "smoke-a", taskId: task.id, status: "todo" });
-  const before = syncRequests;
-  await replay();
-  await delay(1000);
-  assert.equal(syncRequests, before, "暂停时不应回放队列");
+  await checkNoAutomaticSync();
   assert.equal((await queue("smoke-a")).length, 1);
-  await app.page.getByRole("button", { name: "开启云同步", exact: true }).click();
+  await button("连接云端账户").click();
+  await expect(button("断开云端连接")).toBeVisible();
+  await replay();
   await expect.poll(async () => (await queue("smoke-a")).length).toBe(0);
 
+  // Same-field divergence is recoverable after a restart, including via Settings history.
+  const accountId = "smoke-a";
+  await bridge("localTasks.update", { accountId, taskId: task.id, task: { ...task, description: "桌面离线记录" } });
+  cloud().set(task.id, { ...cloud().get(task.id), description: "网页记录", updatedAt: tick() });
+  await replay();
+  await expect.poll(async () => (await bridge("syncQueue.conflicts", { accountId })).length).toBe(1);
+  await close(app);
+  app = null;
+  app = await launch();
+  await app.page.goto("app://taskflow/settings/?section=data");
+  await app.page.getByRole("button", { name: /同步待处理/ }).click();
+  const dialog = app.page.getByRole("dialog");
+  await expect(dialog).toContainText("桌面离线记录");
+  await expect(dialog).toContainText("网页记录");
+  await button("采用本地版本").click();
+  await button("确认采用本地版本").click();
+  await expect(dialog).not.toBeVisible();
+  assert.equal(cloud().get(task.id).description, "网页记录", "选择版本本身不上传");
+  await replay();
+  assert.equal(cloud().get(task.id).description, "桌面离线记录");
+  await button("查看同步冲突历史").click();
+  await app.page.locator("summary").filter({ hasText: "云端 · 同步验收专用任务" }).click();
+  await button("恢复为副本").click();
+  await expect
+    .poll(async () =>
+      (await bridge("localTasks.list", { accountId })).some(
+        (row) => row.id !== task.id && row.description === "网页记录",
+      ),
+    )
+    .toBe(true);
   await bridge("localTasks.delete", { accountId: "smoke-a", taskId: task.id });
   await replay();
   await expect.poll(() => Boolean(cloud().get(task.id)?.deletedAt)).toBe(true);
   await expect.poll(async () => (await queue("smoke-a")).length).toBe(0);
   await app.page.getByRole("button", { name: "打开账号菜单", exact: true }).click();
   await app.page.getByRole("menuitem", { name: "退出登录", exact: true }).click();
-  await expect.poll(() => bridge("auth.get")).toBeNull();
+  await expect.poll(readSession).toBeNull();
   assert.ok(await bridge("localTasks.get", { accountId: "smoke-a", taskId: remote.id }), "退出应保留本地任务");
   await login("smoke-b");
-  await app.page.getByRole("button", { name: "切换到当前账户并开启同步", exact: true }).click();
+  await button("切换并连接当前账户").click();
   await expect.poll(() => bridge("workspace.get")).toEqual({ accountId: "smoke-b", syncEnabled: true });
   assert.deepEqual(await bridge("localTasks.list", { accountId: "smoke-b" }), []);
+  assert.deepEqual(await bridge("syncQueue.history", { accountId: "smoke-b" }), []);
+  assert.equal(await bridge("syncQueue.checkpoint", { accountId: "smoke-b" }), null);
   assert.equal(cloud().size, 0, "不能向新账户上传原账户任务");
   await app.page.getByRole("button", { name: "打开账号菜单", exact: true }).click();
   await app.page.getByRole("menuitem", { name: "退出登录", exact: true }).click();
-  await expect.poll(() => bridge("auth.get")).toBeNull();
+  await expect.poll(readSession).toBeNull();
   await login("smoke-a");
-  await app.page.getByRole("button", { name: "切换到当前账户并开启同步", exact: true }).click();
+  await button("切换并连接当前账户").click();
   await expect.poll(() => bridge("workspace.get")).toEqual({ accountId: "smoke-a", syncEnabled: true });
   assert.ok(await bridge("localTasks.get", { accountId: "smoke-a", taskId: remote.id }), "连接原账户应恢复原工作区");
   assert.deepEqual(unexpected, [], "出现未模拟的网络请求");
   console.log(
-    `PASS: 打包程序登录不上传、开启同步、失败重试、离线重启恢复会话和队列、下载、暂停/恢复、删除、退出保留和账户隔离。模拟云接口；隔离目录：${profile}`,
+    `PASS: 登录和连接不上传、手动重试、离线重启、增量下载、断开和重连、冲突恢复、历史副本、删除和账户隔离。模拟云接口，隔离目录 ${profile}`,
   );
+} catch (error) {
+  if (app) {
+    console.error(app.page.url(), { syncRequests, unexpected });
+    console.error(
+      await app.page
+        .locator("body")
+        .innerText({ timeout: 1500 })
+        .catch(() => ""),
+    );
+  }
+  throw error;
 } finally {
   await close(app);
 }

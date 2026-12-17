@@ -85,41 +85,17 @@ function TodayPacePanel({
   hasPreviousData: boolean;
 }) {
   const pace = stats.todayPace;
-  const hasAction =
-    pace.completedCount > 0 || pace.inProgressCount > 0 || pace.dueTodayCount > 0 || pace.overdueCount > 0;
-  const status =
-    pace.overdueCount > 0
-      ? `优先处理 ${pace.overdueCount} 项逾期任务`
-      : pace.inProgressCount > 0
-        ? `继续推进 ${pace.inProgressCount} 项进行中任务`
-        : pace.dueTodayCount > 0
-          ? `今天有 ${pace.dueTodayCount} 项任务截止`
-          : pace.completedCount > 0
-            ? "今天的任务正在稳步完成"
-            : "从优先处理列表中选择一项开始";
-  const primarySignal =
-    pace.overdueCount > 0
-      ? { label: "已逾期", value: pace.overdueCount, tone: "risk" as const, href: buildTasksHref({ due: "overdue" }) }
-      : pace.inProgressCount > 0
-        ? {
-            label: "进行中",
-            value: pace.inProgressCount,
-            tone: "progress" as const,
-            href: buildTasksHref({ status: "in_progress" }),
-          }
-        : pace.dueTodayCount > 0
-          ? {
-              label: "今天截止",
-              value: pace.dueTodayCount,
-              tone: "due" as const,
-              href: buildTasksHref({ due: "today" }),
-            }
-          : {
-              label: "今日完成",
-              value: pace.completedCount,
-              tone: "done" as const,
-              href: buildTasksHref({ status: "done" }),
-            };
+  const signals = [
+    { label: "今日完成", value: pace.completedCount, tone: "done", href: buildStatsHref({ range: "today" }) },
+    {
+      label: "当前进行中",
+      value: pace.inProgressCount,
+      tone: "progress",
+      href: buildTasksHref({ status: "in_progress" }),
+    },
+    { label: "今日截止", value: pace.dueTodayCount, tone: "due", href: buildTasksHref({ due: "today" }) },
+    { label: "当前逾期", value: pace.overdueCount, tone: "risk", href: buildTasksHref({ due: "overdue" }) },
+  ] as const;
 
   return (
     <section className="dashboard-v2-panel dashboard-v2-today-pace">
@@ -129,6 +105,7 @@ function TodayPacePanel({
             今日任务统计
             {isLoading && hasPreviousData ? <span className="dashboard-v2-today-pace__refreshing">刷新中</span> : null}
           </h2>
+          <p>全部任务 · 截至今天</p>
         </div>
         <Link href={buildStatsHref({ range: "today" })}>今日详情</Link>
       </div>
@@ -148,7 +125,6 @@ function TodayPacePanel({
           aria-label="正在加载今日任务节奏"
           aria-busy="true"
         >
-          <span className="dashboard-v2-today-pace__skeleton dashboard-v2-today-pace__skeleton--summary" />
           <div className="dashboard-v2-today-pace__skeleton-grid">
             {Array.from({ length: 4 }, (_, index) => (
               <span
@@ -164,76 +140,13 @@ function TodayPacePanel({
           <span>创建或安排一条任务后，这里会显示今天的完成、推进和截止情况。</span>
         </div>
       ) : (
-        <div className="dashboard-v2-today-pace__body">
-          <div className={hasAction ? "dashboard-v2-today-pace__summary" : "dashboard-v2-today-pace__summary is-empty"}>
-            <strong>{status}</strong>
-            <dl className="dashboard-v2-today-pace__primary-list" aria-label="今日主任务指标">
-              <PrimarySignal {...primarySignal} />
-            </dl>
-            <Link className="dashboard-v2-today-pace__primary-action" href={primarySignal.href}>
-              查看{primarySignal.label}任务 <span aria-hidden="true">→</span>
-            </Link>
-          </div>
-          <dl className="dashboard-v2-today-pace__signals" aria-label="今日任务信号">
-            {[
-              {
-                label: "今日完成",
-                value: pace.completedCount,
-                tone: "done" as const,
-                href: buildTasksHref({ status: "done" }),
-                key: "done",
-              },
-              {
-                label: "进行中",
-                value: pace.inProgressCount,
-                tone: "progress" as const,
-                href: buildTasksHref({ status: "in_progress" }),
-                key: "progress",
-              },
-              {
-                label: "今天截止",
-                value: pace.dueTodayCount,
-                tone: pace.dueTodayCount > 0 ? ("due" as const) : ("neutral" as const),
-                href: buildTasksHref({ due: "today" }),
-                key: "due",
-              },
-              {
-                label: "已逾期",
-                value: pace.overdueCount,
-                tone: pace.overdueCount > 0 ? ("risk" as const) : ("neutral" as const),
-                href: buildTasksHref({ due: "overdue" }),
-                key: "risk",
-              },
-            ]
-              .filter((signal) => signal.key !== primarySignal.tone)
-              .map((signal) => (
-                <Signal {...signal} key={signal.key} />
-              ))}
-          </dl>
-        </div>
+        <dl className="dashboard-v2-today-pace__signals" aria-label="全部任务的今日统计">
+          {signals.map((signal) => (
+            <Signal key={signal.label} {...signal} tone={signal.value ? signal.tone : "neutral"} />
+          ))}
+        </dl>
       )}
     </section>
-  );
-}
-
-function PrimarySignal({
-  label,
-  value,
-  tone,
-  href,
-}: {
-  label: string;
-  value: number;
-  tone: "done" | "due" | "progress" | "risk";
-  href: string;
-}) {
-  return (
-    <div className={"dashboard-v2-today-pace__primary dashboard-v2-today-pace__primary--" + tone}>
-      <dt>{label}</dt>
-      <dd>
-        <Link href={href}>{value}</Link>
-      </dd>
-    </div>
   );
 }
 

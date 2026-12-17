@@ -7,7 +7,6 @@ import type {
 import { DashboardRangeMenu } from "@/features/dashboard/components/dashboard-range-menu";
 import { DashboardWorkspace } from "@/features/dashboard/components/dashboard-workspace";
 import { DashboardEmptyOrbit } from "@/features/dashboard/components/dashboard-empty-orbit";
-import { DashboardDeadlinePanel } from "@/features/dashboard/components/dashboard-deadline-panel";
 import { DashboardDistributionPanel } from "@/features/dashboard/components/dashboard-distribution-panel";
 import { TaskFormDialog } from "@/features/tasks/components/task-form-dialog";
 import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
@@ -68,7 +67,6 @@ export function DashboardV2Shell({
     <DashboardToolbar
       stats={stats}
       range={range}
-      rangeLabel={rangeLabel}
       isLoading={isLoading}
       rangeOptions={rangeOptions}
       onRangeChange={onRangeChange}
@@ -112,6 +110,7 @@ export function DashboardV2Shell({
         stats={stats}
         priorityTasks={priorityTasks}
         isLoading={isLoading}
+        hasPreviousData={hasPreviousData}
         onPreviewTask={onPreviewTask}
         onToggleTask={onToggleTask}
         onStatusFilter={onStatusFilter}
@@ -128,16 +127,9 @@ export function DashboardV2Shell({
           onRetry={onRetry}
           hasPreviousData={hasPreviousData}
         />
-        <DashboardDeadlinePanel
-          deadlines={stats.upcomingDeadlines}
-          focusTasks={priorityTasks}
-          overdueCount={stats.overdueCount}
-          risks={stats.overdueRisk}
-          range={range}
-          isLoading={isLoading && !hasPreviousData}
-          onPreviewTask={onPreviewTask}
-        />
         <DashboardDistributionPanel
+          totalCount={stats.totalCount}
+          completedCount={stats.completedCount}
           statusDistribution={stats.statusDistribution}
           priorityDistribution={stats.priorityDistribution}
           tagTop={stats.tagTop}
@@ -152,7 +144,6 @@ export function DashboardV2Shell({
 export function DashboardToolbar({
   stats,
   range,
-  rangeLabel,
   isLoading,
   rangeOptions,
   onRangeChange,
@@ -163,7 +154,6 @@ export function DashboardToolbar({
   DashboardV2ShellProps,
   | "stats"
   | "range"
-  | "rangeLabel"
   | "isLoading"
   | "rangeOptions"
   | "onRangeChange"
@@ -183,18 +173,17 @@ export function DashboardToolbar({
   return (
     <PageToolbar
       accessibleTitle="总览"
-      className={hasRisk ? "dashboard-page-toolbar is-risk" : "dashboard-page-toolbar"}
+      className={`page-toolbar--compact dashboard-page-toolbar${hasRisk ? " is-risk" : ""}`}
       context={
-        <div className="dashboard-toolbar__context">
-          <div className="dashboard-toolbar__identity">
-            <span className="dashboard-toolbar__eyebrow">FOCUS MODE</span>
-            <strong>工作总览</strong>
-          </div>
-          <PageToolbarTemporalContext rangeLabel={rangeLabel} />
-        </div>
+        <>
+          <strong className="page-toolbar__title" aria-hidden="true">
+            工作总览
+          </strong>
+          <PageToolbarTemporalContext />
+        </>
       }
       controls={
-        <div className="dashboard-toolbar__controls">
+        <>
           <div className="dashboard-toolbar__signal" aria-live="polite">
             <span className={hasRisk ? "dashboard-toolbar__signal-dot is-risk" : "dashboard-toolbar__signal-dot"} />
             <span className="dashboard-toolbar__signal-summary">{summary}</span>
@@ -209,13 +198,13 @@ export function DashboardToolbar({
             filters={priorityFilters}
             onFiltersChange={onPriorityFiltersChange}
           />
-        </div>
+        </>
       }
       primaryAction={
         <TaskFormDialog
           onSubmitTask={onCreateTask}
           triggerLabel="新建任务"
-          triggerClassName="tesla-action tesla-action--primary page-toolbar__primary-action"
+          triggerClassName="page-toolbar__primary-action"
         />
       }
     />

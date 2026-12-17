@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const Database = require("better-sqlite3-multiple-ciphers");
-const { migrateTaskEvolution } = require("./task-evolution-migration.cjs");
+const { initializeTaskTables } = require("./task-tables.cjs");
 const {
   acknowledgeSyncOperations,
   createLocalTask,
@@ -15,26 +15,41 @@ const {
 
 function createDatabase() {
   const database = new Database(":memory:");
-  database.exec(`
-    CREATE TABLE tasks (
-      id TEXT PRIMARY KEY, account_id TEXT NOT NULL, title TEXT NOT NULL,
-      description TEXT NOT NULL, status TEXT NOT NULL, priority TEXT NOT NULL,
-      tags_json TEXT NOT NULL, due_date TEXT, completed_at TEXT,
-      created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT,
-      remote_updated_at TEXT, sync_state TEXT NOT NULL
-    );
-    CREATE TABLE sync_queue (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT NOT NULL UNIQUE,
-      account_id TEXT NOT NULL, task_id TEXT NOT NULL, operation TEXT NOT NULL,
-      payload_json TEXT NOT NULL, client_updated_at TEXT NOT NULL,
-      attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, created_at TEXT NOT NULL
-    );
-  `);
-  migrateTaskEvolution(database);
+  initializeTaskTables(database);
   return database;
 }
 
 const taskInput = { title: "初稿", description: "", status: "todo", priority: "medium", tags: [] };
+
+test("旧工作区升级保留待上传版本，不把离线修改当成云端基准", () => {
+  const db = createDatabase();
+  try {
+    const base = {
+      ...taskInput,
+      id: "before-upgrade",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-02T00:00:00.000Z",
+    };
+    upsertLocalTasks(db, "account", [base]);
+    updateLocalTask(db, "account", base.id, { ...taskInput, description: "升级前的离线修改" });
+    const [original] = listPendingSyncOperations(db, "account");
+    // Recreate the previous table layout only on this in-memory fixture.
+    db.exec(
+      "ALTER TABLE tasks DROP COLUMN sync_base_json; ALTER TABLE sync_queue DROP COLUMN touched_fields_json; DROP TABLE sync_checkpoints; DROP TABLE sync_history;",
+    );
+    initializeTaskTables(db);
+    initializeTaskTables(db);
+    const [queued] = listPendingSyncOperations(db, "account");
+    assert.equal(queued.operationId, original.operationId);
+    assert.equal(queued.base, undefined);
+    assert.equal(queued.baseUpdatedAt, base.updatedAt);
+    assert.equal(queued.payload.description, "升级前的离线修改");
+    upsertLocalTasks(db, "account", [{ ...base, description: "新云端版本", updatedAt: "2026-01-03T00:00:00.000Z" }]);
+    assert.equal(getLocalTask(db, "account", base.id).description, "升级前的离线修改");
+  } finally {
+    db.close();
+  }
+});
 
 test("计划执行日可独立保存和清空，旧客户端的普通更新保留计划", () => {
   const db = createDatabase();
@@ -115,7 +130,7 @@ test("同一任务离线多次修改只回放最新快照，确认后清理旧�
     const pending = listPendingSyncOperations(database, "account");
     assert.equal(pending.length, 1);
     assert.equal(pending[0].payload.title, "终稿");
-    assert.equal(database.prepare("SELECT COUNT(*) AS total FROM sync_queue").get().total, 2);
+    assert.equal(database.prepare("SELECT COUNT(*) AS total FROM sync_queue").get().total, 1);
 
     acknowledgeSyncOperations(database, "account", [{ operationId: pending[0].operationId }]);
     assert.equal(database.prepare("SELECT COUNT(*) AS total FROM sync_queue").get().total, 0);

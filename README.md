@@ -13,11 +13,11 @@
 
 TaskFlow 将任务记录、截止风险、进度统计和可恢复筛选汇集到一个轻量工作台中。它面向需要持续处理学习、工作和个人事务的用户：打开页面即可知道今天该做什么、哪些事项即将到期，以及整体推进情况。
 
-**[打开在线演示（Render）](https://taskflow-duplicate.onrender.com/dashboard)**。在「任务」页创建一条任务，或通过「导入任务」载入 TaskFlow 导出的 JSON，再回到总览、日历和统计页查看变化。访客任务保存在当前浏览器中，刷新后可继续使用。
-
-Vercel 暂停部署期间，网页展示使用上方的 Render 地址。正式站域名为 [www.uta4k.top](https://www.uta4k.top/)。
-
 **项目主页：** [github.com/Uonlra/TaskFlow](https://github.com/Uonlra/TaskFlow)
+
+- [正式域名](https://www.uta4k.top/)
+
+- [备用域名](https://taskflow-duplicate.onrender.com/dashboard)
 
 ## 项目亮点
 
@@ -93,10 +93,11 @@ flowchart LR
 
 如果预览提示 Windows 无法启动 Electron，可在 Windows 事件查看器的 `CodeIntegrity/Operational` 日志中查找提示中运行时路径对应的事件 `3077`。如果策略名为 `VerifiedAndReputableDesktop`，说明被 Windows 智能应用控制拦截，可以使用通过该策略的签名版应用。对于组织管理的其他应用控制策略，请联系设备管理员确认运行要求。
 
-如需构建可直接运行的 Windows x64 目录，使用同一份已下载的 Electron。首次打包时 electron-builder 会下载额外的打包工具。
+`desktop:pack` 和 `desktop:dist` 会使用项目依赖自带的 Windows x64 SQLite 模块，打包时无需 Visual Studio。以下命令使用一键配置下载的 Electron，分别生成可运行目录和 NSIS 安装包。首次打包时 electron-builder 会下载额外的打包工具。
 
 ```powershell
-.\.taskflow-tools\pnpm.cmd desktop:pack --config.npmRebuild=false --config.electronDist=dist/electron-cache
+.\.taskflow-tools\pnpm.cmd desktop:pack --config.electronDist=dist/electron-cache
+.\.taskflow-tools\pnpm.cmd desktop:dist --config.electronDist=dist/electron-cache
 ```
 
 ### 环境要求
@@ -178,7 +179,7 @@ Windows x64 安装包由 electron-builder 生成。安装版启动后会向 GitH
 
 桌面端默认使用本地工作区，无需注册、登录或联网。任务通过 SQLCipher SQLite 加密保存在 Electron 的 `userData` 目录，随机数据库密钥由 Windows DPAPI 和 Electron `safeStorage` 保护。创建、编辑、完成、删除以及总览、日历和统计均使用本地数据，关闭应用后会恢复。任务页支持导入、导出 JSON 备份。
 
-桌面版自 `2.2.0-beta.3` 起采用手动云同步。在设置中连接账户后，本地编辑会保存到该工作区的待同步队列。联网时点击设置页或标题栏的「立即同步」，即可上传待同步的更改并拉取云端任务。切换账户后会进入对应的独立工作区。[手动云同步说明](docs/manual-cloud-sync.md)
+桌面版自 `2.2.0-beta.3` 起采用手动云同步。在设置中连接账户后，本地编辑会保存到该工作区的待同步队列。联网时点击设置页或标题栏的「立即同步」，即可上传更改并增量拉取云端任务。不同字段的修改会自动合并，同一字段的分歧可在「同步待处理」中核对。设置中可以恢复已处理冲突的历史副本。切换账户后进入对应的独立工作区。[手动云同步说明](docs/manual-cloud-sync.md) · [同步冲突恢复](docs/task-sync-conflicts.md)
 
 部署同步 API 前，运行 `pnpm appwrite:ensure-task-sync-column`（需要具有数据库结构写入权限的 `APPWRITE_API_KEY`）。脚本检查并创建可选 `datetime` 字段 `syncClientUpdatedAt`、`deletedAt` 和 `plannedDate`。字段变为 `available` 后先部署 API，再分发桌面端。执行日以日历日期读写，已有任务的执行日为空。桌面 SQLite 在首次打开时自动升级。旧版同步服务会拒绝含计划日期的新版写入，桌面保留这些待同步修改。
 

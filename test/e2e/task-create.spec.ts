@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { TaskFormValues } from "../../src/features/tasks/schemas/task-schema";
 
 const authEnvelope = {
   user: {
@@ -16,6 +17,69 @@ const authEnvelope = {
     expire: "2026-12-31T23:59:59.000Z",
   },
 };
+
+for (const width of [1440, 390]) {
+  test(`编辑任务在 ${width}px 下逐项核对并发修改，用户再次保存才写入`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.route("**/api/auth/me", (route) => route.fulfill({ json: authEnvelope }));
+    let task = {
+      id: "edit-conflict",
+      title: "周会",
+      description: "原内容",
+      tags: [],
+      status: "todo",
+      priority: "medium",
+      createdAt: "2026-01-01T12:00:00.000Z",
+      updatedAt: "2026-01-01T12:00:00.000Z",
+    };
+    const latest = {
+      ...task,
+      title: "云端会议",
+      description: "云端补充的会议记录\n" + "需要核对的细节".repeat(64),
+      priority: "high",
+      updatedAt: "2026-01-02T12:00:00.000Z",
+    };
+    const submissions: TaskFormValues[] = [];
+    await page.route("**/api/tasks/edit-conflict", (route) => {
+      if (route.request().method() === "GET") return route.fulfill({ json: { task } });
+      if (route.request().method() !== "PATCH") return route.abort();
+      const input = route.request().postDataJSON() as TaskFormValues;
+      submissions.push(input);
+      if (submissions.length === 1) {
+        task = latest;
+        return route.fulfill({ status: 409, json: { message: "已有其他修改" } });
+      }
+      task = { ...latest, title: input.title, description: input.description };
+      return route.fulfill({ json: { task } });
+    });
+    await page.goto("/tasks/edit-conflict?edit=true");
+    const dialog = page.getByRole("dialog", { name: "调整这条任务" });
+    await dialog.getByRole("textbox", { name: "任务名称" }).fill("我的会议");
+    await dialog.getByRole("textbox", { name: "备注" }).fill("需要保留的提纲");
+    const save = dialog.getByRole("button", { name: "保存修改", exact: true });
+    await save.click();
+    const comparison = dialog.getByRole("region", { name: "核对其他修改" });
+    await expect(comparison).toContainText("云端补充的会议记录");
+    await expect(comparison).toBeFocused();
+    await expect(page.getByText("更新失败", { exact: true })).toHaveCount(0);
+    await expect(save).toBeDisabled();
+    expect(submissions[0].editBase).toMatchObject({ id: task.id, title: "周会", description: "原内容" });
+    await comparison.scrollIntoViewIfNeeded();
+    expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+    await testInfo.attach("编辑冲突对比", { body: await page.screenshot(), contentType: "image/png" });
+    await comparison.getByRole("button", { name: "采用最新任务名称" }).click();
+    await comparison.getByRole("button", { name: "保留我的备注说明" }).click();
+    expect(submissions).toHaveLength(1);
+    await save.click();
+    await expect(dialog).not.toBeVisible();
+    expect(submissions).toHaveLength(2);
+    expect(submissions[1]).toMatchObject({
+      title: "云端会议",
+      description: "需要保留的提纲",
+      editBase: { title: latest.title, description: latest.description, priority: "medium" },
+    });
+  });
+}
 
 test.describe("创建任务", () => {
   test.use({

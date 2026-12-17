@@ -372,6 +372,19 @@ textarea:focus {
   color: var(--foreground);
 }
 
+.page-toolbar--compact {
+  min-height: 54px;
+  padding: 4px 0 8px;
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.page-toolbar__title {
+  color: var(--foreground);
+  font-size: 18px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
 .page-toolbar__row {
   min-width: 0;
   display: flex;
@@ -552,14 +565,12 @@ textarea:focus {
       flex-wrap: wrap;
     }
 
-    .page-toolbar .dashboard-toolbar__context,
     .page-toolbar .calendar-toolbar__context,
     .page-toolbar .stats-toolbar__context {
       flex-wrap: wrap;
       gap: 10px 18px;
     }
 
-    .page-toolbar .dashboard-toolbar__controls,
     .page-toolbar .calendar-toolbar__controls,
     .page-toolbar .stats-toolbar__controls {
       width: 100%;

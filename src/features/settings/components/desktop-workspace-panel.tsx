@@ -5,7 +5,7 @@ import { useDesktopRuntime } from "@/shared/hooks/use-desktop-runtime";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/features/auth/providers/auth-provider";
 import { useTaskStore } from "@/features/tasks/store/task-store";
-import { getDesktopBridge } from "@/shared/lib/desktop/bridge";
+import { getDesktopBridge, type SyncHistoryEntry } from "@/shared/lib/desktop/bridge";
 import { DesktopSyncButton } from "@/features/tasks/components/desktop-sync-button";
 
 export function DesktopWorkspacePanel() {
@@ -108,11 +108,72 @@ export function DesktopWorkspacePanel() {
           {connected ? <DesktopSyncButton className="settings-button is-primary" disabled={busy} /> : null}
         </div>
       </div>
+      {workspace && workspace.accountId === user?.id && bridge.syncQueue?.history ? (
+        <SyncHistory key={workspace.accountId} accountId={workspace.accountId} />
+      ) : null}
       {error ? (
         <p className="settings-note" role="alert">
           {error}
         </p>
       ) : null}
     </section>
+  );
+}
+
+function SyncHistory({ accountId }: { accountId: string }) {
+  const [entries, setEntries] = useState<SyncHistoryEntry[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  async function showHistory(id?: number) {
+    const queue = getDesktopBridge()?.syncQueue;
+    if (!queue?.history || !queue.restoreHistory) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      if (id === undefined) setEntries(await queue.history({ accountId }));
+      else {
+        await queue.restoreHistory({ accountId, id });
+        await useTaskStore.getState().syncTasks(accountId);
+        setMessage("已恢复为独立任务，原任务保持不变。");
+      }
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : "无法访问历史版本。");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div>
+      <button
+        className="settings-button"
+        type="button"
+        disabled={busy}
+        onClick={() => (entries ? setEntries(null) : void showHistory())}
+      >
+        {entries ? "收起同步冲突历史" : "查看同步冲突历史"}
+      </button>
+      {message ? (
+        <p className="settings-note" role="status">
+          {message}
+        </p>
+      ) : null}
+      {entries?.length === 0 ? <p className="settings-note">本机没有已处理的冲突。</p> : null}
+      {entries?.map(({ id, source, savedAt, task }) => (
+        <details key={id} className="settings-note">
+          <summary>
+            {new Date(savedAt).toLocaleString("zh-CN")} · {source === "local" ? "本地" : "云端"} · {task.title}
+            {task.deletedAt ? "（已删除）" : ""}
+          </summary>
+          <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{task.description || "无说明"}</p>
+          <p>
+            优先级 · {{ high: "高", medium: "中", low: "低" }[task.priority]}　计划日 · {task.plannedDate || "无"}
+            　截止日 · {task.dueDate || "无"}　标签 · {task.tags.join("、") || "无"}
+          </p>
+          <button className="settings-button" type="button" disabled={busy} onClick={() => void showHistory(id)}>
+            恢复为副本
+          </button>
+        </details>
+      ))}
+    </div>
   );
 }

@@ -53,6 +53,41 @@ function createBridge() {
 describe("flushDesktopSyncQueue", () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it.each(["applied", "deleted"])("服务端报告 %s 但缺少本地修改时不确认", async (status) => {
+    const bridge = createBridge();
+    const [op] = await bridge.syncQueue.list();
+    bridge.syncQueue.list.mockResolvedValue([
+      { ...op, baseUpdatedAt: task.updatedAt, base: task, payload: { ...task, description: "新说明" } },
+    ]);
+    mocks.getDesktopBridge.mockReturnValue(bridge);
+    mocks.requestJson.mockResolvedValueOnce({
+      results: [{ operationId: op.operationId, taskId: task.id, status, task }],
+    });
+    expect(await flushDesktopSyncQueue("user-1")).toEqual({ processed: 0, failed: 1 });
+    expect(bridge.syncQueue.acknowledge).not.toHaveBeenCalled();
+    expect(bridge.localTasks.upsert).not.toHaveBeenCalled();
+  });
+
+  it("不同内容的 stale 不确认、不导入，保存冲突；相同重放可确认", async () => {
+    const bridge = createBridge();
+    const [op] = await bridge.syncQueue.list();
+    bridge.syncQueue.list.mockResolvedValue([{ ...op, baseUpdatedAt: task.updatedAt, base: task }]);
+    mocks.getDesktopBridge.mockReturnValue(bridge);
+    const remote = { ...task, description: "网页修改" };
+    const result = { operationId: op.operationId, taskId: task.id, status: "stale" };
+    mocks.requestJson
+      .mockResolvedValueOnce({ results: [{ ...result, task: remote }] })
+      .mockResolvedValueOnce({ results: [{ ...result, task }] });
+    expect(await flushDesktopSyncQueue("user-1")).toEqual({ processed: 0, failed: 1 });
+    expect(mocks.requestJson.mock.calls[0][1].body.operations[0].operation).toBe("checkedUpsert");
+    expect(bridge.syncQueue.acknowledge).not.toHaveBeenCalled();
+    expect(bridge.localTasks.upsert).not.toHaveBeenCalled();
+    expect(bridge.syncQueue.fail).toHaveBeenCalledWith({
+      accountId: "user-1",
+      failures: [expect.objectContaining({ code: "conflict", remote })],
+    });
+    expect(await flushDesktopSyncQueue("user-1")).toEqual({ processed: 1, failed: 0 });
+  });
   it("旧服务拒绝计划写入时保留队列以便重试", async () => {
     const bridge = createBridge();
     const [operation] = await bridge.syncQueue.list();
@@ -192,14 +227,30 @@ describe("flushDesktopSyncQueue", () => {
 
 describe("pullDesktopSyncRecords", () => {
   beforeEach(() => mocks.requestJson.mockReset());
+  it("校验每页身份并拒绝混入其他账户的响应", async () => {
+    mocks.requestJson
+      .mockResolvedValueOnce({ accountId: "alice", tasks: [task], nextCursor: "second" })
+      .mockResolvedValueOnce({ accountId: "bob", tasks: [task], nextCursor: null });
+    await expect(pullDesktopSyncRecords(null, "alice")).rejects.toThrow("账户");
+  });
   it("读取所有页并保留删除记录", async () => {
     mocks.requestJson
       .mockResolvedValueOnce({ tasks: [task], nextCursor: "page 2" })
       .mockResolvedValueOnce({ tasks: [{ ...task, deletedAt: "2026-11-05T00:00:00Z" }], nextCursor: null });
-    const records = await pullDesktopSyncRecords();
+    const { tasks: records } = await pullDesktopSyncRecords();
     expect(records).toHaveLength(2);
     expect(records[1].deletedAt).toBeTruthy();
     expect(mocks.requestJson).toHaveBeenLastCalledWith("/api/tasks/sync?cursor=page%202", { cache: "no-store" });
+  });
+  it("整轮分页使用同一增量起点，返回首屏水位", async () => {
+    const since = "2026-01-01T00:00:00.000Z";
+    mocks.requestJson
+      .mockResolvedValueOnce({ tasks: [task], watermark: task.updatedAt, nextCursor: "second" })
+      .mockResolvedValueOnce({ tasks: [], nextCursor: null });
+    expect(await pullDesktopSyncRecords(since)).toEqual({ tasks: [task], watermark: task.updatedAt });
+    expect(mocks.requestJson.mock.calls[1][0]).toBe(
+      "/api/tasks/sync?cursor=second&delta=1&since=" + encodeURIComponent(since),
+    );
   });
   it("后续页失败或游标重复时拒绝部分结果", async () => {
     mocks.requestJson

@@ -106,7 +106,7 @@ test("桌面连接和联网不自动同步，手动同步更新任务，失败�
       json:
         request.method() === "POST"
           ? { results: [{ operationId: "manual-operation", taskId: task.id, status: "applied", task }] }
-          : { tasks: [{ ...task, title: "手动更新后的云端任务" }], nextCursor: null },
+          : { accountId: auth.user.id, tasks: [{ ...task, title: "手动更新后的云端任务" }], nextCursor: null },
     });
   });
   await page.goto("/settings");

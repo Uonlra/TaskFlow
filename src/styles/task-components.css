@@ -1020,6 +1020,35 @@
   min-height: 42px;
 }
 
+.task-dialog__conflict {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.task-dialog__conflict p {
+  margin: 6px 0;
+  max-height: 8rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+}
+
+.task-dialog__conflict > div + div {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+
+.task-dialog__conflict .task-dialog__actions {
+  padding-top: 4px;
+  border: 0;
+}
+
 .task-dialog__error,
 .confirm-dialog__error {
   margin: 0;

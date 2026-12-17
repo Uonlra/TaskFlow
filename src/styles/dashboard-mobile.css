@@ -76,29 +76,14 @@
 
   .mobile-dashboard__toolbar-context {
     min-width: 0;
-    display: grid;
-    gap: 3px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
   }
 
-  .mobile-dashboard__toolbar-context > div:first-child {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 8px;
-  }
-
-  .mobile-dashboard__toolbar-context > div:first-child span {
-    color: var(--primary);
-    font-size: 9px;
-    font-weight: 700;
-    letter-spacing: 0.12em;
-    line-height: 1.2;
-  }
-
-  .mobile-dashboard__toolbar-context > div:first-child strong {
-    color: var(--foreground);
+  .mobile-dashboard__toolbar-context .page-toolbar__title {
     font-size: 17px;
-    font-weight: 650;
-    line-height: 1.2;
   }
 
   .mobile-dashboard__toolbar-context .page-toolbar__temporal-context {
@@ -106,6 +91,7 @@
   }
 
   .mobile-dashboard__toolbar-context small {
+    flex-basis: 100%;
     overflow: hidden;
     color: var(--muted-strong);
     font-size: 11px;

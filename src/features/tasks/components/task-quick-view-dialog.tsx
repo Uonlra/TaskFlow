@@ -14,10 +14,9 @@ import { TaskEvolutionActionForm } from "./task-evolution-action-form";
 
 import { ConfirmDialog } from "@/shared/components/common/confirm-dialog";
 import { TaskFormDialog } from "@/features/tasks/components/task-form-dialog";
-import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
+import { taskEditValues, type TaskFormValues } from "@/features/tasks/schemas/task-schema";
 import type { Task } from "@/features/tasks/types/task.types";
 import { getTaskDueMeta } from "@/features/tasks/utils/task-deadline";
-import { formatTagsInput } from "@/features/tasks/utils/task-tags";
 
 type TaskQuickViewDialogProps = {
   task: Task | null;
@@ -130,15 +129,6 @@ function TaskQuickViewContent({
   if (!task || !mounted) return null;
 
   const dueMeta = getTaskDueMeta(task);
-  const taskValues: TaskFormValues = {
-    title: task.title,
-    description: task.description,
-    status: task.status,
-    priority: task.priority,
-    tags: formatTagsInput(task.tags),
-    dueDate: task.dueDate ?? "",
-    plannedDate: task.plannedDate ?? "",
-  };
 
   const handleToggleComplete = async () => {
     setIsUpdatingStatus(true);
@@ -288,7 +278,7 @@ function TaskQuickViewContent({
                 lockGoalAndStatus={Boolean(task.evolution)}
                 key={task.id}
                 onSubmitTask={(values) => onUpdateTask(task, values)}
-                initialValues={taskValues}
+                initialValues={taskEditValues(task)}
                 triggerLabel="编辑任务"
                 dialogEyebrow="编辑任务"
                 dialogTitle="调整这条任务"
