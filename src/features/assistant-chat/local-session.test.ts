@@ -21,7 +21,27 @@ const messages = [
         output: { drafts: [{ ...fields, id: draftId }] },
       },
     ],
-    metadata: { taskReferences: [{ id: "existing-task", title: "梳理材料" }] },
+    metadata: {
+      taskReferences: [{ id: "existing-task", title: "梳理材料", eventId: "progress-check" }],
+      evolutionSummary: {
+        taskTitle: "写汇报",
+        query: { taskId: "existing-task", scope: { type: "mainline" } },
+        line: "仅主线",
+        throughDate: "2026-12-11",
+        timeZone: "Asia/Shanghai",
+        hasHistory: true,
+        totalEvents: 1,
+        events: [
+          {
+            reference: "[[task:1]]",
+            occurredAt: "2026-12-10T01:00:00.000Z",
+            title: "记录进展",
+            detail: "梳理材料",
+            kind: "mainline",
+          },
+        ],
+      },
+    },
   },
 ] satisfies UIMessage[];
 

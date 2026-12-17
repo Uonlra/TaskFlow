@@ -22,7 +22,6 @@ for (const width of [1440, 390]) {
   test(`编辑任务在 ${width}px 下逐项核对并发修改，用户再次保存才写入`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 844 });
     await page.route("**/api/auth/me", (route) => route.fulfill({ json: authEnvelope }));
-    await page.route("**/api/assistant/availability", (route) => route.fulfill({ json: { enabled: false } }));
     let task = {
       id: "edit-conflict",
       title: "周会",

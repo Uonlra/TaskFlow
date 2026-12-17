@@ -30,6 +30,13 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+it("offers a discussion link scoped to the loaded task on the web detail page", async () => {
+  mocks.get.mockResolvedValue(task);
+  useTaskStore.setState({ tasks: [task], lastLoadedUserId: "owner", isLoading: false });
+  render(<TaskDetailClient id={task.id} showAssistantDiscussion />);
+  expect(await screen.findByRole("link", { name: "与助手讨论" })).toHaveAttribute("href", "/assistant?task=t");
+});
+
 it("manual refresh invalidates a fetched task that was deleted in the cloud", async () => {
   mocks.get.mockResolvedValue(task);
   useTaskStore.setState({ tasks: [task], lastLoadedUserId: "owner", isLoading: false });

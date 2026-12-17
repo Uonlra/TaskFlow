@@ -15,7 +15,6 @@ function createDesktopControls({
   secureWindow,
   createTask,
   getWorkspace,
-  showAssistantBubble,
 }) {
   let quickWindow;
   let quitting = false;
@@ -144,10 +143,7 @@ function createDesktopControls({
     Menu.buildFromTemplate([
       {
         label: "任务",
-        submenu: [
-          { label: "快速新建任务", click: showQuick },
-          ...(showAssistantBubble ? [{ label: "显示 AI 助手气泡", click: showAssistantBubble }] : []),
-        ],
+        submenu: [{ label: "快速新建任务", click: showQuick }],
       },
       {
         label: "编辑",

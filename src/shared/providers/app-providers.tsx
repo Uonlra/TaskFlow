@@ -10,7 +10,7 @@ import { useRestoreTheme } from "@/features/settings/hooks/use-theme";
 export function AppProviders({ children }: { children: ReactNode }) {
   useRestoreTheme();
   const pathname = usePathname().replace(/\/$/, "");
-  if (pathname === "/quick-create" || pathname === "/desktop-assistant") return children;
+  if (pathname === "/quick-create") return children;
   return (
     <AuthProvider>
       <ToastProvider>

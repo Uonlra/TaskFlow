@@ -1,0 +1,218 @@
+.card {
+  min-width: 0;
+  margin-bottom: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.875rem;
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.header,
+.body,
+.progress {
+  padding: 0.875rem clamp(0.75rem, 3vw, 1.25rem);
+}
+
+.header {
+  border-bottom: 1px solid var(--border);
+  border-radius: 0.875rem 0.875rem 0 0;
+  background: var(--surface-soft);
+}
+
+.header h3,
+.card p {
+  margin: 0;
+}
+
+.header h3 {
+  margin-bottom: 0.2rem;
+  font-size: 1rem;
+}
+
+.scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin: 0.75rem 0 0.375rem;
+}
+
+.scope > div {
+  min-width: 0;
+}
+
+.scope dt,
+.timeZone,
+.eventMeta,
+.feedback,
+.progress {
+  color: var(--muted-strong);
+  font-size: 0.825rem;
+}
+
+.scope dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.timeline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.timeline li {
+  position: relative;
+  margin-inline-start: 0.3rem;
+  padding: 0 0 0.75rem 0.875rem;
+  border-inline-start: 1px solid var(--border);
+}
+
+.timeline li:last-child {
+  padding-bottom: 0;
+  border-color: transparent;
+}
+
+.timeline li::before {
+  position: absolute;
+  inset-block-start: 0.625rem;
+  inset-inline-start: -0.27rem;
+  width: 0.48rem;
+  height: 0.48rem;
+  border: 1px solid var(--muted-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  content: "";
+}
+
+.timeline li:is([data-kind="mainline"], [data-kind="adoption"])::before {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+
+.eventHeading,
+.eventMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.125rem 0.625rem;
+}
+
+.eventHeading {
+  align-items: center;
+  min-height: 1.75rem;
+}
+
+.withdrawn {
+  border: 1px solid var(--border);
+  border-radius: 0.25rem;
+  padding: 0 0.3rem;
+  color: var(--muted-strong);
+  font-size: 0.75rem;
+}
+
+.timeline a,
+.toggle,
+.followUpActions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 2rem;
+  color: var(--primary);
+  font-size: 0.825rem;
+  font-weight: 600;
+}
+
+.timeline a {
+  min-height: 1.75rem;
+  margin-inline-start: auto;
+}
+
+.toggle,
+.followUpActions button {
+  padding: 0.25rem 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface-strong);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.toggle {
+  margin-bottom: 0.625rem;
+}
+
+.toggle:hover,
+.followUpActions button:hover:not(:disabled) {
+  background: var(--primary-soft);
+}
+
+.toggle:focus-visible,
+.followUpActions button:focus-visible,
+.timeline a:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.followUpActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.625rem clamp(0.75rem, 3vw, 1.25rem);
+  border-top: 1px solid var(--border);
+}
+
+.followUpActions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.body > .feedback {
+  margin-top: 0.625rem;
+}
+
+.progress {
+  border-top: 1px solid var(--border);
+}
+
+.compareGroup {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.compareGroup h4 {
+  margin: 0 0 0.5rem;
+}
+
+.compareSides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 0.75rem 1.25rem;
+}
+
+.compareSides > div {
+  min-width: 0;
+  border-inline-start: 2px solid var(--border);
+  padding-inline-start: 0.75rem;
+}
+
+.compareSides ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.compareSides li {
+  margin-top: 0.5rem;
+}
+.compareSides time,
+.compareSides a {
+  font-size: 0.8rem;
+}
+.compareSides time {
+  color: var(--muted-strong);
+  margin-inline-end: 0.6rem;
+}

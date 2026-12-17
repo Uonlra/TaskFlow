@@ -4,7 +4,6 @@ const packageManager = process.env.npm_execpath;
 const packageManagerCommand = packageManager ? process.execPath : process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const mockWebEnv = {
   ...process.env,
-  NEXT_PUBLIC_TASK_ASSISTANT_PREVIEW: "1",
   NEXT_PUBLIC_APPWRITE_ENDPOINT: "https://example.invalid/v1",
   NEXT_PUBLIC_APPWRITE_PROJECT_ID: "taskflow-e2e",
   NEXT_PUBLIC_API_BASE_URL: "",

@@ -1,6 +1,9 @@
 import { z } from "zod";
+import { branchComparisonSchema } from "./branch-comparison-data";
 
+import { evolutionSummaryCardSchema } from "./evolution-summary-card-data";
 import { taskDraftFieldsSchema, taskDraftResultSchema, taskDraftTitleLimit, taskDraftToolName } from "./task-draft";
+import { assistantTaskReferenceSchema } from "./task-references";
 
 export const draftToolPart = `tool-${taskDraftToolName}` as const;
 export const messagePartSchema = z.union([
@@ -26,7 +29,11 @@ export const messageSchema = z.object({
   role: z.enum(["user", "assistant"]),
   parts: z.array(messagePartSchema).min(1),
   metadata: z
-    .object({ taskReferences: z.array(z.object({ id: z.string(), title: z.string() })).optional() })
+    .object({
+      taskReferences: z.array(assistantTaskReferenceSchema).optional(),
+      evolutionSummary: evolutionSummaryCardSchema.optional(),
+      branchComparison: branchComparisonSchema.optional(),
+    })
     .optional(),
 });
 
