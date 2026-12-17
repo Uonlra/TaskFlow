@@ -1,8 +1,7 @@
-function createTrayController({ app, Tray, Menu, nativeImage, iconPath, getWindow, quickCreate, assistantBubble }) {
+function createTrayController({ app, Tray, Menu, nativeImage, iconPath, getWindow, quickCreate }) {
   const icon = nativeImage.createFromPath(iconPath);
   if (icon.isEmpty()) throw new Error("无法读取 TaskFlow 托盘图标。");
   const tray = new Tray(icon);
-  let menu;
   let quitting = false;
   let destroyed = false;
   const currentWindow = () => {
@@ -36,19 +35,8 @@ function createTrayController({ app, Tray, Menu, nativeImage, iconPath, getWindo
   };
   try {
     tray.setToolTip("TaskFlow");
-    menu = Menu.buildFromTemplate([
+    const menu = Menu.buildFromTemplate([
       ...(quickCreate ? [{ id: "quick-create", label: "快速新建任务", click: quickCreate }] : []),
-      ...(assistantBubble
-        ? [
-            {
-              id: "desktop-assistant-bubble",
-              label: "显示 AI 助手气泡",
-              type: "checkbox",
-              checked: assistantBubble.isVisible(),
-              click: (item) => (item.checked ? assistantBubble.show() : assistantBubble.hide()),
-            },
-          ]
-        : []),
       { id: "show", label: "显示 TaskFlow", click: show },
       { id: "hide", label: "隐藏窗口", click: hide },
       { type: "separator" },
@@ -70,10 +58,7 @@ function createTrayController({ app, Tray, Menu, nativeImage, iconPath, getWindo
     destroy();
     throw error;
   }
-  function setAssistantVisible(visible) {
-    if (!destroyed) menu.getMenuItemById("desktop-assistant-bubble").checked = visible;
-  }
-  return { show, hide, destroy, setAssistantVisible };
+  return { show, hide, destroy };
 }
 
 module.exports = { createTrayController };

@@ -19,6 +19,7 @@ export default async function TaskDetailPage({ params, searchParams }: TaskDetai
   return (
     <TaskDetailClient
       id={id}
+      showAssistantDiscussion
       initiallyEditing={value("edit") === "true"}
       evolutionTarget={parseTaskEvolutionTarget({ get: (key) => value(key) ?? null })}
     />

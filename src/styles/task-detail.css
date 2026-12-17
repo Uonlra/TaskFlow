@@ -539,6 +539,22 @@
   font-size: 13px;
 }
 
+.task-detail-page__discuss {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--primary);
+  font-weight: 500;
+}
+
+.task-detail-page__toolbar .task-detail-page__discuss:hover {
+  background: var(--primary-soft);
+}
+
 .task-detail-page__back {
   display: inline-flex;
   min-height: 36px;
@@ -1026,8 +1042,7 @@
 
 @media (max-width: 560px) {
   .task-detail-page__toolbar {
-    align-items: flex-start;
-    flex-direction: column;
+    flex-wrap: wrap;
   }
 
   .task-detail-hero {

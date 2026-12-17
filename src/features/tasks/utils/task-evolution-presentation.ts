@@ -21,6 +21,10 @@ export function explorationStatusLabel(branch: ExplorationBranch) {
   return branch.transferredTaskId ? "已独立" : explorationStatusLabels[branch.status];
 }
 
+export function isMainlineEvolutionEvent(event: TaskEvolutionEvent) {
+  return !event.branchId || ["create_branch", "adopt_result", "withdraw_adoption"].includes(event.kind);
+}
+
 export function describeEvolutionEvent(evolution: TaskEvolution, event: TaskEvolutionEvent) {
   const action = event.command?.action;
   const branch = evolution.branches.find((item) => item.id === event.branchId);

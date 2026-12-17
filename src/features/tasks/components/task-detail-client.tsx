@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
-import { ArrowLeft, ChevronDown, SlidersHorizontal } from "lucide-react";
+import { ArrowLeft, ChevronDown, MessageSquare, SlidersHorizontal } from "lucide-react";
 
 import { ConfirmDialog } from "@/shared/components/common/confirm-dialog";
 import { EmptyState } from "@/shared/components/common/empty-state";
@@ -26,6 +26,7 @@ import { getTaskRepository } from "@/features/tasks/repositories/task-repository
 import { useToast } from "@/shared/providers/toast-provider";
 import { useTaskStore } from "@/features/tasks/store/task-store";
 import type { TaskEvolutionTarget } from "@/features/tasks/utils/task-evolution-navigation";
+import { buildTaskDiscussionHref } from "@/features/assistant-chat/task-focus";
 
 const statusFlow = ["todo", "in_progress", "done"] as const;
 
@@ -33,10 +34,12 @@ export function TaskDetailClient({
   id,
   initiallyEditing = false,
   evolutionTarget,
+  showAssistantDiscussion = false,
 }: {
   id: string;
   initiallyEditing?: boolean;
   evolutionTarget?: TaskEvolutionTarget;
+  showAssistantDiscussion?: boolean;
 }) {
   const router = useRouter();
   const { user, isConfigured, isLoading: isAuthLoading } = useAuth();
@@ -243,6 +246,12 @@ export function TaskDetailClient({
             <ArrowLeft size={15} aria-hidden="true" />
             返回任务列表
           </Link>
+          {showAssistantDiscussion && user && (
+            <Link href={buildTaskDiscussionHref(task.id)} className="task-detail-page__discuss" prefetch={false}>
+              <MessageSquare size={15} aria-hidden="true" />
+              与助手讨论
+            </Link>
+          )}
         </div>
 
         <motion.div

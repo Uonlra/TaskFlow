@@ -4,5 +4,6 @@ export const ROUTES = {
   tasks: "/tasks",
   calendar: "/calendar",
   stats: "/stats",
+  assistant: "/assistant",
   settings: "/settings",
 } as const;

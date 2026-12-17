@@ -1,5 +1,6 @@
 import { curveBumpY, line } from "d3-shape";
 import type { TaskEvolution, TaskEvolutionEvent } from "@/features/tasks/types/task-evolution.types";
+import { isMainlineEvolutionEvent } from "@/features/tasks/utils/task-evolution-presentation";
 
 export const EVOLUTION_ROW_HEIGHT = 56;
 export const EVOLUTION_LANE_WIDTH = 32;
@@ -58,7 +59,7 @@ export function buildEvolutionGraph(evolution: TaskEvolution): EvolutionGraphTop
   }
   const nodes = events.map((event): EvolutionGraphNode => {
     const action = event.command?.action;
-    const main = !event.branchId || ["create_branch", "adopt_result", "withdraw_adoption"].includes(event.kind);
+    const main = isMainlineEvolutionEvent(event);
     const marker =
       event.kind === "transfer_branch"
         ? "transferred"
