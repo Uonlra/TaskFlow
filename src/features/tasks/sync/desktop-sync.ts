@@ -1,16 +1,17 @@
 import { mergeTaskSnapshots, sameTaskContent } from "./task-sync-merge";
-import { TASK_PRIORITIES, TASK_STATUSES } from "../types/task-values";
+import { hasSyncVersion as hasVersion, isSyncTask as isTask, isSyncDownloadIssue } from "./task-sync-record";
 import type { Task } from "@/features/tasks/types/task.types";
-import { requestJson } from "@/shared/lib/api/client";
+import { ApiRequestError, requestJson } from "@/shared/lib/api/client";
 import { getDesktopBridge, type DesktopSyncOperation } from "@/shared/lib/desktop/bridge";
 import { orderTaskTransfers } from "@/features/tasks/utils/task-transfer-order";
-import type { TaskSyncFailureCode } from "@/features/tasks/types/task-sync.types";
+import type { SyncDownloadIssue, TaskSyncFailureCode } from "@/features/tasks/types/task-sync.types";
 
 type DesktopSyncResult = {
   operationId: string;
   taskId: string;
   status: "applied" | "stale" | "deleted" | "error";
   task?: Task;
+  taskDeferred?: true;
   message?: string;
   code?: TaskSyncFailureCode;
 };
@@ -21,10 +22,16 @@ type DesktopSyncResponse = {
 
 const inFlightSyncs = new Map<string, Promise<{ processed: number; failed: number }>>();
 const MAX_SYNC_BATCH_BYTES = 2000000;
+const MAX_DOWNLOAD_RETRIES = 5;
 
-export async function pullDesktopSyncRecords(since?: string | null, accountId?: string) {
+export async function pullDesktopSyncRecords(
+  since?: string | null,
+  accountId?: string,
+  knownIssues?: SyncDownloadIssue[],
+) {
   let watermark: string | undefined;
-  const tasks: Task[] = [];
+  const tasks = new Map<string, Task>();
+  const issues = new Map<string, SyncDownloadIssue>();
   const cursors = new Set<string>();
   let cursor: string | null = null;
   do {
@@ -32,24 +39,75 @@ export async function pullDesktopSyncRecords(since?: string | null, accountId?: 
     if (cursor) params.push("cursor=" + encodeURIComponent(cursor));
     if (since !== undefined) params.push("delta=1");
     if (since) params.push("since=" + encodeURIComponent(since));
-    const page: { accountId: string; tasks: Task[]; nextCursor: string | null; watermark?: string | null } =
-      await requestJson("/api/tasks/sync" + (params.length ? "?" + params.join("&") : ""), { cache: "no-store" });
+    if (knownIssues) params.push("recover=1");
+    const page: {
+      accountId: string;
+      tasks: Task[];
+      nextCursor: string | null;
+      watermark?: string | null;
+      issues?: SyncDownloadIssue[];
+    } = await requestJson("/api/tasks/sync" + (params.length ? "?" + params.join("&") : ""), { cache: "no-store" });
     if (accountId && page?.accountId !== accountId) throw new Error("无法确认云端账户与当前工作区一致，已停止导入。");
     if (
       !Array.isArray(page?.tasks) ||
       !page.tasks.every(isTask) ||
       (since !== undefined && !page.tasks.every(hasVersion)) ||
+      (page.issues !== undefined &&
+        (!knownIssues || !Array.isArray(page.issues) || !page.issues.every(isSyncDownloadIssue))) ||
       !(page.nextCursor === null || (typeof page.nextCursor === "string" && page.nextCursor.length > 0))
     ) {
       throw new Error("同步记录格式不正确。");
     }
     if (!cursor && page.watermark) watermark = page.watermark;
-    tasks.push(...page.tasks);
+    for (const task of page.tasks) {
+      issues.delete(task.id);
+      tasks.set(task.id, task);
+    }
+    for (const issue of page.issues ?? []) {
+      tasks.delete(issue.taskId);
+      issues.set(issue.taskId, issue);
+    }
     cursor = page.nextCursor;
     if (cursor && cursors.has(cursor)) throw new Error("同步分页游标没有前进。");
     if (cursor) cursors.add(cursor);
   } while (cursor);
-  return { tasks, watermark };
+  if (accountId && knownIssues) {
+    const retry = knownIssues
+      .filter(({ taskId }) => !tasks.has(taskId) && !issues.has(taskId))
+      .slice(0, MAX_DOWNLOAD_RETRIES);
+    for (const previous of retry) {
+      try {
+        const record = await readSyncDownloadRecord(accountId, previous.taskId);
+        if ("reason" in record) issues.set(record.taskId, record);
+        else tasks.set(record.id, record);
+      } catch (error) {
+        // A temporary retry failure does not block unrelated pages. Keep the ID and rotate it
+        // behind other issues for the next manual sync. A session mismatch still stops import.
+        if (
+          error instanceof TypeError ||
+          (error instanceof ApiRequestError && (error.status >= 500 || error.status === 429))
+        ) {
+          issues.set(previous.taskId, previous);
+        } else {
+          throw error;
+        }
+      }
+    }
+  }
+  return { tasks: [...tasks.values()], watermark, ...(knownIssues && { issues: [...issues.values()] }) };
+}
+
+async function readSyncDownloadRecord(accountId: string, taskId: string): Promise<Task | SyncDownloadIssue> {
+  const response = await requestJson<{ accountId: string; retryTask: string; task?: unknown; issue?: unknown }>(
+    "/api/tasks/sync?recover=1&retryTask=" + encodeURIComponent(taskId),
+    { cache: "no-store" },
+  );
+  if (response?.accountId !== accountId) throw new Error("无法确认云端账户与当前工作区一致，已停止导入。");
+  if (response.retryTask === taskId) {
+    if (isTask(response.task) && hasVersion(response.task) && response.task.id === taskId) return response.task;
+    if (isSyncDownloadIssue(response.issue) && response.issue.taskId === taskId) return response.issue;
+  }
+  throw new Error("同步服务未返回指定任务的版本。");
 }
 
 export function flushDesktopSyncQueue(accountId: string) {
@@ -110,7 +168,15 @@ async function runDesktopSyncQueue(accountId: string) {
   const remoteTasks: Task[] = [];
 
   for (const operation of operations) {
-    const result = resultByOperationId.get(operation.operationId);
+    let result = resultByOperationId.get(operation.operationId);
+    if (result?.taskDeferred && result.taskId === operation.taskId) {
+      try {
+        const record = await readSyncDownloadRecord(accountId, operation.taskId);
+        if (!("reason" in record)) result = { ...result, task: record };
+      } catch {
+        // The write may already be committed. Never clear the queue without a verified snapshot.
+      }
+    }
     if (!result || !isSuccessfulStatus(result.status)) {
       failures.push({
         operationId: operation.operationId,
@@ -213,32 +279,6 @@ function matchesSnapshot(operation: DesktopSyncOperation, remote: Task, status: 
   if (status !== "applied" || !operation.base) return false;
   const merged = mergeTaskSnapshots(operation.base, local, remote, operation.touchedFields);
   return merged !== null && sameTaskContent(merged, remote);
-}
-
-function hasVersion(task: Task) {
-  return typeof task.updatedAt === "string" && Number.isFinite(Date.parse(task.updatedAt));
-}
-
-function isTask(value: unknown): value is Task {
-  if (!value || typeof value !== "object") return false;
-  const task = value as Partial<Task>;
-  return (
-    typeof task.id === "string" &&
-    task.id.length > 0 &&
-    typeof task.title === "string" &&
-    task.title.trim().length > 0 &&
-    typeof task.description === "string" &&
-    task.status !== undefined &&
-    TASK_STATUSES.includes(task.status) &&
-    task.priority !== undefined &&
-    TASK_PRIORITIES.includes(task.priority) &&
-    Array.isArray(task.tags) &&
-    task.tags.every((tag) => typeof tag === "string") &&
-    typeof task.createdAt === "string" &&
-    Number.isFinite(Date.parse(task.createdAt)) &&
-    (task.deletedAt === undefined ||
-      (typeof task.deletedAt === "string" && Number.isFinite(Date.parse(task.deletedAt))))
-  );
 }
 
 function isSuccessfulStatus(

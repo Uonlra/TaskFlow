@@ -20,6 +20,7 @@ let syncRequests = 0;
 let serverTime = Date.now();
 const tick = () => new Date(++serverTime).toISOString();
 const pulls = [];
+const retryRequests = [];
 const unexpected = [];
 const account = (id) => ({
   user: { id, email: `${id}@example.invalid`, name: id, emailVerified: true },
@@ -59,13 +60,30 @@ async function mockCloud(route) {
     if (failSync) return reply({ message: "模拟服务暂不可用" }, 503);
     if (!signedIn) return reply({}, 401);
     if (request.method() === "GET") {
+      const retryTask = url.searchParams.get("retryTask");
+      if (retryTask) {
+        retryRequests.push(retryTask);
+        const task = cloud().get(retryTask);
+        return reply({
+          accountId: signedIn,
+          retryTask,
+          ...(task?.title.trim()
+            ? { task }
+            : { issue: { taskId: retryTask, reason: task ? "invalid" : "unavailable" } }),
+        });
+      }
       assert.equal(url.searchParams.get("delta"), "1");
       const since = url.searchParams.get("since");
       pulls.push(since);
       const all = [...cloud().values()];
+      const changed = all.filter((task) => !since || task.updatedAt >= since);
+      const issues = changed
+        .filter((task) => !task.title.trim())
+        .map((task) => ({ taskId: task.id, reason: "invalid" }));
       return reply({
         accountId: signedIn,
-        tasks: all.filter((task) => !since || task.updatedAt >= since),
+        tasks: changed.filter((task) => task.title.trim()),
+        issues,
         watermark:
           all
             .map((task) => task.updatedAt)
@@ -259,12 +277,33 @@ try {
   assert.equal(pulls[0], null);
   assert.ok(pulls[1], "离线重启后必须沿用本机增量进度");
   const remote = { ...task, id: "remote-only-smoke", title: "云端下载验收任务", updatedAt: tick() };
+  const unreadable = {
+    ...remote,
+    id: "bad-title-smoke",
+    title: "   ",
+    updatedAt: cloud().get(task.id).updatedAt,
+  };
+  cloud().set(unreadable.id, unreadable);
   cloud().set(remote.id, remote);
   await replay();
   await expect
     .poll(() => bridge("localTasks.get", { accountId: "smoke-a", taskId: remote.id }))
     .toMatchObject({ title: remote.title });
   await app.page.goto("app://taskflow/settings/?section=data");
+  await expect(app.page.getByText("1 条云端记录待修复")).toBeVisible();
+  await app.page.getByText("1 条云端记录待修复").click();
+  await expect(app.page.getByText(unreadable.id, { exact: true })).toBeVisible();
+  assert.equal(await bridge("localTasks.get", { accountId: "smoke-a", taskId: unreadable.id }), null);
+  await close(app);
+  app = null;
+  app = await launch();
+  await app.page.goto("app://taskflow/settings/?section=data");
+  await expect(app.page.getByText("1 条云端记录待修复")).toBeVisible();
+  cloud().set(unreadable.id, { ...unreadable, title: "已修复标题" });
+  await replay();
+  await expect(app.page.getByText("1 条云端记录待修复")).toHaveCount(0);
+  assert.ok(retryRequests.includes(unreadable.id), "修复的旧记录应该按 ID 重读");
+  assert.equal((await bridge("localTasks.get", { accountId: "smoke-a", taskId: unreadable.id })).title, "已修复标题");
   await button("断开云端连接").click();
   await expect.poll(() => bridge("workspace.get")).toMatchObject({ syncEnabled: false });
   await bridge("localTasks.updateStatus", { accountId: "smoke-a", taskId: task.id, status: "todo" });
@@ -329,7 +368,7 @@ try {
   assert.ok(await bridge("localTasks.get", { accountId: "smoke-a", taskId: remote.id }), "连接原账户应恢复原工作区");
   assert.deepEqual(unexpected, [], "出现未模拟的网络请求");
   console.log(
-    `PASS: 登录和连接不上传、手动重试、离线重启、增量下载、断开和重连、冲突恢复、历史副本、删除和账户隔离。模拟云接口，隔离目录 ${profile}`,
+    `PASS: 登录和连接不上传、手动重试、离线重启、增量下载、异常隔离和重读、断开和重连、冲突恢复、历史副本、删除和账户隔离。模拟云接口，隔离目录 ${profile}`,
   );
 } catch (error) {
   if (app) {

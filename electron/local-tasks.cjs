@@ -353,6 +353,43 @@ function readSyncCheckpoint(database, accountId) {
   );
 }
 
+function readSyncDownloadIssues(database, { accountId }) {
+  return database
+    .prepare(
+      `
+    SELECT task_id AS taskId, reason FROM sync_download_issues
+    WHERE account_id = ? ORDER BY checked_at, task_id
+  `,
+    )
+    .all(normalizeAccountId(accountId));
+}
+
+function applySyncDownload(database, { accountId, tasks, watermark, issues }) {
+  accountId = normalizeAccountId(accountId);
+  if (!Array.isArray(issues)) throw new TypeError("同步异常列表格式不正确。");
+  return database.transaction(() => {
+    // Commit the page contents, isolated IDs and cursor together so a crash cannot forget a row.
+    upsertLocalTasks(database, accountId, tasks, watermark);
+    const resolve = database.prepare("DELETE FROM sync_download_issues WHERE account_id = ? AND task_id = ?");
+    const save = database.prepare(`
+      INSERT INTO sync_download_issues(account_id,task_id,reason,checked_at) VALUES (?,?,?,?)
+      ON CONFLICT(account_id,task_id) DO UPDATE SET reason=excluded.reason, checked_at=excluded.checked_at
+    `);
+    for (const task of tasks) resolve.run(accountId, task.id);
+    const now = new Date().toISOString();
+    for (const issue of issues) {
+      if (
+        typeof issue?.taskId !== "string" ||
+        !issue.taskId.trim() ||
+        !["invalid", "too_large", "unavailable"].includes(issue.reason)
+      )
+        throw new TypeError("同步异常记录格式不正确。");
+      save.run(accountId, issue.taskId, issue.reason, now);
+    }
+    return database.prepare("SELECT count(*) AS n FROM sync_download_issues WHERE account_id = ?").get(accountId).n;
+  })();
+}
+
 function upsertLocalTasks(database, accountId, tasks, watermark) {
   const normalizedAccountId = normalizeAccountId(accountId);
   if (!Array.isArray(tasks)) throw new TypeError("任务列表格式不正确。");
@@ -650,6 +687,8 @@ function settleSyncOperations(database, accountId, operations, tasks) {
 
 module.exports = {
   readSyncCheckpoint,
+  readSyncDownloadIssues,
+  applySyncDownload,
   normalizeImportedTask,
   mapTaskRow,
   queueOperation,
@@ -674,10 +713,12 @@ function normalizeImportedTask(input) {
   const createdAt = typeof input.createdAt === "string" ? input.createdAt : new Date().toISOString();
   const updatedAt = input.syncClientUpdatedAt ?? (typeof input.updatedAt === "string" ? input.updatedAt : createdAt);
   const evolution = input.evolution ? parseTaskEvolution(input.evolution, input.id) : undefined;
-  if (evolution && (evolution.goal.objective !== task.title || evolution.status !== task.status))
+  // A nonblank cloud title may include spaces. Keep the original projection in the replica.
+  if (evolution && (evolution.goal.objective !== input.title || evolution.status !== task.status))
     throw new Error("任务投影与演进记录不一致。");
   return {
     ...task,
+    title: input.title,
     id: input.id,
     createdAt,
     updatedAt,

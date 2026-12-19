@@ -73,6 +73,8 @@ contextBridge.exposeInMainWorld("taskflowDesktop", {
   },
   syncQueue: {
     checkpoint: (input) => invoke("taskflow:sync-queue:checkpoint", input),
+    downloadIssues: (input) => invoke("taskflow:sync-queue:download-issues", input),
+    applyDownload: (input) => invoke("taskflow:sync-queue:apply-download", input),
     history: (input) => invoke("taskflow:sync-queue:history", input),
     restoreHistory: (input) => invoke("taskflow:sync-queue:restore-history", input),
     conflicts: (input) => invoke("taskflow:sync-queue:conflicts", input),

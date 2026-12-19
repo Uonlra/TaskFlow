@@ -8,6 +8,7 @@ import type {
   TaskSyncFailureCode,
   TaskSyncResolution,
   ResolveTaskSyncConflict,
+  SyncDownloadIssue,
 } from "@/features/tasks/types/task-sync.types";
 
 export type DesktopLocalTasksBridge = {
@@ -44,6 +45,13 @@ export type DesktopSyncOperation = {
 export type SyncHistoryEntry = { id: number; source: "local" | "cloud"; savedAt: string; task: Task };
 export type DesktopSyncQueueBridge = {
   checkpoint?(input: { accountId: string }): Promise<string | null>;
+  downloadIssues?(input: { accountId: string }): Promise<SyncDownloadIssue[]>;
+  applyDownload?(input: {
+    accountId: string;
+    tasks: Task[];
+    watermark?: string;
+    issues: SyncDownloadIssue[];
+  }): Promise<number>;
   history?(input: { accountId: string }): Promise<SyncHistoryEntry[]>;
   restoreHistory?(input: { accountId: string; id: number }): Promise<Task>;
   conflicts?(input: { accountId: string }): Promise<TaskSyncConflict[]>;

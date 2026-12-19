@@ -2,9 +2,13 @@ import { createRequire } from "node:module";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SyncAppwrite } from "../../../../test/fixtures/sync-appwrite";
+import { longHistoryFixture } from "../../../../test/fixtures/task-evolution-long-history";
+import { restoreTaskEvolution } from "../domain/task-evolution-storage";
+import type { AppwriteTaskRow } from "@/shared/lib/appwrite/schemas/task-row.schema";
 import type { DesktopSyncQueueBridge } from "@/shared/lib/desktop/bridge";
 import type { Task } from "../types/task.types";
 import { GET, POST } from "@/app/api/tasks/sync/route";
+import { POST as createWebTask } from "@/app/api/tasks/route";
 import { PATCH } from "@/app/api/tasks/[id]/route";
 import { GET as getSyncState } from "@/app/api/tasks/[id]/sync-state/route";
 import { useTaskStore } from "../store/task-store";
@@ -51,6 +55,8 @@ function workspace() {
     fail: async ({ accountId, failures }) => tasks.recordSyncOperationFailures(db, accountId, failures),
     conflicts: async ({ accountId }) => conflicts.readSyncConflicts(db, accountId),
     checkpoint: async ({ accountId }) => tasks.readSyncCheckpoint(db, accountId),
+    downloadIssues: async (input) => tasks.readSyncDownloadIssues(db, input),
+    applyDownload: async (input) => tasks.applySyncDownload(db, input),
     refreshConflict: async (input) => conflicts.refreshSyncConflict(db, input),
     resolution: async ({ accountId, resolutionId }) => conflicts.readSyncResolution(db, accountId, resolutionId),
     resolve: async (input) => conflicts.resolveSyncConflict(db, input),
@@ -79,6 +85,7 @@ function workspace() {
     pending: () => queue.list({ accountId }),
     conflicts: () => queue.conflicts!({ accountId }),
     checkpoint: () => queue.checkpoint!({ accountId }),
+    issues: () => queue.downloadIssues!({ accountId }),
   };
 }
 
@@ -86,11 +93,13 @@ let cloud: SyncAppwrite;
 let a: ReturnType<typeof workspace>;
 let b: ReturnType<typeof workspace>;
 let dropReply: boolean;
+let replies: { bytes: number; method: string; retryTask: string | null; deferred: number }[];
 beforeEach(() => {
   a = workspace();
   b = workspace();
   cloud = new SyncAppwrite();
   dropReply = false;
+  replies = [];
   // Never dispatch a network request, including when developers have set an API base URL.
   vi.stubGlobal("fetch", async (input: string, init: RequestInit = {}) => {
     const url = new URL(input, "http://taskflow.invalid");
@@ -103,9 +112,17 @@ beforeEach(() => {
     if (url.pathname.endsWith("/sync-state"))
       return getSyncState(req, { params: Promise.resolve({ id: url.pathname.split("/").at(-2)! }) });
     if (url.pathname !== "/api/tasks/sync") throw new Error("Unexpected request: " + url);
-    if (req.method === "GET") return GET(req);
-    const response = await POST(req);
-    if (dropReply) {
+    const response = req.method === "GET" ? await GET(req) : await POST(req);
+    const json = await response.clone().text();
+    const bytes = Buffer.byteLength(json);
+    replies.push({
+      bytes,
+      method: req.method,
+      retryTask: url.searchParams.get("retryTask"),
+      deferred: JSON.parse(json).results?.filter((row: { taskDeferred?: true }) => row.taskDeferred).length ?? 0,
+    });
+    if (bytes > 4_500_000) return Response.json({ message: "模拟网关响应太大" }, { status: 413 });
+    if (req.method === "POST" && dropReply) {
       dropReply = false;
       throw new Error("响应丢失");
     }
@@ -134,6 +151,162 @@ async function editFromWeb(id: string, fields: Record<string, unknown>) {
   });
   return PATCH(request, { params: Promise.resolve({ id }) });
 }
+
+function cloudRow(id: string, changes: Partial<AppwriteTaskRow> = {}): AppwriteTaskRow {
+  return {
+    $id: id,
+    $createdAt: "2026-01-01T00:00:00.000Z",
+    $updatedAt: "2026-01-01T00:00:01.000Z",
+    title: "云端任务",
+    description: "",
+    priority: "medium",
+    status: "todo",
+    tags: [],
+    ...changes,
+  };
+}
+
+function seedLongTasks() {
+  const fixture = longHistoryFixture(1000, 30);
+  return Array.from({ length: 7 }, (_, index) => {
+    const id = `long-${index}`;
+    cloud.rows.set(
+      id,
+      cloudRow(id, {
+        title: fixture.title,
+        status: fixture.status,
+        evolutionJson: JSON.stringify(restoreTaskEvolution(fixture.evolution!, id)),
+      }),
+    );
+    return id;
+  });
+}
+
+it("网页拒绝空白标题，历史异常记录与正常任务隔离并可按原 ID 重读", async () => {
+  const rejected = await createWebTask(
+    new NextRequest("http://taskflow.invalid/api/tasks", {
+      method: "POST",
+      body: JSON.stringify({ ...input, tags: "", title: "   " }),
+    }),
+  );
+  expect(rejected.status).toBe(400);
+  expect(cloud.rows.size).toBe(0);
+
+  const blank = cloudRow("bad-title", { title: "   " });
+  const invalid = cloudRow("bad-history", { evolutionJson: "{}" });
+  const good = cloudRow("healthy", { $updatedAt: "2026-01-01T00:00:02.000Z" });
+  for (const row of [blank, invalid, good]) cloud.rows.set(row.$id, row);
+  await expect(a.sync()).rejects.toThrow("2 条云端记录待修复");
+  expect(a.get(good.$id)).toMatchObject({ title: good.title });
+  expect(a.get(blank.$id)).toBeNull();
+  expect(a.get(invalid.$id)).toBeNull();
+  expect(await a.checkpoint()).toBe(good.$updatedAt);
+  expect(await a.issues()).toEqual([
+    { taskId: invalid.$id, reason: "invalid" },
+    { taskId: blank.$id, reason: "invalid" },
+  ]);
+  expect(tasks.readSyncDownloadIssues(a.db, { accountId: "other" })).toEqual([]);
+
+  // Repairs below the incremental watermark still get a dedicated read.
+  cloud.rows.set(blank.$id, { ...blank, title: "已核对" });
+  cloud.rows.set(invalid.$id, { ...invalid, evolutionJson: null });
+  await a.sync();
+  expect(replies.map((reply) => reply.retryTask).filter(Boolean)).toEqual([invalid.$id, blank.$id]);
+  expect(a.get(blank.$id)?.title).toBe("已核对");
+  expect(a.get(invalid.$id)?.title).toBe(invalid.title);
+  expect(await a.issues()).toEqual([]);
+});
+
+it("旧客户端上传或删除不能静默覆盖网页已保存的内容", async () => {
+  const id = await sharedTask();
+  expect((await editFromWeb(id, { description: "网页的新备注" })).status).toBe(200);
+  const previous = a.get(id);
+  const writes = cloud.writes;
+  for (const operation of ["upsert", "upsertWithPlan", "delete"]) {
+    const response = await POST(
+      new NextRequest("http://taskflow.invalid/api/tasks/sync", {
+        method: "POST",
+        body: JSON.stringify({
+          operations: [
+            {
+              operationId: "older-revision",
+              taskId: id,
+              accountId,
+              operation,
+              clientUpdatedAt: "2099-01-01T00:00:00.000Z",
+              payload: { ...previous, priority: "high" },
+            },
+          ],
+        }),
+      }),
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "upgrade_required" });
+  }
+  expect(cloud.writes).toBe(writes);
+  expect(cloud.rows.get(id)).toMatchObject({ description: "网页的新备注", priority: "medium", deletedAt: null });
+});
+
+it("一次上传中的异常快照不会阻止同一批次的正常操作", async () => {
+  const { id } = a.create();
+  const [good] = await a.pending();
+  const response = await POST(
+    new NextRequest("http://taskflow.invalid/api/tasks/sync", {
+      method: "POST",
+      body: JSON.stringify({
+        operations: [
+          { ...good, operationId: "invalid-snapshot", taskId: "invalid", operation: "checkedUpsert", payload: {} },
+          { ...good, operation: "checkedUpsert" },
+        ],
+      }),
+    }),
+  );
+  expect(response.status).toBe(200);
+  expect((await response.json()).results).toMatchObject([
+    { operationId: "invalid-snapshot", status: "error", code: "invalid" },
+    { taskId: id, status: "applied" },
+  ]);
+  expect(cloud.rows.has(id)).toBe(true);
+});
+
+it("下载按 JSON 字节切页，完整同步原始响应超过网关限制的七条长历史", async () => {
+  const ids = seedLongTasks();
+  const total = [...cloud.rows.values()].reduce((bytes, row) => bytes + Buffer.byteLength(row.evolutionJson!), 0);
+  expect(total).toBeGreaterThan(4_500_000);
+  await a.sync();
+  const downloads = replies.filter(({ method }) => method === "GET");
+  expect(downloads.length).toBeGreaterThan(1);
+  expect(downloads.every(({ bytes }) => bytes <= 3_500_000)).toBe(true);
+  for (const id of ids) expect(a.get(id)?.evolution?.events).toHaveLength(1000);
+  expect(await a.issues()).toEqual([]);
+});
+
+it("单条记录超出字节上限时仍返回后续正常行，旧读端会收到明确的升级提示", async () => {
+  const tooLarge = cloudRow("a-too-large", { description: "长".repeat(1_170_000) });
+  const good = cloudRow("b-healthy");
+  cloud.rows.set(tooLarge.$id, tooLarge);
+  cloud.rows.set(good.$id, good);
+  const legacy = await GET(new NextRequest("http://taskflow.invalid/api/tasks/sync?delta=1"));
+  expect(legacy.status).toBe(400);
+  expect((await legacy.json()).message).toContain("更新桌面应用");
+  await expect(a.sync()).rejects.toThrow("1 条云端记录待修复");
+  expect(a.get(good.$id)?.title).toBe(good.title);
+  expect(await a.issues()).toEqual([{ taskId: tooLarge.$id, reason: "too_large" }]);
+});
+
+it("上传回执分离超出字节预算的快照，重读后每项冲突仍可核对", async () => {
+  const ids = seedLongTasks();
+  for (const id of ids) tasks.createLocalTask(a.db, accountId, input, undefined, id);
+  await expect(a.sync()).rejects.toThrow("7 项同步冲突");
+  const post = replies.find(({ method }) => method === "POST");
+  expect(post?.bytes).toBeLessThanOrEqual(3_500_000);
+  expect(post?.deferred).toBeGreaterThan(0);
+  expect(replies.filter(({ retryTask }) => retryTask)).toHaveLength(post!.deferred);
+  const local = await a.conflicts();
+  expect(local).toHaveLength(ids.length);
+  expect(local.every(({ remote }) => remote.evolution?.events.length === 1000)).toBe(true);
+  expect(cloud.writes).toBe(0);
+});
 
 it("网页旧表单只提交用户改动的字段，不撤销已同步的桌面修改", async () => {
   const id = await sharedTask();
@@ -328,7 +501,7 @@ it("跨 100 行分页失败不推进进度，重试后增量只返回边界和�
   expect(await b.checkpoint()).toBeNull();
   expect(b.get(ids[0])).toBeNull();
   await b.sync();
-  expect(cloud.scans.slice(-2)).toEqual([100, 5]);
+  expect(cloud.scans.slice(-5)).toEqual([24, 24, 24, 24, 9]);
   a.edit(ids[0], { description: "增量" });
   await a.sync();
   await b.sync();

@@ -491,35 +491,35 @@ function AssistantChatSession({
             {followUpError && <p role="alert">{followUpError}</p>}
             {comparing && evolutionQuery && activeTask && (
               <>
-            <div className={styles.comparisonSetup}>
-              <p>
-                基准分支 · 分支 {baseIndex + 1} · {activeTask.branches[baseIndex]?.title}
-              </p>
-              <p className={styles.evolutionTimeZone}>
-                {formatEvolutionRange(evolutionQuery.filters)} · {evolutionQuery.timeZone}
-              </p>
-              <label htmlFor={`${evolutionFilterId}-compare`}>对比分支</label>
-              <select
-                id={`${evolutionFilterId}-compare`}
-                ref={comparisonInput}
-                value={evolutionQuery.compareBranchId}
-                disabled={readingEvolution || preparingFollowUp}
-                onChange={(event) =>
-                  updateEvolutionQuery({
-                    ...evolutionQuery,
-                    compareBranchId: event.currentTarget.value,
-                    shared: false,
-                    prepared: true,
-                  })
-                }
-              >
-                <option value="">请选择另一条分支</option>
-                {activeTask.branches.map(
-                  ({ id, title }, index) =>
-                    id !== baseBranchId && <option key={id} value={id}>{`分支 ${index + 1} · ${title}`}</option>,
-                )}
-              </select>
-            </div>
+                <div className={styles.comparisonSetup}>
+                  <p>
+                    基准分支 · 分支 {baseIndex + 1} · {activeTask.branches[baseIndex]?.title}
+                  </p>
+                  <p className={styles.evolutionTimeZone}>
+                    {formatEvolutionRange(evolutionQuery.filters)} · {evolutionQuery.timeZone}
+                  </p>
+                  <label htmlFor={`${evolutionFilterId}-compare`}>对比分支</label>
+                  <select
+                    id={`${evolutionFilterId}-compare`}
+                    ref={comparisonInput}
+                    value={evolutionQuery.compareBranchId}
+                    disabled={readingEvolution || preparingFollowUp}
+                    onChange={(event) =>
+                      updateEvolutionQuery({
+                        ...evolutionQuery,
+                        compareBranchId: event.currentTarget.value,
+                        shared: false,
+                        prepared: true,
+                      })
+                    }
+                  >
+                    <option value="">请选择另一条分支</option>
+                    {activeTask.branches.map(
+                      ({ id, title }, index) =>
+                        id !== baseBranchId && <option key={id} value={id}>{`分支 ${index + 1} · ${title}`}</option>,
+                    )}
+                  </select>
+                </div>
                 <p role="status">
                   {evolutionQuery.shared
                     ? "当前查询范围为这两条分支。"

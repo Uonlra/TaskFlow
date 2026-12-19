@@ -17,6 +17,10 @@ function migrateTaskEvolution(database) {
     database.exec(`
       CREATE INDEX IF NOT EXISTS sync_queue_latest ON sync_queue(account_id, task_id, id);
       CREATE TABLE IF NOT EXISTS sync_checkpoints (account_id TEXT PRIMARY KEY, watermark TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS sync_download_issues (
+        account_id TEXT NOT NULL, task_id TEXT NOT NULL, reason TEXT NOT NULL, checked_at TEXT NOT NULL,
+        PRIMARY KEY (account_id, task_id)
+      );
       CREATE TABLE IF NOT EXISTS sync_history (
         id INTEGER PRIMARY KEY, account_id TEXT NOT NULL, source TEXT NOT NULL,
         snapshot TEXT NOT NULL, saved_at TEXT NOT NULL

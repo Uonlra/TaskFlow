@@ -105,6 +105,36 @@ export async function listSyncTasksPage(
   return { tasks: rows.map(mapTaskRow), nextCursor: rows.length === 100 ? rows.at(-1)!.$id : null };
 }
 
+// Bound the number of full Appwrite snapshots read at once. The sync API further
+// limits its own response by bytes and resumes from the last row it actually sent.
+const SYNC_ROW_WINDOW = 24;
+const syncRowsSchema = z.object({ rows: z.array(z.object({ $id: z.string().min(1) }).passthrough()) });
+
+export async function readSyncTaskRows(sessionSecret: string, request: NextRequest, cursor?: string, since?: string) {
+  const { rows } = await appwriteTaskRequest(
+    "",
+    {
+      sessionSecret,
+      request,
+      includeDeleted: true,
+      searchParams: {
+        queries: [
+          queryOrderAsc("$id"),
+          ...(since ? [queryGreaterThanEqual("$updatedAt", since)] : []),
+          queryLimit(SYNC_ROW_WINDOW),
+          ...(cursor ? [buildQuery("cursorAfter", undefined, cursor)] : []),
+        ],
+      },
+    },
+    syncRowsSchema,
+  );
+  return { rows, hasMore: rows.length === SYNC_ROW_WINDOW };
+}
+
+export async function readSyncTaskRow(sessionSecret: string, request: NextRequest, taskId: string): Promise<unknown> {
+  return appwriteTaskRequest("/" + encodeURIComponent(taskId), { sessionSecret, request, includeDeleted: true });
+}
+
 const DASHBOARD_QUERY_LIMIT = 5000;
 const DASHBOARD_SELECT_FIELDS = [
   "$id",

@@ -23,6 +23,8 @@ const {
   listLocalTasks,
   recordSyncOperationFailures,
   readSyncCheckpoint,
+  readSyncDownloadIssues,
+  applySyncDownload,
   upsertLocalTasks,
   updateLocalTask,
   updateLocalTaskStatus,
@@ -76,6 +78,8 @@ function getActiveDatabase(input) {
 function registerIpcHandlers({ updates } = {}) {
   for (const [name, handler] of [
     ["checkpoint", (database, input) => readSyncCheckpoint(database, input.accountId)],
+    ["download-issues", readSyncDownloadIssues],
+    ["apply-download", applySyncDownload],
     ["history", readSyncHistory],
     ["restore-history", restoreSyncHistory],
     ["conflicts", (database, input) => readSyncConflicts(database, input.accountId)],

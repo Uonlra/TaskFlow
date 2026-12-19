@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { mergeTaskSnapshots, sameTaskContent, TASK_EDIT_FIELDS } from "@/features/tasks/sync/task-sync-merge";
 import { orderTaskTransfers } from "@/features/tasks/utils/task-transfer-order";
-import { plannedDateSchema } from "@/features/tasks/schemas/task-schema";
+import { plannedDateSchema, taskTitleSchema } from "@/features/tasks/schemas/task-schema";
 import { z } from "zod";
 import { parseTaskEvolution, assertEvolutionExtension } from "@/features/tasks/domain/task-evolution-storage";
 import { TaskEvolutionError } from "@/features/tasks/domain/task-evolution";
@@ -19,8 +19,10 @@ import {
   updateTask,
   validateTaskOrigin,
   getSyncWatermark,
-  listSyncTasksPage,
+  readSyncTaskRow,
+  readSyncTaskRows,
 } from "@/shared/lib/appwrite/tasks";
+import { makeSyncDownloadPage, retrySyncDownload, SYNC_RESPONSE_BYTES } from "@/shared/lib/appwrite/task-sync-download";
 import { handleApiError } from "@/shared/lib/api/error";
 
 export async function GET(request: NextRequest) {
@@ -28,15 +30,24 @@ export async function GET(request: NextRequest) {
   const auth = await getCurrentAuthEnvelope();
   if (!secret || !auth?.user) return NextResponse.json({ message: "请先登录后再同步任务。" }, { status: 401 });
   try {
-    const cursor = request.nextUrl.searchParams.get("cursor") ?? undefined;
-    if (request.nextUrl.searchParams.get("delta") !== "1")
-      return NextResponse.json({ ...(await listSyncTasksPage(secret, request, cursor)), accountId: auth.user.id });
-    const since = request.nextUrl.searchParams.get("since") ?? undefined;
+    const params = request.nextUrl.searchParams;
+    const cursor = params.get("cursor") ?? undefined;
+    const recover = params.get("recover") === "1";
+    const retryTask = params.get("retryTask");
+    if (recover && retryTask) {
+      const row = await readSyncTaskRow(secret, request, retryTask).catch((error) => {
+        if (error instanceof AppwriteRequestError && error.status === 404) return undefined;
+        throw error;
+      });
+      return NextResponse.json(retrySyncDownload(auth.user.id, retryTask, row));
+    }
+    const delta = params.get("delta") === "1";
+    const since = delta ? (params.get("since") ?? undefined) : undefined;
     if (since !== undefined && !z.iso.datetime().safeParse(since).success)
       return NextResponse.json({ message: "无效的同步时间。" }, { status: 400 });
-    const watermark = cursor ? undefined : await getSyncWatermark(secret, request);
-    const page = await listSyncTasksPage(secret, request, cursor, true, since);
-    return NextResponse.json({ ...page, watermark, accountId: auth.user.id });
+    const watermark = delta && !cursor ? await getSyncWatermark(secret, request) : undefined;
+    const page = await readSyncTaskRows(secret, request, cursor, since);
+    return NextResponse.json(makeSyncDownloadPage({ ...page, accountId: auth.user.id, watermark, recover }));
   } catch (error) {
     return handleApiError(error, "无法拉取任务同步记录。");
   }
@@ -46,7 +57,7 @@ const syncDateSchema = z.string().refine((value) => Number.isFinite(Date.parse(v
 
 const syncTaskPayloadSchema = z.object({
   id: z.string().min(1),
-  title: z.string().min(1),
+  title: taskTitleSchema,
   description: z.string(),
   status: taskStatusSchema,
   priority: taskPrioritySchema,
@@ -63,15 +74,21 @@ const snapshotSchema = syncTaskPayloadSchema.extend({
 });
 
 const syncOperationSchema = z.object({
-  operationId: z.string().min(1),
+  operationId: z.string().min(1).max(256),
   accountId: z.string().min(1),
-  taskId: z.string().min(1),
+  taskId: z.string().min(1).max(256),
   operation: z.enum(["upsert", "upsertWithPlan", "delete", "checkedUpsert", "checkedDelete"]),
-  baseUpdatedAt: syncDateSchema.nullable().optional(),
+  baseUpdatedAt: z.unknown().optional(),
+  base: z.unknown().optional(),
+  touchedFields: z.unknown().optional(),
+  payload: z.unknown().optional(),
+});
+
+const checkedOperationSchema = z.object({
+  baseUpdatedAt: syncDateSchema.nullable(),
   base: snapshotSchema.optional(),
   touchedFields: z.array(z.enum(TASK_EDIT_FIELDS)).max(TASK_EDIT_FIELDS.length).optional(),
-  payload: z.unknown(),
-  clientUpdatedAt: syncDateSchema,
+  payload: snapshotSchema,
 });
 
 const syncRequestSchema = z.object({
@@ -84,6 +101,7 @@ type SyncResult = {
   taskId: string;
   status: "applied" | "stale" | "deleted" | "error";
   task?: Task;
+  taskDeferred?: true;
   message?: string;
   code?: "conflict" | "auth" | "permission" | "invalid" | "temporary";
 };
@@ -106,8 +124,16 @@ export async function POST(request: NextRequest) {
   if (parsed.data.operations.some((operation) => operation.accountId !== auth.user.id)) {
     return NextResponse.json({ message: "同步账户与当前登录账户不匹配。" }, { status: 403 });
   }
+  if (parsed.data.operations.some(({ operation }) => operation !== "checkedUpsert" && operation !== "checkedDelete")) {
+    return NextResponse.json(
+      { code: "upgrade_required", message: "请更新桌面应用后再上传。待同步的修改仍保存在本机。" },
+      { status: 409 },
+    );
+  }
 
   const results: SyncResult[] = [];
+  // Keep room for the bounded metadata of all 50 results, even if their snapshots are deferred.
+  let remainingBytes = SYNC_RESPONSE_BYTES - 512_000;
 
   let ordered: typeof parsed.data.operations;
   try {
@@ -116,8 +142,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ message: "任务来源关系存在循环。" }, { status: 400 });
   }
   for (const operation of ordered) {
+    let result: SyncResult;
     try {
-      results.push(await applySyncOperation(sessionSecret, auth.user.id, operation, request));
+      result = await applySyncOperation(sessionSecret, auth.user.id, operation, request);
     } catch (error) {
       const code =
         error instanceof TaskEvolutionError
@@ -131,15 +158,24 @@ export async function POST(request: NextRequest) {
               : "temporary";
       const remote =
         code === "conflict" ? await findRemoteTask(sessionSecret, operation.taskId, request).catch(() => null) : null;
-      results.push({
+      result = {
         operationId: operation.operationId,
         taskId: operation.taskId,
         status: "error",
         code,
         ...(remote ? { task: remote } : {}),
-        message: error instanceof TaskEvolutionError ? error.message : "同步任务失败，将在下次联网时重试。",
-      });
+        message: error instanceof TaskEvolutionError ? error.message.slice(0, 512) : "同步任务失败，请手动重试。",
+      };
     }
+    if (result.task) {
+      const size = Buffer.byteLength(JSON.stringify(result.task));
+      if (size <= remainingBytes) remainingBytes -= size;
+      else {
+        delete result.task;
+        result.taskDeferred = true;
+      }
+    }
+    results.push(result);
   }
 
   return NextResponse.json({ results });
@@ -151,151 +187,68 @@ async function applySyncOperation(
   operation: SyncOperation,
   request: NextRequest,
 ): Promise<SyncResult> {
-  const checked = operation.operation === "checkedUpsert" || operation.operation === "checkedDelete";
-  if (checked && operation.baseUpdatedAt === undefined) throw new TaskEvolutionError("invalid", "缺少同步基准版本。");
-  const remote = await findRemoteTask(sessionSecret, operation.taskId, request);
-  if (checked) {
-    // Only the server assigns the write time. The Appwrite row version is checked again inside the transaction.
-    operation.clientUpdatedAt = new Date(
-      Math.max(Date.now(), Date.parse(remote?.syncClientUpdatedAt ?? remote?.updatedAt ?? "") + 1 || 0),
-    ).toISOString();
-    const snapshot = snapshotSchema.safeParse(operation.payload);
-    if (!snapshot.success) throw new TaskEvolutionError("invalid", "同步任务快照格式不正确。");
-    const local = snapshot.data;
-    if (local.id !== operation.taskId || Boolean(local.deletedAt) !== (operation.operation === "checkedDelete"))
-      throw new TaskEvolutionError("invalid", "任务快照与操作不匹配。");
-    if (!remote && operation.baseUpdatedAt !== null)
-      throw new TaskEvolutionError("conflict", "云端原任务不存在，已保留本地修改。");
-    if (remote) {
-      const replay = { operationId: operation.operationId, taskId: operation.taskId, task: remote };
-      if (sameTaskContent(local, remote)) return { ...replay, status: "stale" };
-      // The source transaction creates an offline transfer's initial target before its own
-      // queued edits arrive. Only use a baseline reconstructed from the committed source.
-      let base = operation.base;
-      if (
-        operation.baseUpdatedAt === null &&
-        local.evolution?.origin &&
-        local.evolution.detachedTaskLinksThrough === undefined
-      ) {
-        base = await validateTaskOrigin(sessionSecret, local.evolution, request);
-      }
-      if (base ? !sameTaskContent(base, remote) : operation.baseUpdatedAt !== remote.updatedAt) {
-        const merged = base && mergeTaskSnapshots(base, local, remote, operation.touchedFields);
-        if (!merged) return { ...replay, status: "stale" };
-        if (sameTaskContent(merged, remote)) return { ...replay, status: "applied" };
-        operation.payload = merged;
-      }
-    }
-  }
-  const expectedVersion: [Task] | [] = checked && remote ? [remote] : [];
-  if (operation.operation === "delete" || operation.operation === "checkedDelete") {
-    const snapshot =
-      operation.payload && typeof operation.payload === "object" && "title" in operation.payload
-        ? parseTaskPayload(operation.payload, operation.taskId)
-        : undefined;
-    if (!remote) {
-      // Retain deletion history even for a task created and deleted offline.
-      const tombstone = await createTask(
-        sessionSecret,
-        userId,
-        snapshot ?? { title: "已删除任务", description: "", status: "todo", priority: "medium", tags: "", dueDate: "" },
-        request,
-        operation.taskId,
-        operation.clientUpdatedAt,
-        operation.clientUpdatedAt,
-      );
-      return { operationId: operation.operationId, taskId: operation.taskId, status: "deleted", task: tombstone };
-    }
-
-    if (snapshot?.evolution) assertEvolutionExtension(remote.evolution, snapshot.evolution);
-    if (
-      snapshot?.evolution &&
-      snapshot.evolution.revision > (remote.evolution?.revision ?? -1) &&
-      isRemoteNewer(remote, operation.clientUpdatedAt)
-    ) {
-      throw new TaskEvolutionError("conflict", "云端任务已有修改，已保留本地删除和探索记录。");
-    }
-    if (isRemoteNewer(remote, operation.clientUpdatedAt)) {
-      return { operationId: operation.operationId, taskId: operation.taskId, status: "stale", task: remote };
-    }
-
-    const tombstone = await deleteTask(
-      sessionSecret,
-      operation.taskId,
-      request,
-      operation.clientUpdatedAt,
-      snapshot,
-      userId,
-      ...expectedVersion,
-    );
-    return { operationId: operation.operationId, taskId: operation.taskId, status: "deleted", task: tombstone };
-  }
-
-  const input = parseTaskPayload(operation.payload, operation.taskId);
-  if (remote?.evolution) {
-    // Only acknowledge a superseded snapshot when all its events are present remotely.
-    if (input.evolution && remote.evolution.revision > input.evolution.revision) {
-      assertEvolutionExtension(input.evolution, remote.evolution);
-      return { operationId: operation.operationId, taskId: operation.taskId, status: "stale", task: remote };
-    }
-    assertEvolutionExtension(remote.evolution, input.evolution);
-  }
+  const parsed = checkedOperationSchema.safeParse(operation);
+  if (!parsed.success) throw new TaskEvolutionError("invalid", "同步任务快照或基准格式不正确。");
+  const { operationId, taskId } = operation;
+  const { payload: local, baseUpdatedAt, touchedFields } = parsed.data;
+  const deleting = operation.operation === "checkedDelete";
   if (
-    remote &&
-    input.evolution &&
-    input.evolution.revision > (remote.evolution?.revision ?? -1) &&
-    isRemoteNewer(remote, operation.clientUpdatedAt)
-  ) {
-    throw new TaskEvolutionError("conflict", "云端任务已有修改，已保留本地探索记录，请处理同步冲突。");
-  }
+    local.id !== taskId ||
+    (parsed.data.base && parsed.data.base.id !== taskId) ||
+    Boolean(local.deletedAt) !== deleting
+  )
+    throw new TaskEvolutionError("invalid", "任务快照与操作不匹配。");
 
-  if (remote && isRemoteNewer(remote, operation.clientUpdatedAt)) {
-    return { operationId: operation.operationId, taskId: operation.taskId, status: "stale", task: remote };
-  }
-
+  const remote = await findRemoteTask(sessionSecret, taskId, request);
+  if (!remote && baseUpdatedAt !== null) throw new TaskEvolutionError("conflict", "云端原任务不存在，已保留本地修改。");
+  let snapshot: Task = local;
   if (remote) {
-    const task = await updateTask(
-      sessionSecret,
-      operation.taskId,
-      input,
-      request,
-      operation.clientUpdatedAt,
-      userId,
-      ...expectedVersion,
-    );
-    return { operationId: operation.operationId, taskId: operation.taskId, status: "applied", task };
+    if (sameTaskContent(local, remote)) return { operationId, taskId, status: "stale", task: remote };
+    // A committed source can create the transfer target before its own upload.
+    let base = parsed.data.base;
+    if (baseUpdatedAt === null && local.evolution?.origin && local.evolution.detachedTaskLinksThrough === undefined)
+      base = await validateTaskOrigin(sessionSecret, local.evolution, request);
+    if (base ? !sameTaskContent(base, remote) : baseUpdatedAt !== remote.updatedAt) {
+      const merged = base && mergeTaskSnapshots(base, local, remote, touchedFields);
+      if (!merged) return { operationId, taskId, status: "stale", task: remote };
+      if (sameTaskContent(merged, remote)) return { operationId, taskId, status: "applied", task: remote };
+      snapshot = merged;
+    }
+  }
+
+  // Use the current server version inside the write transaction. Client clocks cannot authorize a write.
+  const timestamp = new Date(
+    Math.max(Date.now(), Date.parse(remote?.syncClientUpdatedAt ?? remote?.updatedAt ?? "") + 1 || 0),
+  ).toISOString();
+  const input = parseTaskPayload(snapshot, taskId);
+  const status = deleting ? "deleted" : "applied";
+  if (remote) {
+    if (input.evolution && remote.evolution && remote.evolution.revision > input.evolution.revision && !deleting) {
+      assertEvolutionExtension(input.evolution, remote.evolution);
+      return { operationId, taskId, status: "stale", task: remote };
+    }
+    const task = deleting
+      ? await deleteTask(sessionSecret, taskId, request, timestamp, input, userId, remote)
+      : await updateTask(sessionSecret, taskId, input, request, timestamp, userId, remote);
+    return { operationId, taskId, status, task };
   }
 
   try {
-    const task = await createTask(sessionSecret, userId, input, request, operation.taskId, operation.clientUpdatedAt);
-    return { operationId: operation.operationId, taskId: operation.taskId, status: "applied", task };
+    const task = await createTask(
+      sessionSecret,
+      userId,
+      input,
+      request,
+      taskId,
+      timestamp,
+      deleting ? timestamp : undefined,
+    );
+    return { operationId, taskId, status, task };
   } catch (error) {
     if (!isConflict(error)) throw error;
-
-    const existing = await findRemoteTask(sessionSecret, operation.taskId, request);
+    const existing = await findRemoteTask(sessionSecret, taskId, request);
     if (!existing) throw error;
-    if (checked)
-      return { operationId: operation.operationId, taskId: operation.taskId, status: "stale", task: existing };
-    if (existing.evolution) {
-      if (input.evolution && existing.evolution.revision > input.evolution.revision) {
-        assertEvolutionExtension(input.evolution, existing.evolution);
-        return { operationId: operation.operationId, taskId: operation.taskId, status: "stale", task: existing };
-      }
-      assertEvolutionExtension(existing.evolution, input.evolution);
-    }
-    if (
-      input.evolution &&
-      input.evolution.revision > (existing.evolution?.revision ?? -1) &&
-      isRemoteNewer(existing, operation.clientUpdatedAt)
-    ) {
-      throw new TaskEvolutionError("conflict", "云端任务已有修改，已保留本地探索记录。");
-    }
-    if (isRemoteNewer(existing, operation.clientUpdatedAt)) {
-      return { operationId: operation.operationId, taskId: operation.taskId, status: "stale", task: existing };
-    }
-
-    const task = await updateTask(sessionSecret, operation.taskId, input, request, operation.clientUpdatedAt, userId);
-    return { operationId: operation.operationId, taskId: operation.taskId, status: "applied", task };
+    return { operationId, taskId, status: "stale", task: existing };
   }
 }
 
@@ -321,11 +274,6 @@ async function findRemoteTask(sessionSecret: string, taskId: string, request: Ne
     if (isNotFound(error)) return null;
     throw error;
   }
-}
-
-function isRemoteNewer(remote: Task, clientUpdatedAt: string) {
-  if (!remote.updatedAt) return false;
-  return Date.parse(remote.syncClientUpdatedAt ?? remote.updatedAt) >= Date.parse(clientUpdatedAt);
 }
 
 function isNotFound(error: unknown) {

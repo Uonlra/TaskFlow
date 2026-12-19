@@ -11,7 +11,8 @@ const mocks = vi.hoisted(() => ({
   getTask: vi.fn(),
   updateTask: vi.fn(),
   getSyncWatermark: vi.fn(),
-  listSyncTasksPage: vi.fn(),
+  readSyncTaskRows: vi.fn(),
+  readSyncTaskRow: vi.fn(),
   AppwriteRequestError: class MockAppwriteRequestError extends Error {
     status: number;
 
@@ -37,7 +38,14 @@ vi.mock("@/shared/lib/appwrite/tasks", () => ({
   getTask: mocks.getTask,
   updateTask: mocks.updateTask,
   getSyncWatermark: mocks.getSyncWatermark,
-  listSyncTasksPage: mocks.listSyncTasksPage,
+  readSyncTaskRows: mocks.readSyncTaskRows,
+  readSyncTaskRow: mocks.readSyncTaskRow,
+  mapTaskRow: (row: { $id: string; $createdAt: string; $updatedAt: string }) => ({
+    ...row,
+    id: row.$id,
+    createdAt: row.$createdAt,
+    updatedAt: row.$updatedAt,
+  }),
 }));
 
 import { POST, GET } from "@/app/api/tasks/sync/route";
@@ -64,10 +72,12 @@ function upsertOperation(overrides: Record<string, unknown> = {}) {
     operationId: "operation-1",
     accountId: "user-1",
     taskId: "task-1",
-    operation: "upsert",
+    operation: "checkedUpsert",
+    baseUpdatedAt: null,
     clientUpdatedAt: "2026-10-30T09:00:00.000Z",
     payload: {
       id: "task-1",
+      createdAt: "2026-10-29T09:00:00.000Z",
       title: "离线任务",
       description: "描述",
       status: "todo",
@@ -83,13 +93,14 @@ describe("/api/tasks/sync", () => {
   it.each(["2026-10-30", ""])("独立传递计划执行日的设置和清空 %j", async (plannedDate) => {
     const operation = upsertOperation();
     const payload = { ...operation.payload, plannedDate };
-    mocks.getTask.mockResolvedValue({ ...payload, updatedAt: "2026-10-29T09:00:00.000Z" });
+    const updatedAt = "2026-10-29T09:00:00.000Z";
+    mocks.getTask.mockResolvedValue({ ...payload, plannedDate: "2026-10-28", updatedAt });
     mocks.updateTask.mockResolvedValue(payload);
-    const response = await POST(requestFor([{ ...operation, operation: "upsertWithPlan", payload }]));
+    const response = await POST(requestFor([{ ...operation, baseUpdatedAt: updatedAt, payload }]));
     expect((await response.json()).results[0].status).toBe("applied");
     expect(mocks.updateTask.mock.calls[0][2]).toMatchObject({ plannedDate, dueDate: "2026-10-31" });
   });
-  it("历史分叉即使本地时间更新也不能覆盖，历史已包含则安全确认", async () => {
+  it("没有一致基准的分叉和后续历史均返回云端快照，等待客户端核对", async () => {
     const base: Task = {
       id: "task-1",
       title: "知识库",
@@ -109,10 +120,8 @@ describe("/api/tasks/sync", () => {
     mocks.getTask.mockResolvedValue(fork);
     const conflicted = await POST(requestFor([upsertOperation({ payload: local })]));
     expect((await conflicted.json()).results[0]).toMatchObject({
-      status: "error",
-      code: "conflict",
+      status: "stale",
       task: JSON.parse(JSON.stringify(fork)),
-      message: expect.stringContaining("分叉"),
     });
     expect(mocks.updateTask).not.toHaveBeenCalled();
     const newer = executeTaskEvolution(
@@ -142,7 +151,11 @@ describe("/api/tasks/sync", () => {
     );
     mocks.getTask.mockRejectedValue(new mocks.AppwriteRequestError(404));
     mocks.createTask.mockResolvedValue({ ...saved, deletedAt: "2026-10-30T09:00:00.000Z" });
-    const response = await POST(requestFor([upsertOperation({ operation: "delete", payload: saved })]));
+    const response = await POST(
+      requestFor([
+        upsertOperation({ operation: "checkedDelete", payload: { ...saved, deletedAt: "2026-10-30T09:00:00.000Z" } }),
+      ]),
+    );
     expect((await response.json()).results[0].status).toBe("deleted");
     expect(mocks.createTask).toHaveBeenCalledWith(
       "session-secret",
@@ -150,8 +163,8 @@ describe("/api/tasks/sync", () => {
       expect.objectContaining({ evolution: saved.evolution }),
       expect.any(NextRequest),
       "task-1",
-      "2026-10-30T09:00:00.000Z",
-      "2026-10-30T09:00:00.000Z",
+      expect.any(String),
+      expect.any(String),
     );
   });
   beforeEach(() => {
@@ -210,16 +223,18 @@ describe("/api/tasks/sync", () => {
   });
   it("增量首屏在分页前记录水位，后续页沿用起点", async () => {
     mocks.getSyncWatermark.mockResolvedValue(cloud.updatedAt);
-    mocks.listSyncTasksPage.mockResolvedValue({ tasks: [cloud], nextCursor: null });
+    mocks.readSyncTaskRows.mockResolvedValue({
+      rows: [{ ...cloud, $id: cloud.id, $createdAt: cloud.createdAt, $updatedAt: cloud.updatedAt }],
+      hasMore: false,
+    });
     const url = "http://localhost/api/tasks/sync?delta=1&since=" + base.updatedAt;
     expect(await (await GET(new NextRequest(url))).json()).toMatchObject({ watermark: cloud.updatedAt });
     await GET(new NextRequest(url + "&cursor=last"));
     expect(mocks.getSyncWatermark).toHaveBeenCalledTimes(1);
-    expect(mocks.listSyncTasksPage).toHaveBeenLastCalledWith(
+    expect(mocks.readSyncTaskRows).toHaveBeenLastCalledWith(
       "session-secret",
       expect.any(NextRequest),
       "last",
-      true,
       base.updatedAt,
     );
     expect((await GET(new NextRequest("http://localhost/api/tasks/sync?delta=1&since=invalid"))).status).toBe(400);
@@ -235,18 +250,26 @@ describe("/api/tasks/sync", () => {
   });
 
   it("同步下载需要认证，按游标返回包含删除标记的页", async () => {
-    mocks.listSyncTasksPage.mockResolvedValue({
-      tasks: [{ id: "gone", deletedAt: "2026-11-05T00:00:00Z" }],
-      nextCursor: null,
+    mocks.readSyncTaskRows.mockResolvedValue({
+      rows: [
+        {
+          ...cloud,
+          $id: "gone",
+          $createdAt: cloud.createdAt,
+          $updatedAt: cloud.updatedAt,
+          deletedAt: "2026-11-05T00:00:00Z",
+        },
+      ],
+      hasMore: false,
     });
     const response = await GET(new NextRequest("http://localhost/api/tasks/sync?cursor=last"));
     expect((await response.json()).tasks[0].deletedAt).toBeTruthy();
-    expect(mocks.listSyncTasksPage).toHaveBeenCalledWith("session-secret", expect.any(NextRequest), "last");
+    expect(mocks.readSyncTaskRows).toHaveBeenCalledWith("session-secret", expect.any(NextRequest), "last", undefined);
     mocks.getCurrentAuthEnvelope.mockResolvedValue(null);
     expect((await GET(new NextRequest("http://localhost/api/tasks/sync"))).status).toBe(401);
   });
 
-  it("删除记录阻止旧编辑复活，但允许较新的完整编辑恢复", async () => {
+  it("删除记录阻止旧编辑复活，但允许基于删除版本恢复", async () => {
     const tombstone = {
       id: "task-1",
       title: "已删除",
@@ -262,7 +285,7 @@ describe("/api/tasks/sync", () => {
     expect(mocks.updateTask).not.toHaveBeenCalled();
     mocks.updateTask.mockResolvedValue({ id: "task-1", title: "恢复后的编辑" });
     expect(
-      (await (await POST(requestFor([upsertOperation({ clientUpdatedAt: "2026-10-30T11:00:00Z" })]))).json()).results[0]
+      (await (await POST(requestFor([upsertOperation({ baseUpdatedAt: tombstone.updatedAt })]))).json()).results[0]
         .status,
     ).toBe("applied");
   });
@@ -297,7 +320,8 @@ describe("/api/tasks/sync", () => {
       expect.objectContaining({ tags: "工作" }),
       expect.any(NextRequest),
       "task-1",
-      "2026-10-30T09:00:00.000Z",
+      expect.any(String),
+      undefined,
     );
   });
 
@@ -332,9 +356,9 @@ describe("/api/tasks/sync", () => {
           operationId: "operation-2",
           accountId: "user-1",
           taskId: "task-2",
-          operation: "delete",
-          clientUpdatedAt: "2026-10-30T09:00:00.000Z",
-          payload: { id: "task-2", deletedAt: "2026-10-30T09:00:00.000Z" },
+          operation: "checkedDelete",
+          baseUpdatedAt: null,
+          payload: { ...base, id: "task-2", deletedAt: "2026-10-30T09:00:00.000Z" },
         },
       ]),
     );
@@ -352,25 +376,15 @@ describe("/api/tasks/sync", () => {
     expect(mocks.deleteTask).not.toHaveBeenCalled();
   });
 
-  it("远端物理更新时间较晚但逻辑编辑时间较旧时应用新操作", async () => {
-    mocks.getTask.mockResolvedValue({
-      id: "task-1",
-      title: "上次回放",
-      updatedAt: "2026-10-30T10:00:00.000Z",
-      syncClientUpdatedAt: "2026-10-30T08:00:00.000Z",
-    });
-    mocks.updateTask.mockResolvedValue({ id: "task-1", title: "离线任务" });
-
-    const response = await POST(requestFor([upsertOperation()]));
-
-    expect((await response.json()).results[0].status).toBe("applied");
-    expect(mocks.updateTask).toHaveBeenCalledWith(
-      "session-secret",
-      "task-1",
-      expect.any(Object),
-      expect.any(NextRequest),
-      "2026-10-30T09:00:00.000Z",
-      "user-1",
+  it.each(["upsert", "upsertWithPlan", "delete"])("拒绝旧协议 %s，保留旧客户端的队列", async (operation) => {
+    const response = await POST(
+      requestFor([upsertOperation({ operation, clientUpdatedAt: "2099-01-01T00:00:00.000Z" })]),
     );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "upgrade_required" });
+    expect(mocks.getTask).not.toHaveBeenCalled();
+    expect(mocks.updateTask).not.toHaveBeenCalled();
+    expect(mocks.deleteTask).not.toHaveBeenCalled();
+    expect(mocks.createTask).not.toHaveBeenCalled();
   });
 });

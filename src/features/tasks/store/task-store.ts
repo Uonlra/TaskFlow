@@ -164,9 +164,22 @@ export const useTaskStore = create<TaskStore>()((set, get) => ({
           batches === MAX_MANUAL_SYNC_BATCHES ? await bridge.syncQueue.list({ accountId: userId, limit: 1 }) : [];
         await ensureWorkspace();
         const since = await bridge.syncQueue?.checkpoint?.({ accountId: userId });
-        const { tasks: remoteTasks, watermark } = await pullDesktopSyncRecords(since, userId);
+        const { applyDownload, downloadIssues } = bridge.syncQueue ?? {};
+        const knownIssues = applyDownload && downloadIssues ? await downloadIssues({ accountId: userId }) : undefined;
+        const {
+          tasks: remoteTasks,
+          watermark,
+          issues,
+        } = knownIssues
+          ? await pullDesktopSyncRecords(since, userId, knownIssues)
+          : await pullDesktopSyncRecords(since, userId);
         await ensureWorkspace();
-        await new DesktopTaskRepository(userId).importRemoteTasks(remoteTasks, userId, watermark);
+        let issueCount = 0;
+        if (applyDownload && knownIssues) {
+          issueCount = await applyDownload({ accountId: userId, tasks: remoteTasks, watermark, issues: issues ?? [] });
+        } else {
+          await new DesktopTaskRepository(userId).importRemoteTasks(remoteTasks, userId, watermark);
+        }
         await ensureWorkspace();
         await get().syncTasks(userId);
         if (get().error) throw new Error(get().error!);
@@ -176,6 +189,7 @@ export const useTaskStore = create<TaskStore>()((set, get) => ({
           throw new Error(`有 ${conflicts.length} 项同步冲突，已保留本地修改。请打开“同步待处理”查看。`);
         if (failed) throw new Error(`已更新本地任务，仍有 ${failed} 项上传失败，请处理后手动重试。`);
         if (remaining.length) throw new Error("已更新本地任务，仍有待上传内容，请再次点击立即同步。");
+        if (issueCount) throw new Error(`其余任务已同步。仍有 ${issueCount} 条云端记录待修复，请在设置中查看。`);
       } finally {
         set({ isCloudSyncing: false });
       }

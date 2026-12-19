@@ -4,11 +4,14 @@ const Database = require("better-sqlite3-multiple-ciphers");
 const { initializeTaskTables } = require("./task-tables.cjs");
 const {
   acknowledgeSyncOperations,
+  applySyncDownload,
   createLocalTask,
   deleteLocalTask,
   getLocalTask,
   listPendingSyncOperations,
   listLocalTasks,
+  readSyncCheckpoint,
+  readSyncDownloadIssues,
   updateLocalTask,
   upsertLocalTasks,
 } = require("./local-tasks.cjs");
@@ -20,6 +23,47 @@ function createDatabase() {
 }
 
 const taskInput = { title: "初稿", description: "", status: "todo", priority: "medium", tags: [] };
+
+test("同步导入、异常隔离和增量水位在同一事务中提交", () => {
+  const db = createDatabase();
+  const accountId = "account";
+  const now = "2026-01-02T00:00:00.000Z";
+  const task = { ...taskInput, id: "healthy", createdAt: now, updatedAt: now };
+  const issue = { taskId: "unreadable", reason: "invalid" };
+  try {
+    assert.throws(
+      () =>
+        applySyncDownload(db, {
+          accountId,
+          tasks: [task],
+          watermark: now,
+          issues: [issue, { taskId: "invalid", reason: "unknown" }],
+        }),
+      /同步异常记录/,
+    );
+    assert.equal(readSyncCheckpoint(db, accountId), null);
+    assert.equal(getLocalTask(db, accountId, task.id), null);
+    assert.deepEqual(readSyncDownloadIssues(db, { accountId }), []);
+
+    assert.equal(applySyncDownload(db, { accountId, tasks: [task], watermark: now, issues: [issue] }), 1);
+    initializeTaskTables(db);
+    assert.deepEqual(readSyncDownloadIssues(db, { accountId }), [issue]);
+    assert.deepEqual(readSyncDownloadIssues(db, { accountId: "other" }), []);
+    assert.equal(readSyncCheckpoint(db, accountId), now);
+    assert.equal(
+      applySyncDownload(db, {
+        accountId,
+        tasks: [{ ...task, id: issue.taskId, title: "已核对" }],
+        issues: [],
+      }),
+      0,
+    );
+    assert.equal(getLocalTask(db, accountId, issue.taskId).title, "已核对");
+    assert.equal(readSyncCheckpoint(db, accountId), now);
+  } finally {
+    db.close();
+  }
+});
 
 test("旧工作区升级保留待上传版本，不把离线修改当成云端基准", () => {
   const db = createDatabase();
@@ -35,7 +79,7 @@ test("旧工作区升级保留待上传版本，不把离线修改当成云端�
     const [original] = listPendingSyncOperations(db, "account");
     // Recreate the previous table layout only on this in-memory fixture.
     db.exec(
-      "ALTER TABLE tasks DROP COLUMN sync_base_json; ALTER TABLE sync_queue DROP COLUMN touched_fields_json; DROP TABLE sync_checkpoints; DROP TABLE sync_history;",
+      "ALTER TABLE tasks DROP COLUMN sync_base_json; ALTER TABLE sync_queue DROP COLUMN touched_fields_json; DROP TABLE sync_checkpoints; DROP TABLE sync_history; DROP TABLE sync_download_issues;",
     );
     initializeTaskTables(db);
     initializeTaskTables(db);

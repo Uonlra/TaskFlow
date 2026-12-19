@@ -1,6 +1,10 @@
 import type { Task } from "./task.types";
 
 export type TaskSyncFailureCode = "conflict" | "auth" | "permission" | "invalid" | "temporary";
+export type SyncDownloadIssue = {
+  taskId: string;
+  reason: "invalid" | "too_large" | "unavailable";
+};
 export type TaskSyncConflict = {
   taskId: string;
   operationId: string;
