@@ -29,7 +29,8 @@ export function LoginForm() {
   const { applyAuthEnvelope } = useAuth();
   const emailDraft = useAuthEmailDraft();
   const [error, setError] = useState("");
-  const [signedIn, setSignedIn] = useState(false);
+  const [signedInAccount, setSignedInAccount] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const {
     register,
     getValues,
@@ -43,8 +44,25 @@ export function LoginForm() {
   const email = useWatch({ control, name: "email" });
   const accountStatus = useAuthAccountLookup(email);
 
+  async function syncAndContinue(accountId: string) {
+    setRetrying(true);
+    try {
+      await useTaskStore.getState().syncTasks(accountId);
+      const { error: syncError } = useTaskStore.getState();
+      if (syncError) {
+        setError(`账号已登录，任务暂时未能同步。 ${syncError}`);
+        return;
+      }
+      window.location.replace(nextPath);
+    } catch {
+      setError("账号已登录，任务暂时未能同步。请重试。");
+    } finally {
+      setRetrying(false);
+    }
+  }
+
   async function onSubmit(values: LoginFormValues) {
-    if (signedIn) return;
+    if (signedInAccount) return;
     setError("");
     try {
       if (!hasAppwritePublicEnv) throw new Error("服务尚未配置，暂时无法登录。");
@@ -57,13 +75,8 @@ export function LoginForm() {
       if (!response.ok) throw new Error(payload?.message || "登录失败，请稍后再试。");
       if (!isAuthEnvelope(payload)) throw new Error("登录状态未能确认，请重试。");
       applyAuthEnvelope(payload);
-      setSignedIn(true);
-      await useTaskStore.getState().syncTasks(payload.user.id);
-      if (useTaskStore.getState().error) {
-        setError("账号已登录，任务暂时未能同步。可以先进入工作台。");
-        return;
-      }
-      window.location.replace(nextPath);
+      setSignedInAccount(payload.user.id);
+      await syncAndContinue(payload.user.id);
     } catch (cause) {
       const message =
         cause instanceof Error && !(cause instanceof TypeError) ? cause.message : "连接失败，请检查网络后重试。";
@@ -138,13 +151,27 @@ export function LoginForm() {
             {error}
           </p>
         )}
-        {signedIn && error ? (
-          <a className="auth-submit" href={nextPath}>
-            进入工作台
-          </a>
+        {signedInAccount && error ? (
+          <>
+            <button
+              className="auth-submit"
+              type="button"
+              onClick={() => void syncAndContinue(signedInAccount)}
+              disabled={retrying || isSubmitting}
+              aria-busy={retrying}
+            >
+              {retrying ? "正在同步…" : "重试同步"}
+            </button>
+            <a href={nextPath}>进入工作台</a>
+          </>
         ) : (
-          <button className="auth-submit" type="submit" disabled={isSubmitting || signedIn} aria-busy={isSubmitting}>
-            {signedIn ? "正在进入工作台…" : isSubmitting ? "正在登录…" : "登录"}
+          <button
+            className="auth-submit"
+            type="submit"
+            disabled={isSubmitting || Boolean(signedInAccount)}
+            aria-busy={isSubmitting}
+          >
+            {signedInAccount ? "正在进入工作台…" : isSubmitting ? "正在登录…" : "登录"}
           </button>
         )}
       </form>

@@ -14,6 +14,8 @@ Display the response's page number: deleting the last item on a page can cause p
 
 ## Task transfer
 
+On sign-in, visitor tasks migrate with a stable ID scoped to the account. If the cloud saves a task and the reply is lost, the next attempt can confirm the existing row. The tab removes its local copy only after a matching receipt. A conflicting cloud edit or deletion leaves the local copy available.
+
 `utils/task-transfer.ts` defines the portable JSON format for both guest and account exports. The importer also accepts the earlier `source: "U's Task"` backup shape and validates its task fields before creating anything. Imports append tasks sequentially. If a later save fails, the list refreshes once and reports how many tasks were saved, which item failed, and that retrying the whole file would duplicate completed items.
 
 ## Task evolution persistence

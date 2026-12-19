@@ -18,6 +18,7 @@ import { getTaskRepository } from "@/features/tasks/repositories/task-repository
 import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
 import type { Task } from "@/features/tasks/types/task.types";
 import { flushDesktopSyncQueue, pullDesktopSyncRecords } from "@/features/tasks/sync/desktop-sync";
+import { sameTaskContent } from "@/features/tasks/sync/task-sync-merge";
 import { parseTagsInput } from "@/features/tasks/utils/task-tags";
 import { hasAppwritePublicEnv } from "@/shared/lib/appwrite/env";
 import { getDesktopBridge, isDesktopRuntime } from "@/shared/lib/desktop/bridge";
@@ -117,7 +118,7 @@ export const useTaskStore = create<TaskStore>()((set, get) => ({
     }
 
     try {
-      await mergeGuestTasks();
+      if (userId) await migrateGuestTasks(userId, version);
       if (version !== taskLoadVersion) return;
       const tasks = await repository.list();
       if (version === taskLoadVersion)
@@ -331,12 +332,18 @@ export const useTaskStore = create<TaskStore>()((set, get) => ({
   },
 }));
 
-async function mergeGuestTasks() {
-  const guestTasks = readGuestTasks();
+async function migrateGuestTasks(accountId: string, version: number) {
+  for (const task of readGuestTasks()) {
+    if (version !== taskLoadVersion) return;
+    await remoteTaskRepository.migrateGuestTask(accountId, task.id, taskToFormValues(task));
+    if (version !== taskLoadVersion) return;
 
-  for (const task of guestTasks) {
-    await remoteTaskRepository.create(taskToFormValues(task));
-    writeGuestTasks(readGuestTasks().filter((candidate) => candidate.id !== task.id));
+    const remaining = readGuestTasks();
+    const current = remaining.find((candidate) => candidate.id === task.id);
+    if (!current) continue;
+    if (!sameTaskContent(current, task))
+      throw new Error("访客任务在迁移期间已有修改，已保留本地记录，请核对云端任务。");
+    writeGuestTasks(remaining.filter((candidate) => candidate.id !== task.id));
   }
 }
 
