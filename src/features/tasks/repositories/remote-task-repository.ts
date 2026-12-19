@@ -85,6 +85,21 @@ export class RemoteTaskRepository implements TaskRepository {
     return payload.task;
   }
 
+  async migrateGuestTask(accountId: string, guestTaskId: string, task: TaskFormValues): Promise<void> {
+    const receipt = await request<{ accountId: string; guestTaskId: string; taskId: string }>(
+      "/api/tasks/guest-migration",
+      { method: "POST", body: { accountId, guestTaskId, task }, signal: AbortSignal.timeout(15_000) },
+    );
+    if (
+      receipt?.accountId !== accountId ||
+      receipt.guestTaskId !== guestTaskId ||
+      typeof receipt.taskId !== "string" ||
+      !receipt.taskId.trim()
+    ) {
+      throw new Error("未收到匹配的迁移回执，访客任务仍保留。");
+    }
+  }
+
   async update(id: string, input: TaskFormValues, options?: TaskRequestOptions): Promise<Task> {
     const payload = await request<{ task: Task }>(taskPath(id), {
       method: "PATCH",

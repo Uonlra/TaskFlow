@@ -53,6 +53,62 @@ test.describe("登录表单", () => {
     await expect(page).toHaveURL(/\/tasks\?view=list$/);
   });
 
+  test("访客任务保存回执丢失后，可在登录页按原编号重试", async ({ page }) => {
+    const envelope = { user: { id: "demo", name: "Demo" }, profile: { fullName: "Demo" }, session: null };
+    let logins = 0;
+    await page.route("**/api/auth/login", (route) => {
+      logins++;
+      return route.fulfill({ json: envelope });
+    });
+    await page.route("**/api/auth/me", (route) =>
+      logins ? route.fulfill({ json: envelope }) : route.fulfill({ status: 401, json: {} }),
+    );
+    await page.route("**/api/tasks", (route) => route.fulfill({ json: { tasks: [] } }));
+    const seen: Array<{ guestTaskId: string; accountId: string }> = [];
+    const saved = new Map<string, string>();
+    await page.route("**/api/tasks/guest-migration", (route) => {
+      const { accountId, guestTaskId } = route.request().postDataJSON();
+      seen.push({ accountId, guestTaskId });
+      const original = saved.get(guestTaskId);
+      if (original) return route.fulfill({ json: { accountId, guestTaskId, taskId: original } });
+      saved.set(guestTaskId, "cloud-task");
+      return route.abort("failed");
+    });
+    await page.goto("/login?next=%2Ftasks");
+    const key = "u-task-guest-tasks";
+    await page.evaluate((key) => {
+      sessionStorage.setItem(
+        key,
+        JSON.stringify([
+          {
+            id: "guest-task",
+            title: "访客任务",
+            description: "",
+            tags: [],
+            status: "todo",
+            priority: "medium",
+            createdAt: "2026-12-01T00:00:00.000Z",
+          },
+        ]),
+      );
+    }, key);
+    await page.getByLabel("邮箱", { exact: true }).fill("demo@example.com");
+    await page.getByLabel("密码", { exact: true }).fill("password123");
+    await page.getByRole("button", { name: "登录", exact: true }).click();
+    const retry = page.getByRole("button", { name: "重试同步" });
+    await expect(retry).toBeVisible();
+    expect(await page.evaluate((key) => sessionStorage.getItem(key), key)).toContain("guest-task");
+    await retry.click();
+    await expect(page).toHaveURL(/\/tasks$/);
+    expect(seen).toEqual([
+      { accountId: "demo", guestTaskId: "guest-task" },
+      { accountId: "demo", guestTaskId: "guest-task" },
+    ]);
+    expect(logins).toBe(1);
+    expect(saved.size).toBe(1);
+    expect(await page.evaluate((key) => sessionStorage.getItem(key), key)).toBeNull();
+  });
+
   test("密码可以显示和隐藏", async ({ page }) => {
     await page.goto("/login");
 
