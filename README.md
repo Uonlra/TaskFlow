@@ -142,6 +142,12 @@ NEXT_PUBLIC_SITE_URL=http://localhost:3000
 
 在 Appwrite 中创建 `tasks` 表后，请启用 Row Security，并确保每条任务仅授予创建者读、更新和删除权限。
 
+### 启用用户自带 DeepSeek API Key
+
+1. 使用已配置的 Appwrite 项目运行 `pnpm appwrite:ensure-deepseek-keys`，把输出的表 ID 配为 `APPWRITE_DEEPSEEK_KEYS_TABLE_ID`。建表使用拥有表和列写入权限的服务端 Key，应用运行时需要该私有表的行读写权限。
+2. 用 `node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))"` 生成一个独立的服务端密钥，并配置为 `ASSISTANT_KEY_ENCRYPTION_KEY`。同一环境的实例使用同一个值。更换该值后，用户需要重新保存自己的 DeepSeek API Key。
+3. 登录网页，在「设置 → AI 助手」填入个人 DeepSeek API Key 并测试连接、保存。之后可从 `/assistant` 使用 DeepSeek，费用计入用户自己的 DeepSeek 账户。
+
 ### 在 Render 部署网页演示
 
 1. 在 Render 创建 **Web Service**，连接本仓库的 `main` 分支。选择 Node 运行时和 Free 实例，Root Directory 留空。

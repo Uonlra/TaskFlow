@@ -47,6 +47,7 @@
     "test:desktop-evolution": "pnpm desktop:evolution-build && node --test electron/local-tasks.test.cjs electron/task-evolution.test.cjs electron/sync-conflicts.test.cjs",
     "appwrite:ensure-task-evolution": "node --env-file=.env.local scripts/ensure-task-evolution-columns.mjs",
     "appwrite:ensure-assistant-sessions": "node --env-file=.env.local scripts/ensure-assistant-sessions.mjs",
+    "appwrite:ensure-deepseek-keys": "node --env-file=.env.local scripts/ensure-deepseek-keys.mjs",
     "desktop:smoke:evolution-cloud": "node scripts/smoke-task-evolution-cloud.mjs",
     "benchmark:task-evolution": "node scripts/benchmark-task-evolution.mjs"
   },

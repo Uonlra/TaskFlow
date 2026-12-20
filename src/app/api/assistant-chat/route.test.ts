@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { taskDraftToolName } from "@/features/assistant-chat/task-draft";
 import type { TaskEvolutionFilters } from "@/features/assistant-chat/task-evolution-filters";
@@ -13,13 +13,16 @@ const mocks = vi.hoisted(() => ({
   listTasksPage: vi.fn(),
   streamText: vi.fn(),
   toUIMessageStream: vi.fn(),
+  readDeepSeekKey: vi.fn(),
+  createOpenAI: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/shared/lib/appwrite/server", () => ({ getCurrentAuthEnvelope: mocks.auth }));
 vi.mock("@/shared/lib/appwrite/session", () => ({ getAppwriteSessionSecret: async () => "session" }));
 vi.mock("@/shared/lib/appwrite/tasks", () => ({ getTask: mocks.getTask, listTasksPage: mocks.listTasksPage }));
-vi.mock("@ai-sdk/openai", () => ({ createOpenAI: () => ({ chat: () => ({}) }) }));
+vi.mock("@/features/assistant-chat/deepseek-key-repository", () => ({ readDeepSeekKey: mocks.readDeepSeekKey }));
+vi.mock("@ai-sdk/openai", () => ({ createOpenAI: mocks.createOpenAI }));
 vi.mock("ai", () => ({
   streamText: mocks.streamText,
   createUIMessageStreamResponse: () => new Response(),
@@ -56,14 +59,31 @@ function sendMessage(
 }
 
 describe("assistant task context", () => {
-  afterEach(() => vi.unstubAllEnvs());
-
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.stubEnv("ASSISTANT_CHAT_API_KEY", "test");
-    vi.stubEnv("ASSISTANT_CHAT_MODEL", "test");
+    mocks.readDeepSeekKey.mockResolvedValue("fixture-key");
+    mocks.createOpenAI.mockReturnValue({ chat: () => ({}) });
     mocks.auth.mockResolvedValue({ user: { id: "account" } });
     mocks.streamText.mockReturnValue({ toUIMessageStream: mocks.toUIMessageStream });
+  });
+
+  it("reads the active account key per request and stops sending when it is removed", async () => {
+    mocks.readDeepSeekKey
+      .mockResolvedValueOnce("fixture-a")
+      .mockResolvedValueOnce("fixture-b")
+      .mockResolvedValueOnce(null);
+    expect((await sendMessage(false)).status).toBe(200);
+    mocks.auth.mockResolvedValue({ user: { id: "second-account" } });
+    expect((await sendMessage(false, "second-account")).status).toBe(200);
+    expect(mocks.readDeepSeekKey.mock.calls).toEqual([["account"], ["second-account"]]);
+    expect(mocks.createOpenAI.mock.calls.map(([options]) => [options.apiKey, options.baseURL])).toEqual([
+      ["fixture-a", "https://api.deepseek.com"],
+      ["fixture-b", "https://api.deepseek.com"],
+    ]);
+    expect((await sendMessage(false, "second-account")).status).toBe(412);
+    expect(mocks.createOpenAI).toHaveBeenCalledTimes(2);
+    expect((await sendMessage(false, "account")).status).toBe(403);
+    expect(mocks.readDeepSeekKey).toHaveBeenCalledTimes(3);
   });
 
   it("does not read tasks without opt-in", async () => {

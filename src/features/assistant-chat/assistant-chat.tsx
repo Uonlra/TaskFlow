@@ -45,6 +45,7 @@ import { taskReferencePattern, type AssistantTaskReference } from "./task-refere
 type AssistantChatProps = {
   accountId: string;
   cloudEnabled: boolean;
+  canSend: boolean;
   focusedTask?: FocusedAssistantTask;
 };
 
@@ -57,7 +58,7 @@ type EvolutionQuery = {
   compareBranchId?: string;
 };
 
-export function AssistantChat({ accountId, cloudEnabled, focusedTask }: AssistantChatProps) {
+export function AssistantChat({ accountId, cloudEnabled, canSend, focusedTask }: AssistantChatProps) {
   const { user, isLoading } = useAuth();
   const [load, setLoad] = useState({ revision: 0, preferCloud: false });
   if (isLoading) return <p role="status">正在加载会话…</p>;
@@ -77,6 +78,7 @@ export function AssistantChat({ accountId, cloudEnabled, focusedTask }: Assistan
       key={load.revision}
       accountId={accountId}
       cloudEnabled={cloudEnabled}
+      canSend={canSend}
       focusedTask={focusedTask}
       preferCloud={load.preferCloud}
       onReload={(preferCloud) => setLoad(({ revision }) => ({ revision: revision + 1, preferCloud }))}
@@ -87,6 +89,7 @@ export function AssistantChat({ accountId, cloudEnabled, focusedTask }: Assistan
 function AssistantChatLoader({
   accountId,
   cloudEnabled,
+  canSend,
   focusedTask,
   preferCloud,
   onReload,
@@ -111,6 +114,7 @@ function AssistantChatLoader({
   return (
     <AssistantChatSession
       accountId={accountId}
+      canSend={canSend}
       focusedTask={focusedTask}
       session={session}
       cloudStatus={cloudStatus}
@@ -129,12 +133,14 @@ const cloudLabels: Record<CloudSyncStatus, string> = {
 
 function AssistantChatSession({
   accountId,
+  canSend,
   focusedTask,
   session,
   cloudStatus,
   onReload,
 }: {
   accountId: string;
+  canSend: boolean;
   focusedTask?: FocusedAssistantTask;
   session: AssistantSession;
   cloudStatus: CloudSyncStatus;
@@ -160,7 +166,7 @@ function AssistantChatSession({
   const baseBranchId =
     evolutionQuery?.filters.scope?.type === "branch" ? evolutionQuery.filters.scope.branchId : undefined;
   const baseIndex = activeTask?.branches.findIndex(({ id }) => id === baseBranchId) ?? -1;
-  const sendDisabled = Boolean(awaitingConsent || preparingFollowUp || invalidEvolutionDates);
+  const sendDisabled = !canSend || Boolean(awaitingConsent || preparingFollowUp || invalidEvolutionDates);
 
   const [{ transport, updateRequestContext, isPreparingFollowUp }] = useState(() => {
     const requestContext = {
@@ -491,35 +497,35 @@ function AssistantChatSession({
             {followUpError && <p role="alert">{followUpError}</p>}
             {comparing && evolutionQuery && activeTask && (
               <>
-            <div className={styles.comparisonSetup}>
-              <p>
-                基准分支 · 分支 {baseIndex + 1} · {activeTask.branches[baseIndex]?.title}
-              </p>
-              <p className={styles.evolutionTimeZone}>
-                {formatEvolutionRange(evolutionQuery.filters)} · {evolutionQuery.timeZone}
-              </p>
-              <label htmlFor={`${evolutionFilterId}-compare`}>对比分支</label>
-              <select
-                id={`${evolutionFilterId}-compare`}
-                ref={comparisonInput}
-                value={evolutionQuery.compareBranchId}
-                disabled={readingEvolution || preparingFollowUp}
-                onChange={(event) =>
-                  updateEvolutionQuery({
-                    ...evolutionQuery,
-                    compareBranchId: event.currentTarget.value,
-                    shared: false,
-                    prepared: true,
-                  })
-                }
-              >
-                <option value="">请选择另一条分支</option>
-                {activeTask.branches.map(
-                  ({ id, title }, index) =>
-                    id !== baseBranchId && <option key={id} value={id}>{`分支 ${index + 1} · ${title}`}</option>,
-                )}
-              </select>
-            </div>
+                <div className={styles.comparisonSetup}>
+                  <p>
+                    基准分支 · 分支 {baseIndex + 1} · {activeTask.branches[baseIndex]?.title}
+                  </p>
+                  <p className={styles.evolutionTimeZone}>
+                    {formatEvolutionRange(evolutionQuery.filters)} · {evolutionQuery.timeZone}
+                  </p>
+                  <label htmlFor={`${evolutionFilterId}-compare`}>对比分支</label>
+                  <select
+                    id={`${evolutionFilterId}-compare`}
+                    ref={comparisonInput}
+                    value={evolutionQuery.compareBranchId}
+                    disabled={readingEvolution || preparingFollowUp}
+                    onChange={(event) =>
+                      updateEvolutionQuery({
+                        ...evolutionQuery,
+                        compareBranchId: event.currentTarget.value,
+                        shared: false,
+                        prepared: true,
+                      })
+                    }
+                  >
+                    <option value="">请选择另一条分支</option>
+                    {activeTask.branches.map(
+                      ({ id, title }, index) =>
+                        id !== baseBranchId && <option key={id} value={id}>{`分支 ${index + 1} · ${title}`}</option>,
+                    )}
+                  </select>
+                </div>
                 <p role="status">
                   {evolutionQuery.shared
                     ? "当前查询范围为这两条分支。"
@@ -528,7 +534,7 @@ function AssistantChatSession({
                 {!evolutionQuery.shared && (
                   <button
                     type="button"
-                    disabled={!evolutionQuery.compareBranchId || preparingFollowUp || readingEvolution}
+                    disabled={!canSend || !evolutionQuery.compareBranchId || preparingFollowUp || readingEvolution}
                     onClick={() => {
                       if (runtime.thread.getState().isRunning) return;
                       updateEvolutionQuery({ ...evolutionQuery, shared: true });
@@ -591,7 +597,7 @@ function AssistantChatSession({
             aria-label="消息"
             placeholder="输入消息…"
             maxLength={8000}
-            disabled={invalidEvolutionDates}
+            disabled={!canSend || invalidEvolutionDates}
           />
           <AuiIf condition={(state) => state.thread.isRunning}>
             <ComposerPrimitive.Cancel>停止</ComposerPrimitive.Cancel>
