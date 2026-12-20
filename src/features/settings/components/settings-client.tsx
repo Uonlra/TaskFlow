@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { ChevronLeft, ChevronRight, CircleHelp, Database, Monitor, SunMoon, UserRound } from "lucide-react";
+import { Bot, ChevronLeft, ChevronRight, CircleHelp, Database, Monitor, SunMoon, UserRound } from "lucide-react";
 import { useAuth } from "@/features/auth/providers/auth-provider";
 import { AccountSettings } from "@/features/settings/components/account-settings";
 import { AppearanceSettings } from "@/features/settings/components/appearance-settings";
 import { DesktopShortcutsPanel } from "@/features/settings/components/desktop-shortcuts-panel";
 import { DesktopUpdatesPanel } from "@/features/settings/components/desktop-updates-panel";
+import { DeepSeekSettings } from "@/features/settings/components/deepseek-settings";
 import { WorkspaceSettings } from "@/features/settings/components/workspace-settings";
 import { useTheme } from "@/features/settings/hooks/use-theme";
 import { useDesktopRuntime } from "@/shared/hooks/use-desktop-runtime";
@@ -19,6 +20,7 @@ const categories = [
   { id: "data", label: "工作区与数据", icon: Database },
   { id: "device", label: "桌面客户端", icon: Monitor },
   { id: "support", label: "帮助", icon: CircleHelp },
+  { id: "assistant", label: "AI 助手", icon: Bot },
 ] as const;
 
 const legacySections: Record<string, string> = {
@@ -30,12 +32,12 @@ const legacySections: Record<string, string> = {
 export function SettingsClient() {
   const isDesktop = useDesktopRuntime();
   const theme = useTheme();
-  const { user, profile } = useAuth();
+  const { user, profile, isLoading } = useAuth();
   const pathname = usePathname();
   const params = useSearchParams();
   const sectionParam = params.get("section") ?? "";
   const requested = legacySections[sectionParam] ?? sectionParam;
-  const visible = categories.filter((item) => item.id !== "device" || isDesktop);
+  const visible = categories.filter((item) => (isDesktop ? item.id !== "assistant" : item.id !== "device"));
   const selected = visible.find((item) => item.id === requested) ?? (isDesktop ? categories[2] : categories[0]);
   const showIndex = requested === "index" || (!isDesktop && !sectionParam);
   const nav = useRef<HTMLElement>(null);
@@ -68,6 +70,7 @@ export function SettingsClient() {
     data: isDesktop ? "本机工作区" : user ? "账号工作区" : "当前标签页",
     device: "快捷键与更新",
     support: "",
+    assistant: "DeepSeek API Key",
   };
   const descriptions = {
     account: "管理你的个人资料和登录信息。",
@@ -75,6 +78,7 @@ export function SettingsClient() {
     data: isDesktop ? "管理此设备上的任务、云端连接与备份。" : "管理当前工作区的任务与备份。",
     device: "设置这台设备的快速记录快捷键，查看应用更新。",
     support: "",
+    assistant: "",
   };
 
   return (
@@ -127,6 +131,14 @@ export function SettingsClient() {
           </>
         )}
         {selected.id === "support" && <SettingsHelp isDesktop={isDesktop} />}
+        {selected.id === "assistant" &&
+          (user ? (
+            <DeepSeekSettings key={user.id} accountId={user.id} />
+          ) : isLoading ? (
+            <p role="status">正在读取登录状态…</p>
+          ) : (
+            <Link href="/login">登录后配置 AI 助手</Link>
+          ))}
       </section>
     </div>
   );

@@ -1,8 +1,10 @@
 import { createOpenAI } from "@ai-sdk/openai";
-import { createUIMessageStreamResponse, streamText, tool } from "ai";
+import { APICallError, createUIMessageStreamResponse, streamText, tool } from "ai";
 import { z } from "zod";
 import type { BranchComparison } from "@/features/assistant-chat/branch-comparison-data";
 import { buildBranchComparison } from "@/features/assistant-chat/build-branch-comparison";
+import { deepSeekBaseUrl, deepSeekErrorMessage, deepSeekModel } from "@/features/assistant-chat/deepseek";
+import { readDeepSeekKey } from "@/features/assistant-chat/deepseek-key-repository";
 
 import type { EvolutionSummaryCardData } from "@/features/assistant-chat/evolution-summary-card-data";
 import { taskDraftInputSchema, taskDraftResultSchema, taskDraftToolName } from "@/features/assistant-chat/task-draft";
@@ -72,12 +74,6 @@ export async function POST(request: Request) {
     return new Response("请先登录后再发送消息。", { status: 401 });
   }
 
-  const apiKey = process.env.ASSISTANT_CHAT_API_KEY?.trim();
-  const model = process.env.ASSISTANT_CHAT_MODEL?.trim();
-  if (!apiKey || !model) {
-    return new Response("AI 助手尚未配置模型。", { status: 503 });
-  }
-
   const body = chatRequest.safeParse(await request.json().catch(() => null));
   if (!body.success) {
     return new Response("消息格式无效，或对话过长。", { status: 400 });
@@ -107,6 +103,16 @@ export async function POST(request: Request) {
     return new Response("对话过长或缺少用户消息，请重新打开助手后再试。", { status: 400 });
   }
 
+  let apiKey: string | null;
+  try {
+    apiKey = await readDeepSeekKey(auth.user.id);
+  } catch {
+    return new Response("无法读取 DeepSeek API Key。请在设置中重新保存，或稍后重试。", { status: 503 });
+  }
+  if (!apiKey) {
+    return new Response("请先在「设置 → AI 助手」保存你的 DeepSeek API Key。", { status: 412 });
+  }
+
   let dateFormatter = new Intl.DateTimeFormat("zh-CN", { dateStyle: "full", timeZone: "UTC" });
   try {
     dateFormatter = new Intl.DateTimeFormat("zh-CN", { dateStyle: "full", timeZone: body.data.timeZone });
@@ -114,7 +120,6 @@ export async function POST(request: Request) {
     // An unrecognized client time zone falls back to UTC.
   }
 
-  const baseURL = process.env.ASSISTANT_CHAT_BASE_URL?.trim() || undefined;
   const instructions = [
     "你是 U's Task 的任务规划助手。用用户的语言回答，帮助拆解任务、安排优先级并制定可执行的计划。",
     `今天是 ${dateFormatter.format(new Date())}。`,
@@ -244,26 +249,27 @@ export async function POST(request: Request) {
     );
   }
 
-  const isDeepSeek = /^https:\/\/api\.deepseek\.com(?:\/|$)/i.test(baseURL ?? "");
   const provider = createOpenAI({
     apiKey,
-    baseURL,
+    baseURL: deepSeekBaseUrl,
     // DeepSeek's tool-calling thinking mode requires replaying private reasoning on later turns.
-    fetch: isDeepSeek
-      ? (input, init) =>
-          fetch(input, {
-            ...init,
-            body: JSON.stringify({ ...JSON.parse(String(init?.body)), thinking: { type: "disabled" } }),
-          })
-      : undefined,
+    fetch: (input, init) =>
+      fetch(input, {
+        ...init,
+        redirect: "error",
+        body: JSON.stringify({ ...JSON.parse(String(init?.body)), thinking: { type: "disabled" } }),
+      }),
   });
   const result = streamText({
-    model: provider.chat(model),
+    model: provider.chat(deepSeekModel),
     instructions: instructions.join("\n"),
     messages: branchComparison ? messages.slice(-1) : messages,
     tools: branchComparison ? undefined : { [taskDraftToolName]: taskDraftTool },
     abortSignal: request.signal,
     maxOutputTokens: 2048,
+    maxRetries: 0,
+    // Provider errors may include request details. Only the mapped message leaves this handler.
+    onError: () => undefined,
   });
 
   return createUIMessageStreamResponse({
@@ -277,7 +283,7 @@ export async function POST(request: Request) {
               ...(branchComparison && { branchComparison }),
             }
           : undefined,
-      onError: () => "模型暂时无法回复，请稍后重试。",
+      onError: (error) => deepSeekErrorMessage(APICallError.isInstance(error) ? error.statusCode : undefined),
     }),
   });
 }
