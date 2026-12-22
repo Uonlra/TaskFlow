@@ -278,7 +278,8 @@
   margin: 0;
 }
 
-.composer textarea {
+.composer textarea,
+.editMessage textarea {
   flex: 1;
   min-width: 0;
   max-height: 8rem;
@@ -303,7 +304,8 @@
 }
 
 .composer button:disabled,
-.followUpStatus button:disabled {
+.followUpStatus button:disabled,
+.retry:disabled {
   opacity: 0.5;
   cursor: default;
 }
@@ -312,6 +314,25 @@
   margin-top: 0.5rem;
   background: var(--surface);
   font-size: 0.875rem;
+}
+
+.failedMessage p {
+  margin: 0.5rem 0 0;
+  color: var(--muted-strong);
+  font-size: 0.875rem;
+}
+
+.messageActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.editMessage {
+  display: grid;
+  align-self: flex-end;
+  width: min(100%, 30rem);
+  gap: 0.25rem;
 }
 
 .error {

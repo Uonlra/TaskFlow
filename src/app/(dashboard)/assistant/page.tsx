@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { AssistantChat } from "@/features/assistant-chat/assistant-chat";
+import { buildAssistantSettingsHref } from "@/features/assistant-chat/assistant-navigation";
 import styles from "@/features/assistant-chat/assistant-chat.module.css";
 import { hasDeepSeekKey } from "@/features/assistant-chat/deepseek-key-repository";
 import { focusedTaskIdSchema, focusedTaskQuery, toFocusedAssistantTask } from "@/features/assistant-chat/task-focus";
@@ -37,7 +38,7 @@ export default async function AssistantPage({
               {keyConfigured === null
                 ? "暂时无法读取 DeepSeek 密钥设置。"
                 : "开始对话前，请先保存自己的 DeepSeek API Key。"}
-              <Link href="/settings?section=assistant" prefetch={false}>
+              <Link href={buildAssistantSettingsHref(taskId.success ? taskId.data : undefined)} prefetch={false}>
                 打开 AI 助手设置
               </Link>
             </p>
