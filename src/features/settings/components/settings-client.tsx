@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { Bot, ChevronLeft, ChevronRight, CircleHelp, Database, Monitor, SunMoon, UserRound } from "lucide-react";
+import { assistantReturnQuery, readAssistantReturnHref } from "@/features/assistant-chat/assistant-navigation";
 import { useAuth } from "@/features/auth/providers/auth-provider";
 import { AccountSettings } from "@/features/settings/components/account-settings";
 import { AppearanceSettings } from "@/features/settings/components/appearance-settings";
@@ -48,6 +49,7 @@ export function SettingsClient() {
   function href(id: string) {
     const next = new URLSearchParams(params.toString());
     next.set("section", id);
+    if (id !== "assistant") next.delete(assistantReturnQuery);
     return pathname + "?" + next.toString();
   }
 
@@ -133,7 +135,11 @@ export function SettingsClient() {
         {selected.id === "support" && <SettingsHelp isDesktop={isDesktop} />}
         {selected.id === "assistant" &&
           (user ? (
-            <DeepSeekSettings key={user.id} accountId={user.id} />
+            <DeepSeekSettings
+              key={user.id}
+              accountId={user.id}
+              returnHref={readAssistantReturnHref(params.get(assistantReturnQuery))}
+            />
           ) : isLoading ? (
             <p role="status">正在读取登录状态…</p>
           ) : (

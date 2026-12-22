@@ -13,7 +13,7 @@ import {
   useAuiState,
 } from "@assistant-ui/react";
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 
 import { useAuth } from "@/features/auth/providers/auth-provider";
 import type { Task } from "@/features/tasks/types/task.types";
@@ -29,6 +29,7 @@ import {
   type EvolutionSummaryCardData,
 } from "./evolution-summary-card-data";
 import { BranchComparisonCard } from "./branch-comparison-card";
+import { assistantComposerStorage } from "./composer-storage";
 import {
   EvolutionFollowUpContext,
   EvolutionSummaryCard,
@@ -131,6 +132,8 @@ const cloudLabels: Record<CloudSyncStatus, string> = {
   conflict: "云端已有更新。本机改动已保留，暂停同步。",
 };
 
+const FailedMessageContext = createContext<{ id: string; retry: () => void } | undefined>(undefined);
+
 function AssistantChatSession({
   accountId,
   canSend,
@@ -148,6 +151,12 @@ function AssistantChatSession({
 }) {
   const [storageStatus, setStorageStatus] = useState<LocalSessionStatus>(session.initialStatus);
   const [initialMessages] = useState(() => session.initialMessages);
+  const [composerStorage] = useState(() => assistantComposerStorage(accountId));
+  const [failedMessageId, setFailedMessageId] = useState(() => {
+    const id = composerStorage.read("failed-message");
+    return initialMessages.findLast(({ role }) => role === "user")?.id === id ? id : "";
+  });
+  const retrying = useRef(false);
   const evolutionFilterId = useId();
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const scopeInput = useRef<HTMLSelectElement>(null);
@@ -223,11 +232,35 @@ function AssistantChatSession({
     transport,
     messages: initialMessages,
     isSendDisabled: sendDisabled,
-    onFinish: ({ messages }) => {
+    onFinish: ({ messages, isAbort, isError }) => {
       setReadingEvolution(false);
       setStorageStatus(session.saveMessages(messages));
+      const failedId = !isAbort && isError ? (messages.findLast(({ role }) => role === "user")?.id ?? "") : "";
+      setFailedMessageId(failedId);
+      composerStorage.write("failed-message", failedId);
     },
   });
+
+  const composer = runtime.thread.composer;
+  useEffect(() => {
+    const saved = composerStorage.read("draft");
+    if (saved) composer.setText(saved);
+    return composer.unstable_on("textChange", ({ text, origin }) => {
+      // The runtime resets its composer when the user leaves the conversation.
+      if (origin === "reset" || origin === "external") return;
+      if (!composerStorage.write("draft", text)) setStorageStatus("unavailable");
+    });
+  }, [composer, composerStorage]);
+
+  async function retryFailedMessage() {
+    if (!failedMessageId || retrying.current || sendDisabled || runtime.thread.getState().isRunning) return;
+    retrying.current = true;
+    try {
+      await runtime.thread.startRun({ parentId: failedMessageId });
+    } finally {
+      retrying.current = false;
+    }
+  }
 
   useEffect(() => {
     if (!requestedFocus.current) return;
@@ -299,8 +332,11 @@ function AssistantChatSession({
     const location = cloudStatus === "local" ? "此浏览器" : "此账号";
     if (!window.confirm(`清空${location}的对话和草稿？已保存的任务会保留。`)) return;
     const status = await session.clear();
-    if (status === "available") onReload(false);
-    else setStorageStatus(status);
+    if (status === "available") {
+      composerStorage.write("draft", "");
+      composerStorage.write("failed-message", "");
+      onReload(false);
+    } else setStorageStatus(status);
   }
 
   return (
@@ -473,7 +509,11 @@ function AssistantChatSession({
           </AuiIf>
           <EvolutionFollowUpContext value={{ prepare: prepareEvolutionFollowUp, loading: preparingFollowUp }}>
             <TaskDraftSessionContext value={{ accountId, session, setStorageStatus }}>
-              <ThreadPrimitive.Messages components={{ UserMessage, AssistantMessage }} />
+              <FailedMessageContext
+                value={failedMessageId ? { id: failedMessageId, retry: () => void retryFailedMessage() } : undefined}
+              >
+                <ThreadPrimitive.Messages components={{ UserMessage, AssistantMessage, UserEditComposer }} />
+              </FailedMessageContext>
             </TaskDraftSessionContext>
           </EvolutionFollowUpContext>
           {readingEvolution && <EvolutionSummaryPending />}
@@ -592,13 +632,7 @@ function AssistantChatSession({
           </div>
         )}
         <ComposerPrimitive.Root className={styles.composer}>
-          <ComposerPrimitive.Input
-            ref={composerInput}
-            aria-label="消息"
-            placeholder="输入消息…"
-            maxLength={8000}
-            disabled={!canSend || invalidEvolutionDates}
-          />
+          <ComposerPrimitive.Input ref={composerInput} aria-label="消息" placeholder="输入消息…" maxLength={8000} />
           <AuiIf condition={(state) => state.thread.isRunning}>
             <ComposerPrimitive.Cancel>停止</ComposerPrimitive.Cancel>
           </AuiIf>
@@ -612,15 +646,47 @@ function AssistantChatSession({
 }
 
 function UserMessage() {
+  const failed = useContext(FailedMessageContext);
+  const messageId = useAuiState(({ message }) => message.id);
+  const sendDisabled = useAuiState(({ thread }) => thread.isSendDisabled || thread.isRunning);
   return (
     <MessagePrimitive.Root className={styles.user}>
       <MessagePrimitive.Parts />
+      {failed?.id === messageId && (
+        <div className={styles.failedMessage}>
+          <p role="status">发送失败，消息已保留。</p>
+          <ActionBarPrimitive.Root className={styles.messageActions} hideWhenRunning>
+            <ActionBarPrimitive.Edit className={styles.retry}>编辑消息</ActionBarPrimitive.Edit>
+            <button type="button" className={styles.retry} onClick={failed.retry} disabled={sendDisabled}>
+              重试发送
+            </button>
+          </ActionBarPrimitive.Root>
+        </div>
+      )}
     </MessagePrimitive.Root>
+  );
+}
+
+function UserEditComposer() {
+  const sendDisabled = useAuiState(({ thread }) => thread.isSendDisabled || thread.isRunning);
+  return (
+    <ComposerPrimitive.Root className={styles.editMessage}>
+      <ComposerPrimitive.Input aria-label="编辑失败的消息" maxLength={8000} autoFocus submitMode="ctrlEnter" />
+      <div className={styles.messageActions}>
+        <ComposerPrimitive.Cancel className={styles.retry}>取消编辑</ComposerPrimitive.Cancel>
+        <ComposerPrimitive.Send className={styles.retry} disabled={sendDisabled}>
+          发送修改
+        </ComposerPrimitive.Send>
+      </div>
+    </ComposerPrimitive.Root>
   );
 }
 
 function AssistantMessage() {
   const sendDisabled = useAuiState(({ thread }) => thread.isSendDisabled);
+  const isError = useAuiState(
+    ({ message }) => message.status?.type === "incomplete" && message.status.reason === "error",
+  );
   return (
     <MessagePrimitive.Root className={styles.reply}>
       <EvolutionSummaryCard />
@@ -633,11 +699,13 @@ function AssistantMessage() {
           <ErrorPrimitive.Message />
         </ErrorPrimitive.Root>
       </MessagePrimitive.Error>
-      <ActionBarPrimitive.Root hideWhenRunning>
-        <ActionBarPrimitive.Reload className={styles.retry} disabled={sendDisabled}>
-          重新生成
-        </ActionBarPrimitive.Reload>
-      </ActionBarPrimitive.Root>
+      {!isError && (
+        <ActionBarPrimitive.Root hideWhenRunning>
+          <ActionBarPrimitive.Reload className={styles.retry} disabled={sendDisabled}>
+            重新生成
+          </ActionBarPrimitive.Reload>
+        </ActionBarPrimitive.Root>
+      )}
     </MessagePrimitive.Root>
   );
 }

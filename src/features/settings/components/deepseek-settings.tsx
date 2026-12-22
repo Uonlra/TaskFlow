@@ -1,18 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ApiRequestError, requestJson } from "@/shared/lib/api/client";
 
 const endpoint = "/api/assistant-chat/deepseek-key";
 type KeyStatus = { configured: boolean };
 
-export function DeepSeekSettings({ accountId }: { accountId: string }) {
+export function DeepSeekSettings({ accountId, returnHref }: { accountId: string; returnHref?: string }) {
   const inputId = useId();
   const [status, setStatus] = useState<KeyStatus>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<"saving" | "deleting">();
   const [attempt, setAttempt] = useState(0);
+  const updateController = useRef<AbortController | null>(null);
+
+  useEffect(() => () => updateController.current?.abort(), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -33,21 +36,29 @@ export function DeepSeekSettings({ accountId }: { accountId: string }) {
   }, [accountId, attempt]);
 
   async function updateKey(method: "PUT" | "DELETE", apiKey?: string) {
+    if (updateController.current) return;
+    const controller = new AbortController();
+    updateController.current = controller;
     setBusy(method === "PUT" ? "saving" : "deleting");
     setError("");
     try {
-      setStatus(
-        await requestJson<KeyStatus>(endpoint, {
-          method,
-          headers: { "X-TaskFlow-Account-Id": accountId },
-          body: method === "PUT" ? { apiKey } : undefined,
-          signal: AbortSignal.timeout(20000),
-        }),
-      );
+      const next = await requestJson<KeyStatus>(endpoint, {
+        method,
+        headers: { "X-TaskFlow-Account-Id": accountId },
+        body: method === "PUT" ? { apiKey } : undefined,
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]),
+      });
+      if (controller.signal.aborted) return;
+      setStatus(next);
+      // Load the conversation with fresh server-side Key status.
+      if (method === "PUT" && next.configured && returnHref) window.location.replace(returnHref);
     } catch (cause) {
-      setError(cause instanceof ApiRequestError ? cause.message : "密钥更新暂未确认，可重试。");
+      if (!controller.signal.aborted) {
+        setError(cause instanceof ApiRequestError ? cause.message : "密钥更新暂未确认，可重试。");
+      }
     } finally {
-      setBusy(undefined);
+      updateController.current = null;
+      if (!controller.signal.aborted) setBusy(undefined);
     }
   }
 
