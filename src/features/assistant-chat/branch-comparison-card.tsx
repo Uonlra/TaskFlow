@@ -30,6 +30,18 @@ export function BranchComparisonCard() {
             <div key={branch.branchId}>
               <dt>{branch.label}</dt>
               <dd>匹配 {branch.totalEvents} 条</dd>
+              <dd>
+                <Link
+                  className={styles.sourceLink}
+                  href={buildTaskEvolutionHref(data.taskId, { branchId: branch.branchId })}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  prefetch={false}
+                  aria-label={`打开分支演进：${branch.label}（新标签页）`}
+                >
+                  打开分支演进
+                </Link>
+              </dd>
             </div>
           ))}
         </dl>

@@ -13,6 +13,7 @@ export class ApiRequestError extends Error {
     message: string,
     readonly status: number,
     readonly taskId?: string,
+    readonly code?: string,
   ) {
     super(message);
     this.name = "ApiRequestError";
@@ -44,6 +45,7 @@ export async function readJsonResponse<T>(response: Response): Promise<T> {
       typeof payload?.message === "string" && payload.message ? payload.message : "请求失败，请稍后再试。",
       response.status,
       response.status === 409 && typeof payload?.taskId === "string" ? payload.taskId : undefined,
+      typeof payload?.code === "string" ? payload.code : undefined,
     );
   }
   if (response.status === 204) return undefined as T;

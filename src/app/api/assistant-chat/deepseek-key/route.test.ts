@@ -101,12 +101,35 @@ describe("personal DeepSeek API key settings", () => {
 
   it("preserves an existing key on failed verification and requires authentication", async () => {
     await PUT(request("PUT", "a", firstKey));
-    expect((await PUT(request("PUT", "a", "invalid"))).status).toBe(422);
-    expect((await PUT(request("PUT", "a", "insufficient"))).status).toBe(402);
+    const invalid = await PUT(request("PUT", "a", "invalid"));
+    expect(invalid.status).toBe(422);
+    expect(await invalid.json()).toMatchObject({ code: "key_invalid" });
+    const insufficient = await PUT(request("PUT", "a", "insufficient"));
+    expect(insufficient.status).toBe(402);
+    expect(await insufficient.json()).toMatchObject({ code: "balance_insufficient" });
     expect(await readDeepSeekKey("a")).toBe(firstKey);
     auth.mockResolvedValue(null);
     expect((await GET(request("GET", "a"))).status).toBe(401);
     expect((await PUT(request("PUT", "a", secondKey))).status).toBe(401);
     expect((await DELETE(request("DELETE", "a"))).status).toBe(401);
+  });
+
+  it("distinguishes missing storage, insufficient permissions and an unavailable service without logging upstream details", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      for (const [status, type, code] of [
+        [404, "table_not_found", "key_storage_not_configured"],
+        [403, "general_unauthorized_scope", "key_storage_permission"],
+        [403, "project_paused", "key_storage_unavailable"],
+      ] as const) {
+        calls.mockResolvedValueOnce(Response.json({ type, message: "secret fixture value" }, { status }));
+        const response = await GET(request("GET", "a"));
+        expect(response.status).toBe(503);
+        expect(await response.json()).toMatchObject({ code });
+        expect(warn).toHaveBeenLastCalledWith("[assistant-key-storage]", { operation: "status", code, status });
+      }
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

@@ -1,6 +1,8 @@
 import { z } from "zod";
-import { checkDeepSeekKey, deepSeekErrorMessage } from "@/features/assistant-chat/deepseek";
+import { assistantErrorPayload, deepSeekErrorCode } from "@/features/assistant-chat/assistant-errors";
+import { checkDeepSeekKey } from "@/features/assistant-chat/deepseek";
 import { hasDeepSeekKey, removeDeepSeekKey, saveDeepSeekKey } from "@/features/assistant-chat/deepseek-key-repository";
+import { reportDeepSeekStorageError } from "@/features/assistant-chat/deepseek-storage-error";
 import { getCurrentAuthEnvelope } from "@/shared/lib/appwrite/server";
 
 const inputSchema = z.strictObject({
@@ -16,31 +18,35 @@ function response(body: object, status = 200) {
   return Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 }
 
-async function withAccount(request: Request, operation: (accountId: string) => Promise<Response>) {
+async function withAccount(
+  request: Request,
+  stage: "status" | "write" | "delete",
+  operation: (accountId: string) => Promise<Response>,
+) {
   const auth = await getCurrentAuthEnvelope();
-  if (!auth?.user) return response({ message: "请登录后管理 DeepSeek API Key。" }, 401);
+  if (!auth?.user) return response(assistantErrorPayload("login_required"), 401);
   if (request.headers.get("X-TaskFlow-Account-Id") !== auth.user.id) {
-    return response({ message: "当前登录账号已更换，请刷新页面。" }, 403);
+    return response(assistantErrorPayload("account_changed"), 403);
   }
   try {
     return await operation(auth.user.id);
-  } catch {
-    return response({ message: "DeepSeek 密钥设置暂时不可用，请稍后重试。" }, 503);
+  } catch (error) {
+    return response(assistantErrorPayload(reportDeepSeekStorageError(error, stage)), 503);
   }
 }
 
 export function GET(request: Request) {
-  return withAccount(request, async (id) => response({ configured: await hasDeepSeekKey(id) }));
+  return withAccount(request, "status", async (id) => response({ configured: await hasDeepSeekKey(id) }));
 }
 
 export function PUT(request: Request) {
-  return withAccount(request, async (id) => {
+  return withAccount(request, "write", async (id) => {
     const input = inputSchema.safeParse(await request.json().catch(() => null));
-    if (!input.success) return response({ message: "请输入有效的 DeepSeek API Key。" }, 400);
+    if (!input.success) return response(assistantErrorPayload("key_input_invalid"), 400);
     const status = await checkDeepSeekKey(input.data.apiKey, request.signal);
     if (status !== 200) {
       const publicStatus = status === 401 || status === 403 ? 422 : status === 402 || status === 429 ? status : 503;
-      return response({ message: deepSeekErrorMessage(status) }, publicStatus);
+      return response(assistantErrorPayload(deepSeekErrorCode(status)), publicStatus);
     }
     if (request.signal.aborted) return response({ message: "保存请求已取消。" }, 408);
     await saveDeepSeekKey(id, input.data.apiKey);
@@ -49,7 +55,7 @@ export function PUT(request: Request) {
 }
 
 export function DELETE(request: Request) {
-  return withAccount(request, async (id) => {
+  return withAccount(request, "delete", async (id) => {
     await removeDeepSeekKey(id);
     return response({ configured: false });
   });

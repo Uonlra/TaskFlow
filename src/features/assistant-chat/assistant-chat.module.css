@@ -171,6 +171,109 @@
   font-weight: 600;
 }
 
+.markdown {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.markdown > * {
+  margin: 0 0 0.65rem;
+}
+
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown :is(h2, h3, h4, h5, h6) {
+  margin-top: 0.95rem;
+  margin-bottom: 0.35rem;
+  font-size: 1em;
+  line-height: 1.4;
+}
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown h2 {
+  font-size: 1.15em;
+}
+
+.markdown :is(ul, ol) {
+  padding-inline-start: 1.35rem;
+}
+
+.markdown li + li {
+  margin-top: 0.3rem;
+}
+
+.markdown li > p {
+  margin: 0.2rem 0;
+}
+
+.markdown a,
+.messageActions a {
+  color: var(--primary);
+  text-underline-offset: 0.15em;
+}
+
+.markdown :is(pre, blockquote) {
+  padding: 0.5rem 0.75rem;
+  border-inline-start: 2px solid var(--border);
+  border-radius: 0.25rem;
+  background: var(--surface-soft);
+}
+
+.markdown blockquote > :first-child {
+  margin-top: 0;
+}
+
+.markdown blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown pre,
+.markdownTable {
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.markdown code {
+  padding: 0.06em 0.24em;
+  border-radius: 0.25rem;
+  background: var(--surface-soft);
+  font-size: 0.9em;
+}
+
+.markdown pre code {
+  padding: 0;
+  background: transparent;
+}
+
+.markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: normal;
+}
+
+.markdown :is(th, td) {
+  min-width: 6rem;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid var(--border);
+  text-align: start;
+}
+
+.markdown th {
+  background: var(--surface-soft);
+}
+
+.streaming {
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
 .taskDrafts {
   display: grid;
   gap: 0.75rem;
@@ -325,6 +428,7 @@
 .messageActions {
   display: flex;
   flex-wrap: wrap;
+  align-items: baseline;
   gap: 0.5rem;
 }
 

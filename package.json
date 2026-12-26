@@ -71,6 +71,8 @@
     "react": "latest",
     "react-dom": "latest",
     "react-hook-form": "^7.85.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
     "zod": "^4.4.3",
     "zustand": "^5.0.15"
   },

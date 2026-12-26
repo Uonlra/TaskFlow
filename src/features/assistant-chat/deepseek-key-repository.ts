@@ -8,6 +8,7 @@ import {
   hasAppwriteAuthEnv,
 } from "@/shared/lib/appwrite/env";
 import { appwriteFetch, AppwriteRequestError } from "@/shared/lib/appwrite/request";
+import { DeepSeekKeyStorageError } from "./deepseek-storage-error";
 
 const tableId = process.env.APPWRITE_DEEPSEEK_KEYS_TABLE_ID?.trim();
 const encryptionKey = process.env.ASSISTANT_KEY_ENCRYPTION_KEY?.trim();
@@ -25,7 +26,7 @@ function storage() {
     !encryptionKey ||
     !/^[0-9a-f]{64}$/i.test(encryptionKey)
   )
-    throw new Error("DeepSeek 密钥存储尚未配置。");
+    throw new DeepSeekKeyStorageError("key_storage_not_configured");
 
   return {
     table: `/tablesdb/${encodeURIComponent(appwriteDatabaseId)}/tables/${encodeURIComponent(tableId)}/rows`,
@@ -64,16 +65,21 @@ export async function readDeepSeekKey(accountId: string) {
   const row = await readEncryptedKey(rowPath(table, accountId));
   if (!row) return null;
 
-  const [format, nonce, tag, ciphertext, extra] = row.encryptedKey.split(".");
+  const [format, nonce, tag, ciphertext, extra] =
+    typeof row.encryptedKey === "string" ? row.encryptedKey.split(".") : [];
   if (format !== version || !nonce || !tag || !ciphertext || extra !== undefined) {
-    throw new Error("DeepSeek 密钥存储格式无效。");
+    throw new DeepSeekKeyStorageError("key_unreadable");
   }
   const iv = Buffer.from(nonce, "base64url");
-  if (iv.length !== 12) throw new Error("DeepSeek 密钥存储格式无效。");
-  const decipher = createDecipheriv(algorithm, key, iv, { authTagLength: 16 });
-  decipher.setAAD(associatedData(accountId));
-  decipher.setAuthTag(Buffer.from(tag, "base64url"));
-  return Buffer.concat([decipher.update(Buffer.from(ciphertext, "base64url")), decipher.final()]).toString("utf8");
+  if (iv.length !== 12) throw new DeepSeekKeyStorageError("key_unreadable");
+  try {
+    const decipher = createDecipheriv(algorithm, key, iv, { authTagLength: 16 });
+    decipher.setAAD(associatedData(accountId));
+    decipher.setAuthTag(Buffer.from(tag, "base64url"));
+    return Buffer.concat([decipher.update(Buffer.from(ciphertext, "base64url")), decipher.final()]).toString("utf8");
+  } catch {
+    throw new DeepSeekKeyStorageError("key_unreadable");
+  }
 }
 
 export async function saveDeepSeekKey(accountId: string, apiKey: string) {

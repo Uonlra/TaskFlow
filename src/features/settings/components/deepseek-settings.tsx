@@ -2,18 +2,37 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
+import {
+  assistantErrors,
+  readAssistantErrorCode,
+  type AssistantErrorCode,
+} from "@/features/assistant-chat/assistant-errors";
+import { AssistantRecoveryLink } from "@/features/assistant-chat/assistant-recovery-link";
+import { assistantReturnQuery } from "@/features/assistant-chat/assistant-navigation";
 import { ApiRequestError, requestJson } from "@/shared/lib/api/client";
 
 const endpoint = "/api/assistant-chat/deepseek-key";
 type KeyStatus = { configured: boolean };
 
+function settingsError(cause: unknown) {
+  if (cause instanceof ApiRequestError) {
+    const code = readAssistantErrorCode(cause.code);
+    return { message: code ? assistantErrors[code] : cause.message, code };
+  }
+  return { message: assistantErrors.connection_interrupted, code: "connection_interrupted" as const };
+}
+
 export function DeepSeekSettings({ accountId, returnHref }: { accountId: string; returnHref?: string }) {
   const inputId = useId();
   const [status, setStatus] = useState<KeyStatus>();
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ message: string; code?: AssistantErrorCode }>();
   const [busy, setBusy] = useState<"saving" | "deleting">();
   const [attempt, setAttempt] = useState(0);
   const updateController = useRef<AbortController | null>(null);
+  const settingsHref = `/settings?${new URLSearchParams({
+    section: "assistant",
+    ...(returnHref && { [assistantReturnQuery]: returnHref }),
+  })}`;
 
   useEffect(() => () => updateController.current?.abort(), []);
 
@@ -29,18 +48,18 @@ export function DeepSeekSettings({ accountId, returnHref }: { accountId: string;
       })
       .catch((cause: unknown) => {
         if (!controller.signal.aborted) {
-          setError(cause instanceof ApiRequestError ? cause.message : "暂时无法读取 DeepSeek 密钥设置。");
+          setError(settingsError(cause));
         }
       });
     return () => controller.abort();
   }, [accountId, attempt]);
 
-  async function updateKey(method: "PUT" | "DELETE", apiKey?: string) {
+  async function updateKey(method: "PUT" | "DELETE", apiKey?: string, form?: HTMLFormElement) {
     if (updateController.current) return;
     const controller = new AbortController();
     updateController.current = controller;
     setBusy(method === "PUT" ? "saving" : "deleting");
-    setError("");
+    setError(undefined);
     try {
       const next = await requestJson<KeyStatus>(endpoint, {
         method,
@@ -49,12 +68,13 @@ export function DeepSeekSettings({ accountId, returnHref }: { accountId: string;
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]),
       });
       if (controller.signal.aborted) return;
+      form?.reset();
       setStatus(next);
       // Load the conversation with fresh server-side Key status.
       if (method === "PUT" && next.configured && returnHref) window.location.replace(returnHref);
     } catch (cause) {
       if (!controller.signal.aborted) {
-        setError(cause instanceof ApiRequestError ? cause.message : "密钥更新暂未确认，可重试。");
+        setError(settingsError(cause));
       }
     } finally {
       updateController.current = null;
@@ -83,11 +103,10 @@ export function DeepSeekSettings({ accountId, returnHref }: { accountId: string;
               const form = event.currentTarget;
               const key = new FormData(form).get("apiKey");
               if (typeof key !== "string" || !key.trim()) {
-                setError("请输入 DeepSeek API Key。");
+                setError({ message: "请输入 DeepSeek API Key。" });
                 return;
               }
-              form.reset();
-              void updateKey("PUT", key);
+              void updateKey("PUT", key, form);
             }}
           >
             <label htmlFor={inputId}>{status.configured ? "新的 DeepSeek API Key" : "DeepSeek API Key"}</label>
@@ -129,7 +148,7 @@ export function DeepSeekSettings({ accountId, returnHref }: { accountId: string;
           type="button"
           className="settings-button"
           onClick={() => {
-            setError("");
+            setError(undefined);
             setAttempt(attempt + 1);
           }}
         >
@@ -138,7 +157,12 @@ export function DeepSeekSettings({ accountId, returnHref }: { accountId: string;
       ) : (
         <p role="status">正在读取密钥设置…</p>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <>
+          <p role="alert">{error.message}</p>
+          {error.code && <AssistantRecoveryLink code={error.code} next={settingsHref} />}
+        </>
+      )}
     </section>
   );
 }
