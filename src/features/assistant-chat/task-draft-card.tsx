@@ -24,6 +24,7 @@ type TaskDraftSession = {
   accountId: string;
   session: AssistantSession;
   setStorageStatus: (status: LocalSessionStatus) => void;
+  generateDrafts?: (sourceId: string) => void;
 };
 export const TaskDraftSessionContext = createContext<TaskDraftSession | null>(null);
 
