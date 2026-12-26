@@ -24,6 +24,7 @@ vi.mock("@/shared/lib/appwrite/tasks", () => ({ getTask: mocks.getTask, listTask
 vi.mock("@/features/assistant-chat/deepseek-key-repository", () => ({ readDeepSeekKey: mocks.readDeepSeekKey }));
 vi.mock("@ai-sdk/openai", () => ({ createOpenAI: mocks.createOpenAI }));
 vi.mock("ai", () => ({
+  APICallError: { isInstance: (error: unknown) => error instanceof Error && "statusCode" in error },
   streamText: mocks.streamText,
   createUIMessageStreamResponse: () => new Response(),
   tool: (definition: unknown) => definition,
@@ -80,10 +81,27 @@ describe("assistant task context", () => {
       ["fixture-a", "https://api.deepseek.com"],
       ["fixture-b", "https://api.deepseek.com"],
     ]);
-    expect((await sendMessage(false, "second-account")).status).toBe(412);
+    const missing = await sendMessage(false, "second-account");
+    expect(missing.status).toBe(412);
+    expect(await missing.json()).toMatchObject({ code: "key_missing" });
     expect(mocks.createOpenAI).toHaveBeenCalledTimes(2);
     expect((await sendMessage(false, "account")).status).toBe(403);
     expect(mocks.readDeepSeekKey).toHaveBeenCalledTimes(3);
+  });
+
+  it("sends a recoverable error code for provider failures without exposing provider request details", async () => {
+    await sendMessage(false);
+    const { onError } = mocks.toUIMessageStream.mock.calls[0]![0];
+    for (const [statusCode, code] of [
+      [401, "key_invalid"],
+      [402, "balance_insufficient"],
+      [429, "rate_limited"],
+      [503, "provider_unavailable"],
+    ] as const) {
+      const failure = onError(Object.assign(new Error("provider request with private fields"), { statusCode }));
+      expect(JSON.parse(failure)).toMatchObject({ code });
+      expect(failure).not.toContain("private fields");
+    }
   });
 
   it("does not read tasks without opt-in", async () => {

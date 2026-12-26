@@ -1,0 +1,391 @@
+dialog.task-tree-canvas {
+  --canvas-paper: var(--surface-strong);
+  --canvas-ground: color-mix(in srgb, var(--primary) 5%, var(--canvas-paper));
+  --canvas-border: color-mix(in srgb, var(--primary) 11%, var(--border));
+  position: fixed;
+  inset: 0;
+  padding: 0;
+  margin: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  background: var(--canvas-paper);
+  color: var(--foreground);
+  overflow: hidden;
+}
+
+dialog.task-tree-canvas[open] {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+
+.task-tree-canvas-bar,
+.task-tree-canvas-controls,
+.task-tree-canvas-footer {
+  padding-inline: clamp(14px, 2.6vw, 40px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.task-tree-canvas-bar,
+.task-tree-canvas-footer {
+  justify-content: space-between;
+}
+
+.task-tree-canvas-bar {
+  min-height: 75px;
+  padding-block: 12px;
+  border-bottom: 1px solid var(--canvas-border);
+}
+
+.task-tree-canvas-heading {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+}
+
+.task-tree-canvas-heading > svg {
+  flex: none;
+  color: var(--primary);
+}
+
+.task-tree-canvas-heading > div {
+  min-width: 0;
+}
+.task-tree-canvas-heading h2 {
+  font-size: 19px;
+  line-height: 1.3;
+  margin: 0;
+}
+.task-tree-canvas-heading p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.task-tree-canvas-controls {
+  padding-block: 9px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--canvas-border);
+  background: var(--surface-soft);
+}
+
+.task-tree-canvas-field {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 12px;
+  min-width: 0;
+}
+
+.task-tree-canvas-field select {
+  max-width: min(24vw, 260px);
+  text-overflow: ellipsis;
+}
+.task-tree-canvas-tools {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.task-tree-canvas-controls button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.task-tree-canvas .task-tree-canvas-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  min-width: 34px;
+  padding: 0;
+}
+
+.task-tree-canvas button:hover {
+  background-color: var(--surface-soft);
+}
+.task-tree-zoom {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--canvas-border);
+  border-radius: 5px;
+  background: var(--canvas-paper);
+}
+.task-tree-zoom button {
+  border: 0;
+}
+.task-tree-zoom output {
+  text-align: center;
+  min-width: 51px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.task-tree-canvas-layout {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  isolation: isolate;
+}
+
+.task-tree-canvas-plot {
+  display: flex;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.task-tree-viewport {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: clip;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  background:
+    radial-gradient(color-mix(in srgb, var(--primary) 23%, transparent) 0.8px, transparent 0.95px) var(--canvas-grid-x)
+      var(--canvas-grid-y) / var(--canvas-grid) var(--canvas-grid),
+    var(--canvas-ground);
+}
+.task-tree-viewport[data-dragging="true"],
+.task-tree-viewport[data-dragging="true"] :is(button, .task-tree-edge-hit, .task-tree-node-hit) {
+  cursor: grabbing;
+}
+.task-tree-canvas-world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+.task-tree-canvas-world .task-evolution-graph-svg {
+  top: 0;
+  overflow: visible;
+}
+.task-tree-canvas-lane-labels {
+  position: absolute;
+  z-index: 3;
+  top: 7px;
+  left: 0;
+  display: grid;
+  grid-auto-flow: column;
+  pointer-events: none;
+}
+.task-tree-canvas-lane-labels span {
+  justify-self: center;
+  max-width: calc(100% - 4px);
+  padding: 2px 6px;
+  color: color-mix(in srgb, var(--node-color) 80%, var(--foreground));
+  background: var(--canvas-paper);
+  border: 1px solid color-mix(in srgb, var(--node-color) 22%, var(--canvas-border));
+  border-radius: 5px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 11px;
+}
+
+.task-tree-canvas-records {
+  position: absolute;
+  inset: 0 auto auto;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.task-tree-canvas-records li {
+  position: absolute;
+  width: 100%;
+  display: flex;
+  align-items: center;
+}
+.task-tree-canvas .task-tree-canvas-records button {
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  text-align: left;
+  padding: 7px 11px;
+  gap: 2px;
+  line-height: 1.35;
+  background: var(--canvas-paper);
+  border: 1px solid var(--canvas-border);
+  border-left: 3px solid var(--node-color);
+  border-radius: 7px;
+}
+.task-tree-canvas-records :is(strong, small) {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.task-tree-canvas-records strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.task-tree-canvas-records small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.task-tree-canvas .task-tree-canvas-records button[data-dimmed="true"] {
+  opacity: 0.42;
+}
+.task-tree-canvas .task-tree-canvas-records button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--node-color) 12%, var(--canvas-paper));
+  border-color: var(--node-color);
+  opacity: 1;
+}
+.task-tree-viewport[data-overview="true"] .task-tree-canvas-records button:not([aria-pressed="true"], :focus-visible) {
+  opacity: 0;
+  pointer-events: none;
+}
+.task-tree-viewport[data-overview="true"] .task-tree-edge > path[data-edge-kind] {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1px;
+}
+.task-tree-viewport[data-overview="true"] .task-tree-edge > path[data-traced] {
+  stroke-width: 1.8px;
+}
+
+.task-tree-canvas-inspector {
+  flex: 0 0 min(350px, 32%);
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 18px;
+  border-left: 1px solid var(--canvas-border);
+  background: var(--canvas-paper);
+  overflow-wrap: anywhere;
+}
+.task-tree-canvas-inspector header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  border-left: 3px solid var(--node-color);
+  padding-left: 10px;
+}
+.task-tree-canvas-inspector h3 {
+  font-size: 16px;
+  margin: 3px 0;
+}
+.task-tree-canvas-inspector :is(small, time) {
+  color: var(--muted);
+  font-size: 11px;
+}
+.task-tree-canvas-inspector .task-evolution-event-content {
+  font-size: 13px;
+  line-height: 1.65;
+}
+.task-tree-canvas-inspector .task-evolution-comparison {
+  grid-template-columns: 1fr;
+}
+.task-tree-canvas-related {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.task-tree-canvas-related button {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.task-tree-minimap {
+  position: absolute;
+  bottom: 14px;
+  left: 14px;
+  display: grid;
+  gap: 4px;
+  width: 126px;
+  padding: 7px;
+  border: 1px solid var(--canvas-border);
+  background: var(--canvas-paper);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.task-tree-minimap svg {
+  display: block;
+  width: 100%;
+  height: 108px;
+  background: var(--canvas-ground);
+  cursor: crosshair;
+}
+.task-tree-canvas-footer {
+  min-height: 32px;
+  border-top: 1px solid var(--canvas-border);
+  font-size: 11px;
+  color: var(--muted);
+  padding-block: 5px max(5px, env(safe-area-inset-bottom));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .task-tree-viewport[data-moving="true"] .task-tree-canvas-world {
+    transition: transform 220ms cubic-bezier(0.2, 0.75, 0.3, 1);
+  }
+  .task-tree-canvas-records button {
+    transition:
+      opacity 150ms,
+      background-color 150ms;
+  }
+  .task-tree-viewport[data-moving="true"] .task-tree-canvas-lane-labels {
+    transition:
+      transform 220ms cubic-bezier(0.2, 0.75, 0.3, 1),
+      grid-auto-columns 220ms cubic-bezier(0.2, 0.75, 0.3, 1);
+  }
+}
+
+@media (max-width: 700px) {
+  .task-tree-canvas-bar {
+    min-height: 60px;
+  }
+  .task-tree-canvas-controls {
+    gap: 7px;
+  }
+  .task-tree-canvas-tools {
+    margin-left: 0;
+  }
+  .task-tree-canvas-field select {
+    max-width: min(33vw, 160px);
+  }
+  .task-tree-canvas-layout {
+    flex-direction: column;
+  }
+  .task-tree-canvas-inspector {
+    flex: 0 1 auto;
+    max-height: 40%;
+    padding: 12px;
+    border-left: 0;
+    border-top: 1px solid var(--canvas-border);
+  }
+  .task-tree-minimap {
+    bottom: 8px;
+    left: 8px;
+    width: 74px;
+    padding: 4px;
+  }
+  .task-tree-minimap svg {
+    height: 52px;
+  }
+  .task-tree-minimap span {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .task-tree-canvas-footer span + span {
+    display: none;
+  }
+  .task-tree-canvas :is(button, select) {
+    min-height: 38px;
+  }
+}

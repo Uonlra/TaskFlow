@@ -1,7 +1,136 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { longHistoryFixture } from "../fixtures/task-evolution-long-history";
+import { graphFixture, graphFixtureTime } from "../fixtures/task-evolution";
 
 test.use({ viewport: { width: 1440, height: 1000 } });
+
+test("全屏画布支持拖动、缩放、导航和精确结论回溯", async ({ page }) => {
+  const evolution = graphFixture();
+  const task = {
+    id: evolution.taskId,
+    title: evolution.goal.objective,
+    description: "",
+    status: evolution.status,
+    priority: "medium",
+    tags: [],
+    createdAt: graphFixtureTime,
+    evolution,
+  };
+  await page.addInitScript((sample) => sessionStorage.setItem("u-task-guest-tasks", JSON.stringify([sample])), task);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`/tasks/${task.id}`);
+  const opener = page.getByRole("button", { name: "展开演进图" });
+  await opener.click();
+  const dialog = page.getByRole("dialog", { name: "全屏演进画布" });
+  await expect(dialog).toBeVisible();
+  const world = dialog.locator(".task-tree-canvas-world");
+  const transform = () => world.evaluate((element) => getComputedStyle(element).transform);
+  await dialog.getByRole("button", { name: "适应画布" }).click();
+  const fitted = await transform();
+  const viewport = dialog.getByRole("region", { name: "演进画布视口" });
+  const bounds = (await viewport.boundingBox())!;
+  await page.mouse.move(bounds.x + 15, bounds.y + 110);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + 140, bounds.y + 170, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(transform).not.toBe(fitted);
+  const zoom = dialog.getByLabel("缩放比例");
+  const oldZoom = await zoom.textContent();
+  await page.mouse.wheel(0, -150);
+  await expect(zoom).not.toHaveText(oldZoom!);
+  await viewport.press("0");
+  await expect.poll(transform).toBe(fitted);
+  await dialog.locator(".task-tree-minimap svg").click({ position: { x: 55, y: 70 } });
+  await expect.poll(transform).not.toBe(fitted);
+  await dialog.getByRole("combobox", { name: "画布分支" }).selectOption("b");
+  await expect(dialog.getByRole("combobox", { name: "画布分支" })).toHaveValue("b");
+  const date = dialog.getByRole("combobox", { name: "按日期定位" });
+  await date.selectOption({ index: 1 });
+  await expect(dialog.getByRole("complementary", { name: "画布节点详情" })).toContainText("撤回采纳");
+  await dialog.getByRole("button", { name: "定位来源结论" }).click();
+  await expect(dialog.locator("[data-traced]")).toHaveAttribute("data-source-event", "ra");
+  await expect(dialog.locator("[data-traced]")).toHaveAttribute("data-target-event", "m2");
+  await dialog.getByRole("button", { name: "返回采纳记录" }).click();
+  await expect(dialog.getByRole("complementary", { name: "画布节点详情" })).toContainText("补充关联方法");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dialog.getByRole("button", { name: "回到最新" }).click();
+  await expect(dialog.getByRole("complementary", { name: "画布节点详情" })).toContainText("撤回采纳");
+  expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  const touch = await page.context().newCDPSession(page);
+  const mobile = (await viewport.boundingBox())!;
+  const mid = Math.round(mobile.x + mobile.width / 2);
+  const y = Math.round(mobile.y + mobile.height / 2);
+  const mobileZoom = await zoom.textContent();
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [
+      { x: mid - 25, y, id: 1 },
+      { x: mid + 25, y, id: 2 },
+    ],
+  });
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchMove",
+    touchPoints: [
+      { x: mid - 48, y, id: 1 },
+      { x: mid + 48, y, id: 2 },
+    ],
+  });
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await touch.detach();
+  await expect(zoom).not.toHaveText(mobileZoom!);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+});
+
+test("采纳回溯同时展示来源与目标，减少动态效果时保留路径高亮", async ({ page }) => {
+  const evolution = graphFixture();
+  const task = {
+    id: evolution.taskId,
+    title: evolution.goal.objective,
+    description: "",
+    status: evolution.status,
+    priority: "medium",
+    tags: [],
+    createdAt: graphFixtureTime,
+    evolution,
+  };
+  await page.addInitScript((sample) => sessionStorage.setItem("u-task-guest-tasks", JSON.stringify([sample])), task);
+  await page.goto(`/tasks/${task.id}`);
+  const graph = page.getByRole("region", { name: "演进记录", exact: true });
+  const branch = graph.locator('[data-edge-kind="branch"][data-target-event="ra2"] + .task-tree-edge-hit');
+  // A vertical SVG path has a zero-width bounding box. Hit its painted center.
+  await graph.scrollIntoViewIfNeeded();
+  const center = await branch.evaluate((element) => {
+    const path = element as SVGPathElement;
+    const point = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM()!);
+    return { x: point.x, y: point.y };
+  });
+  await page.mouse.click(center.x, center.y);
+  await expect(graph.getByRole("combobox", { name: "突出分支" })).toHaveValue("a");
+  await graph.getByRole("button", { name: "聚焦Markdown 方案" }).click();
+  await graph.locator('[data-event-node="m1"] .task-tree-node-hit').click();
+  await expect(graph.locator("[data-traced]")).toHaveAttribute("data-target-event", "m1");
+  await expect
+    .poll(() =>
+      graph.evaluate((element) => {
+        const top = element.querySelector(".task-tree-labels")!.getBoundingClientRect().bottom;
+        const bottom = element.querySelector(".task-evolution-graph-scroll")!.getBoundingClientRect().bottom;
+        return ["ra", "m1"].every((id) => {
+          const bounds = element.querySelector(`[data-event-node="${id}"]`)!.getBoundingClientRect();
+          return bounds.top >= top && bounds.bottom <= bottom;
+        });
+      }),
+    )
+    .toBe(true);
+  await expect(graph.locator(".task-tree-trace")).toHaveCSS("animation-name", "task-tree-flow");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await graph.getByRole("button", { name: "定位来源结论" }).click();
+  await expect(graph.locator(".task-tree-trace")).toHaveCSS("animation-name", "none");
+  await expect(graph.locator("[data-traced]")).toHaveAttribute("data-source-event", "ra");
+  await graph.getByRole("button", { name: "返回采纳记录" }).click();
+  await expect(graph.getByRole("button", { name: /纳入主线.*先确定组织方式/ })).toBeFocused();
+});
 
 async function graphBounds(scroll: Locator) {
   return scroll.evaluate((element) => {
@@ -31,6 +160,8 @@ test("少量分支在详情与工作台中完整展示且不产生横向滚动",
   const bounds = await graphBounds(previewScroll);
   expect(bounds.copyLeft + bounds.copyWidth).toBeLessThanOrEqual(bounds.width + 1);
   await page.screenshot({ path: testInfo.outputPath("workbench-preview.png") });
+  await preview.getByRole("button", { name: "展开演进图" }).click();
+  await expect(page.getByRole("dialog", { name: "全屏演进画布" })).toBeVisible();
 });
 
 test("多分支横向浏览保持正文位置，分支聚焦定位最新活动", async ({ page }, testInfo) => {

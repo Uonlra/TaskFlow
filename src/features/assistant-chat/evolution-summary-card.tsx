@@ -17,6 +17,19 @@ import { focusedTaskIdSchema } from "./task-focus";
 import { taskReferencePattern, type AssistantTaskReference } from "./task-references";
 
 const previewEventCount = 4;
+const eventFilters = {
+  all: "全部记录",
+  progress: "进展",
+  result: "提交成果",
+  decision: "采纳与撤回",
+} as const;
+
+type EventFilter = keyof typeof eventFilters;
+
+function eventCategory(kind: EvolutionSummaryCardData["events"][number]["kind"]): Exclude<EventFilter, "all"> {
+  if (kind === "mainline" || kind === "branch") return "progress";
+  return kind === "result" ? "result" : "decision";
+}
 
 export type EvolutionFollowUpAction = "followUp" | "editScope" | "compare";
 export const EvolutionFollowUpContext = createContext<{
@@ -60,6 +73,7 @@ function EvolutionTimeline({
 }) {
   const id = useId();
   const [expanded, setExpanded] = useState(false);
+  const [eventFilter, setEventFilter] = useState<EventFilter>("all");
   const followUp = useContext(EvolutionFollowUpContext);
   const threadRunning = useAuiState(({ thread }) => thread.isRunning);
   const taskId = focusedTaskIdSchema.safeParse(
@@ -68,11 +82,19 @@ function EvolutionTimeline({
   const dateFormatter = useMemo(() => evolutionDateFormatter(data.timeZone), [data.timeZone]);
   const isBranchCard = data.query ? data.query.scope?.type === "branch" : /^分支 \d+ · /.test(data.line);
   const events = useMemo(
-    () => data.events.toReversed().sort((left, right) => right.occurredAt.localeCompare(left.occurredAt)),
+    () => data.events.toReversed().sort((left, right) => Date.parse(right.occurredAt) - Date.parse(left.occurredAt)),
     [data.events],
   );
-  const hiddenCount = Math.max(0, events.length - previewEventCount);
-  const visibleEvents = expanded ? events : events.slice(0, previewEventCount);
+  const counts = { all: events.length, progress: 0, result: 0, decision: 0 };
+  for (const event of events) counts[eventCategory(event.kind)]++;
+  const availableFilters = (Object.keys(eventFilters) as EventFilter[]).filter(
+    (filter) => counts[filter] > 0 || filter === eventFilter,
+  );
+  const filteredEvents =
+    eventFilter === "all" ? events : events.filter(({ kind }) => eventCategory(kind) === eventFilter);
+  const hiddenCount = Math.max(0, filteredEvents.length - previewEventCount);
+  const visibleEvents = expanded ? filteredEvents : filteredEvents.slice(0, previewEventCount);
+  const scope = data.query?.scope;
 
   return (
     <section className={styles.card} aria-labelledby={`${id}-heading`}>
@@ -94,10 +116,40 @@ function EvolutionTimeline({
           </div>
         </dl>
         <p className={styles.timeZone}>时区 {data.timeZone}</p>
+        {taskId && (
+          <Link
+            className={styles.sourceLink}
+            href={buildTaskEvolutionHref(taskId, { branchId: scope?.type === "branch" ? scope.branchId : undefined })}
+            target="_blank"
+            rel="noopener noreferrer"
+            prefetch={false}
+          >
+            {scope?.type === "branch" ? "打开分支演进" : "打开任务演进"}
+          </Link>
+        )}
       </header>
 
       {events.length > 0 ? (
         <div className={styles.body}>
+          {availableFilters.length > 2 && (
+            <div className={styles.eventFilter}>
+              <label htmlFor={`${id}-event-filter`}>筛选摘要记录</label>
+              <select
+                id={`${id}-event-filter`}
+                value={eventFilter}
+                onChange={(event) => {
+                  setEventFilter(event.currentTarget.value as EventFilter);
+                  setExpanded(false);
+                }}
+              >
+                {availableFilters.map((filter) => (
+                  <option key={filter} value={filter}>
+                    {eventFilters[filter]}（{counts[filter]}）
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           {hiddenCount > 0 && (
             <button
               className={styles.toggle}
@@ -139,6 +191,7 @@ function EvolutionTimeline({
               );
             })}
           </ol>
+          {filteredEvents.length === 0 && <p className={styles.feedback}>摘要中没有这类记录。</p>}
           {data.totalEvents > events.length && (
             <p className={styles.feedback}>本次摘要包含 {events.length} 条记录。可缩小日期或分支范围查找其余记录。</p>
           )}
