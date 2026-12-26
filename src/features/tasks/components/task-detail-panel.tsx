@@ -14,18 +14,23 @@ import {
   TaskDetailTags,
 } from "@/features/tasks/components/task-detail-sections";
 import { taskEditValues, type TaskFormValues } from "@/features/tasks/schemas/task-schema";
-import type { Task } from "@/features/tasks/types/task.types";
+import type { Task, TaskListItem } from "@/features/tasks/types/task.types";
 import { TaskWorkbenchExploration } from "./task-workbench-exploration";
 import { TaskEvolutionGraph } from "./task-evolution-graph";
 import { TaskOriginLink } from "./task-origin-link";
+import { taskDetailFromListHref } from "@/features/tasks/utils/task-list-navigation";
 
 type TaskDetailPanelProps = {
-  task: Task | null;
+  task: TaskListItem | null;
   onUpdateTask: (id: string, values: TaskFormValues) => void | Promise<void>;
   onUpdateStatus: (id: string, status: Task["status"]) => void | Promise<void>;
   onDeleteTask: (id: string) => void | Promise<void>;
   onClose?: () => void;
+  listQuery?: string;
+  onNavigateToTask?: (task: Task) => void;
   initiallyOpenRelations?: boolean;
+  detailError?: string | null;
+  onRetryDetail?: () => void;
 };
 
 type TaskDetailTab = "details" | "activity";
@@ -36,7 +41,11 @@ export function TaskDetailPanel({
   onUpdateStatus,
   onDeleteTask,
   onClose,
+  listQuery,
+  onNavigateToTask,
   initiallyOpenRelations = false,
+  detailError,
+  onRetryDetail,
 }: TaskDetailPanelProps) {
   const [activeTab, setActiveTab] = useState<TaskDetailTab>("details");
   const detailsTabRef = useRef<HTMLButtonElement | null>(null);
@@ -55,6 +64,8 @@ export function TaskDetailPanel({
   }
 
   const activityItems = buildTaskActivity(task);
+  const hasEvolution = Boolean(task.evolution || task.hasEvolution);
+  const needsDetails = hasEvolution && !task.evolution;
 
   const handleTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, currentTab: TaskDetailTab) => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
@@ -129,6 +140,17 @@ export function TaskDetailPanel({
         ) : null}
       </header>
 
+      {needsDetails ? (
+        <div className="task-detail-panel__load-status" role={detailError ? "alert" : "status"}>
+          <p>{detailError ? `暂时无法显示完整任务详情。${detailError}` : "正在读取任务演进详情…"}</p>
+          {detailError && onRetryDetail ? (
+            <button type="button" className="tesla-action tesla-action--secondary" onClick={onRetryDetail}>
+              重试详情
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       <div
         hidden={activeTab !== "details"}
         id="task-detail-panel-details"
@@ -142,21 +164,27 @@ export function TaskDetailPanel({
             task={task}
             showTimestamps={false}
             onStatusClick={
-              task.evolution ? undefined : () => void onUpdateStatus(task.id, task.status === "done" ? "todo" : "done")
+              hasEvolution ? undefined : () => void onUpdateStatus(task.id, task.status === "done" ? "todo" : "done")
             }
           />
           <div className="task-detail-panel__primary-actions">
-            <TaskFormDialog
-              lockGoalAndStatus={Boolean(task.evolution)}
-              onSubmitTask={(values) => onUpdateTask(task.id, values)}
-              initialValues={taskEditValues(task)}
-              triggerLabel="编辑"
-              dialogEyebrow="编辑任务"
-              dialogTitle="调整这条任务"
-              submitLabel="保存修改"
-            />
-            <Link className="task-detail-panel__exploration-link" href={`/tasks/${encodeURIComponent(task.id)}`}>
-              {task.evolution ? (task.status === "done" ? "前往详情重新打开" : "前往详情验收") : "打开完整详情"}
+            {!needsDetails ? (
+              <TaskFormDialog
+                lockGoalAndStatus={hasEvolution}
+                onSubmitTask={(values) => onUpdateTask(task.id, values)}
+                initialValues={taskEditValues(task)}
+                triggerLabel="编辑"
+                dialogEyebrow="编辑任务"
+                dialogTitle="调整这条任务"
+                submitLabel="保存修改"
+              />
+            ) : null}
+            <Link
+              className="task-detail-panel__exploration-link"
+              href={taskDetailFromListHref(task.id, listQuery)}
+              onNavigate={() => onNavigateToTask?.(task)}
+            >
+              {hasEvolution ? (task.status === "done" ? "前往详情重新打开" : "前往详情验收") : "打开完整详情"}
             </Link>
           </div>
         </section>
@@ -211,17 +239,19 @@ export function TaskDetailPanel({
         </section>
       ) : null}
 
-      <footer className="task-detail-panel__actions">
-        <ConfirmDialog
-          triggerLabel="删除"
-          title="确认删除这条任务？"
-          description="删除后会从当前任务本与浏览器本地存储中移除，无法恢复。"
-          confirmLabel="确认删除"
-          confirmTone="danger"
-          onConfirm={() => onDeleteTask(task.id)}
-          triggerClassName="tesla-action tesla-action--danger"
-        />
-      </footer>
+      {!needsDetails ? (
+        <footer className="task-detail-panel__actions">
+          <ConfirmDialog
+            triggerLabel="删除"
+            title="确认删除这条任务？"
+            description="删除后会从当前任务本与浏览器本地存储中移除，无法恢复。"
+            confirmLabel="确认删除"
+            confirmTone="danger"
+            onConfirm={() => onDeleteTask(task.id)}
+            triggerClassName="tesla-action tesla-action--danger"
+          />
+        </footer>
+      ) : null}
     </aside>
   );
 }

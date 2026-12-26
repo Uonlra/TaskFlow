@@ -23,17 +23,19 @@ vi.mock("@/shared/lib/appwrite/request", () => ({
 }));
 
 import {
-  buildTaskPageQueries,
+  buildTaskPageQueryGroups,
   buildTaskSearchText,
   listTasksByDueRange,
   listTasksForDashboard,
   updateTask,
   listTasks,
+  listTasksPage,
   listSyncTasksPage,
   getTask,
   deleteTask,
 } from "@/shared/lib/appwrite/tasks";
 import { appwriteTaskRowSchema } from "@/shared/lib/appwrite/schemas/task-row.schema";
+import { DEFAULT_TASK_FILTERS } from "@/features/tasks/utils/task-list-query";
 
 const syncRow = (id: string, deletedAt?: string) => ({
   $id: id,
@@ -47,6 +49,31 @@ const syncRow = (id: string, deletedAt?: string) => ({
 });
 describe("同步删除和完整分页", () => {
   beforeEach(() => mocks.appwriteFetch.mockReset());
+  it("按工作区统计高优先待办，不受页面搜索和分页限制", async () => {
+    mocks.appwriteFetch
+      .mockResolvedValueOnce({ total: 9, rows: [syncRow("any")] })
+      .mockResolvedValueOnce({ total: 3, rows: [{ ...syncRow("done"), status: "done" }] })
+      .mockResolvedValueOnce({ total: 2, rows: [{ ...syncRow("high"), priority: "high" }] })
+      .mockResolvedValueOnce({ total: 0, rows: [] })
+      .mockResolvedValueOnce({ total: 0, rows: [] });
+
+    const page = await listTasksPage("secret", { ...DEFAULT_TASK_FILTERS, query: "不存在" });
+
+    expect(page).toMatchObject({
+      tasks: [],
+      total: 0,
+      categoryCounts: { all: 9, active: 6, done: 3, activeHigh: 2, near: 0 },
+    });
+    expect(mocks.appwriteFetch).toHaveBeenCalledTimes(5);
+    expect(mocks.appwriteFetch.mock.calls[2][0].searchParams.queries).toEqual(
+      expect.arrayContaining([
+        '{"method":"notEqual","attribute":"status","values":["done"]}',
+        '{"method":"equal","attribute":"priority","values":["high"]}',
+        '{"method":"isNull","attribute":"deletedAt"}',
+      ]),
+    );
+    expect(mocks.appwriteFetch.mock.calls[2][0].searchParams.queries.join()).not.toContain("searchText");
+  });
   it("普通列表跨游标读取全部页，且每页隐藏软删除记录", async () => {
     mocks.appwriteFetch
       .mockResolvedValueOnce({ rows: Array.from({ length: 100 }, (_, i) => syncRow(`task-${i}`)) })
@@ -206,83 +233,38 @@ describe("Appwrite task response schema", () => {
   });
 });
 
-describe("buildTaskPageQueries", () => {
-  it("在分页前按创建时间与任务 ID 稳定升序", () => {
-    const queries = buildTaskPageQueries({
-      query: "",
-      tag: "",
-      status: "active",
-      priority: "all",
-      due: "",
-      risk: "",
-      date: "",
-      range: "",
-      sort: "created_asc",
-    });
+describe("buildTaskPageQueryGroups", () => {
+  it("日期范围优先于临近筛选，排序以 ID 打破同一创建时间的平局", () => {
+    const [queries] = buildTaskPageQueryGroups(
+      {
+        ...DEFAULT_TASK_FILTERS,
+        date: "2026-08-10",
+        due: "near",
+        priority: "high",
+        sort: "created_desc",
+      },
+      "2026-08-17",
+    );
 
-    expect(queries).toEqual([
-      '{"method":"notEqual","attribute":"status","values":["done"]}',
-      '{"method":"orderAsc","attribute":"$createdAt"}',
-      '{"method":"orderAsc","attribute":"$id"}',
+    expect(queries.map((query) => JSON.parse(query))).toEqual([
+      { method: "notEqual", attribute: "status", values: ["done"] },
+      { method: "equal", attribute: "priority", values: ["high"] },
+      {
+        method: "and",
+        values: [
+          { method: "greaterThanEqual", attribute: "dueDate", values: ["2026-08-10T00:00:00.000Z"] },
+          { method: "lessThan", attribute: "dueDate", values: ["2026-08-11T00:00:00.000Z"] },
+        ],
+      },
+      { method: "orderDesc", attribute: "$createdAt" },
+      { method: "orderAsc", attribute: "$id" },
     ]);
   });
 
-  it("将可下沉的状态、优先级、日期范围和排序映射为 Appwrite queries", () => {
-    const queries = buildTaskPageQueries({
-      query: "",
-      tag: "",
-      status: "active",
-      priority: "high",
-      due: "",
-      risk: "",
-      date: "2026-08-10",
-      range: "",
-      sort: "created_desc",
-    });
-
-    expect(queries).toEqual([
-      '{"method":"notEqual","attribute":"status","values":["done"]}',
-      '{"method":"equal","attribute":"priority","values":["high"]}',
-      '{"method":"greaterThanEqual","attribute":"dueDate","values":["2026-08-10T00:00:00.000Z"]}',
-      '{"method":"lessThan","attribute":"dueDate","values":["2026-08-11T00:00:00.000Z"]}',
-      '{"method":"orderDesc","attribute":"$createdAt"}',
-    ]);
-  });
-
-  it("将任务和标签搜索映射到统一的 Fulltext 字段", () => {
-    const queries = buildTaskPageQueries({
-      query: "项目复盘",
-      tag: "工作",
-      status: "all",
-      priority: "all",
-      due: "",
-      risk: "",
-      date: "",
-      range: "",
-      sort: "created_desc",
-    });
-
-    expect(queries).toContain('{"method":"search","attribute":"searchText","values":["项目复盘"]}');
-    expect(queries).toContain('{"method":"search","attribute":"searchText","values":["工作"]}');
-  });
-
-  it("将临近截止定义为今天到三天后，并排除已完成任务", () => {
-    const queries = buildTaskPageQueries({
-      query: "",
-      tag: "",
-      status: "all",
-      priority: "all",
-      due: "near",
-      risk: "",
-      date: "",
-      range: "",
-      sort: "due_asc",
-    });
-
-    expect(queries).toContain('{"method":"notEqual","attribute":"status","values":["done"]}');
-    expect(queries).toContain('{"method":"orderAsc","attribute":"dueDate"}');
-    expect(queries.filter((query) => query.includes('"method":"greaterThanEqual"')).length).toBe(1);
-    expect(queries.filter((query) => query.includes('"method":"lessThan"')).length).toBe(1);
+  it("优先级排序依次读取高、中、低三个不重叠的任务组", () => {
+    const groups = buildTaskPageQueryGroups({ ...DEFAULT_TASK_FILTERS, sort: "priority_desc" });
+    expect(groups.map((queries) => JSON.parse(queries[1]).values[0])).toEqual(["high", "medium", "low"]);
+    expect(groups.every((queries) => queries.at(-1) === '{"method":"orderAsc","attribute":"$id"}')).toBe(true);
   });
 });
 

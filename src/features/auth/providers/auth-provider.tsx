@@ -17,7 +17,7 @@ type AuthContextValue = {
   isProfileLoading: boolean;
   isConfigured: boolean;
   isAuthenticated: boolean;
-  applyAuthEnvelope: (envelope: AuthEnvelope) => void;
+  applyAuthEnvelope: (envelope: AuthEnvelope) => Promise<void>;
   signOut: () => Promise<void>;
   saveProfile: (values: ProfileFormValues) => Promise<Profile | null>;
 };
@@ -58,11 +58,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         if (isDesktopRuntime()) {
           const stored = await readDesktopAuthEnvelope();
-          await syncTasks(stored?.user.id);
-          if (!mounted || !stored) return;
-          setSession(stored.session ?? null);
-          setUser(stored.user);
-          setProfile(stored.profile);
+          if (!mounted) return;
+          setSession(stored?.session ?? null);
+          setUser(stored?.user ?? null);
+          setProfile(stored?.profile ?? null);
+          void syncTasks(stored?.user.id);
           return;
         }
         const response = await apiFetch("/api/auth/me", { cache: "no-store", signal: controller.signal });
@@ -110,13 +110,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isProfileLoading,
       isConfigured: hasAppwritePublicEnv,
       isAuthenticated: Boolean(user),
-      applyAuthEnvelope: (envelope) => {
+      applyAuthEnvelope: async (envelope) => {
+        await getDesktopBridge()?.auth.set(envelope);
         setSession(envelope.session ?? null);
         setUser(envelope.user);
         setProfile(envelope.profile);
-        void getDesktopBridge()
-          ?.auth.set(envelope)
-          .catch(() => undefined);
       },
       signOut: async () => {
         if (isDesktopRuntime()) {

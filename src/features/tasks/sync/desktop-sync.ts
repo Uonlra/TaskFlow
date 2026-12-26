@@ -2,8 +2,13 @@ import { mergeTaskSnapshots, sameTaskContent } from "./task-sync-merge";
 import { hasSyncVersion as hasVersion, isSyncTask as isTask, isSyncDownloadIssue } from "./task-sync-record";
 import type { Task } from "@/features/tasks/types/task.types";
 import { ApiRequestError, requestJson } from "@/shared/lib/api/client";
-import { getDesktopBridge, type DesktopSyncOperation } from "@/shared/lib/desktop/bridge";
+import {
+  getDesktopBridge,
+  type DesktopSyncAcknowledgement,
+  type DesktopSyncOperation,
+} from "@/shared/lib/desktop/bridge";
 import { orderTaskTransfers } from "@/features/tasks/utils/task-transfer-order";
+import { sameTaskBackupContent } from "@/features/tasks/utils/task-backup";
 import type { SyncDownloadIssue, TaskSyncFailureCode } from "@/features/tasks/types/task-sync.types";
 
 type DesktopSyncResult = {
@@ -145,11 +150,13 @@ async function runDesktopSyncQueue(accountId: string) {
       // Older servers strip unknown task fields. They reject this operation before acknowledging a lost date.
       body: {
         operations: operations.map((op) =>
-          op.baseUpdatedAt !== undefined
-            ? { ...op, operation: op.operation === "delete" ? "checkedDelete" : "checkedUpsert" }
-            : op.operation === "upsert" && op.payload && typeof op.payload === "object" && "plannedDate" in op.payload
-              ? { ...op, operation: "upsertWithPlan" }
-              : op,
+          op.restoredFromBackup
+            ? { ...op, operation: op.operation === "delete" ? "checkedRestoreDelete" : "checkedRestore" }
+            : op.baseUpdatedAt !== undefined
+              ? { ...op, operation: op.operation === "delete" ? "checkedDelete" : "checkedUpsert" }
+              : op.operation === "upsert" && op.payload && typeof op.payload === "object" && "plannedDate" in op.payload
+                ? { ...op, operation: "upsertWithPlan" }
+                : op,
         ),
       },
     });
@@ -163,7 +170,7 @@ async function runDesktopSyncQueue(accountId: string) {
     if (typeof result?.operationId !== "string") continue;
     resultByOperationId.set(result.operationId, resultByOperationId.has(result.operationId) ? null : result);
   }
-  const acknowledged: Array<{ operationId: string; submitted?: Task }> = [];
+  const acknowledged: DesktopSyncAcknowledgement[] = [];
   const failures: Array<{ operationId: string; message?: string; code?: TaskSyncFailureCode; remote?: Task }> = [];
   const remoteTasks: Task[] = [];
 
@@ -216,6 +223,7 @@ async function runDesktopSyncQueue(accountId: string) {
     acknowledged.push({
       operationId: operation.operationId,
       ...(operation.baseUpdatedAt !== undefined && isTask(operation.payload) ? { submitted: operation.payload } : {}),
+      ...(operation.restoredFromBackup ? { restoredFromBackup: true } : {}),
     });
     if (result.task && isTask(result.task)) remoteTasks.push(result.task);
   }
@@ -274,6 +282,7 @@ function matchesSnapshot(operation: DesktopSyncOperation, remote: Task, status: 
   if (!isTask(local) || local.id !== remote.id || Boolean(remote.deletedAt) !== (operation.operation === "delete"))
     return false;
   if (status !== "stale" && (status === "deleted") !== Boolean(remote.deletedAt)) return false;
+  if (operation.restoredFromBackup) return sameTaskBackupContent(local, remote);
   if (sameTaskContent(local, remote)) return true;
   // A merge may include unrelated remote edits, but must include every local change.
   if (status !== "applied" || !operation.base) return false;

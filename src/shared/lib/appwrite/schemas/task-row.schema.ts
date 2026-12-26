@@ -29,6 +29,26 @@ export const appwriteRowsListSchema = z.object({
   total: z.number().int().nonnegative().optional(),
 });
 
+export const appwriteTaskSearchRowSchema = appwriteTaskRowSchema.pick({
+  $id: true,
+  $createdAt: true,
+  $updatedAt: true,
+  title: true,
+  taskName: true,
+  description: true,
+  status: true,
+  priority: true,
+  tags: true,
+  dueDate: true,
+});
+
+export const appwriteTaskSummaryRowSchema = appwriteTaskSearchRowSchema.extend({
+  plannedDate: appwriteTaskRowSchema.shape.plannedDate,
+  completedAt: appwriteTaskRowSchema.shape.completedAt,
+});
+
+export type AppwriteTaskSummaryRow = z.infer<typeof appwriteTaskSummaryRowSchema>;
+
 export type AppwriteTaskRow = z.infer<typeof appwriteTaskRowSchema>;
 
 export type AppwriteRowsList = z.infer<typeof appwriteRowsListSchema>;

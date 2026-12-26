@@ -10,7 +10,6 @@ const mocks = vi.hoisted(() => ({
   getCurrentAuthEnvelope: vi.fn(),
   listTasks: vi.fn(),
   listTasksPage: vi.fn(),
-  canUseAppwriteTaskPage: vi.fn(),
   createTask: vi.fn(),
   getTask: vi.fn(),
 }));
@@ -34,7 +33,6 @@ vi.mock("@/shared/lib/appwrite/server", () => ({
 vi.mock("@/shared/lib/appwrite/tasks", () => ({
   listTasks: mocks.listTasks,
   listTasksPage: mocks.listTasksPage,
-  canUseAppwriteTaskPage: mocks.canUseAppwriteTaskPage,
   createTask: mocks.createTask,
   getTask: mocks.getTask,
 }));
@@ -51,7 +49,6 @@ const authEnvelope = {
 describe("/api/tasks", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.canUseAppwriteTaskPage.mockReturnValue(true);
   });
 
   it("GET 未登录时返回 401", async () => {
@@ -145,39 +142,29 @@ describe("/api/tasks", () => {
       1,
       1,
       request,
+      undefined,
     );
     expect(mocks.listTasks).not.toHaveBeenCalled();
   });
 
-  it("无法安全下沉的标签筛选保留内存回退", async () => {
-    mocks.canUseAppwriteTaskPage.mockReturnValue(false);
-    mocks.listTasks.mockResolvedValue([
-      {
-        id: "tagged-1",
-        title: "带标签",
-        description: "",
-        status: "todo",
-        priority: "low",
-        tags: ["工作"],
-        createdAt: "2026-08-01",
-      },
-      {
-        id: "other-1",
-        title: "其他",
-        description: "",
-        status: "todo",
-        priority: "low",
-        tags: [],
-        createdAt: "2026-08-02",
-      },
-    ]);
-
-    const request = new NextRequest("http://localhost/api/tasks?tag=工作&page=1&limit=10");
+  it("优先级、风险和标签组合走分页服务并传递客户端日期", async () => {
+    mocks.listTasksPage.mockResolvedValue({ tasks: [{ id: "tagged-1" }], total: 1 });
+    const request = new NextRequest(
+      "http://localhost/api/tasks?tag=工作&sort=priority_desc&risk=high&page=1&limit=10&asOf=2026-08-15",
+    );
     const response = await GET(request);
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ tasks: [{ id: "tagged-1" }], total: 1 });
-    expect(mocks.listTasksPage).not.toHaveBeenCalled();
+    expect(mocks.listTasksPage).toHaveBeenCalledWith(
+      "session-secret",
+      expect.objectContaining({ tag: "工作", sort: "priority_desc", risk: "high" }),
+      1,
+      10,
+      request,
+      "2026-08-15",
+    );
+    expect(mocks.listTasks).not.toHaveBeenCalled();
   });
 });
 

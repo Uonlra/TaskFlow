@@ -44,18 +44,14 @@ export function LoginForm() {
   const email = useWatch({ control, name: "email" });
   const accountStatus = useAuthAccountLookup(email);
 
-  async function syncAndContinue(accountId: string) {
+  async function migrateAndContinue(accountId: string) {
     setRetrying(true);
     try {
-      await useTaskStore.getState().syncTasks(accountId);
-      const { error: syncError } = useTaskStore.getState();
-      if (syncError) {
-        setError(`账号已登录，任务暂时未能同步。 ${syncError}`);
-        return;
-      }
+      if (!isDesktop) await useTaskStore.getState().migrateGuestTasksForAccount(accountId);
       window.location.replace(nextPath);
-    } catch {
-      setError("账号已登录，任务暂时未能同步。请重试。");
+    } catch (cause) {
+      const reason = cause instanceof Error ? cause.message : "请稍后重试。";
+      setError(`账号已登录，访客任务暂时未能迁移。 ${reason}`);
     } finally {
       setRetrying(false);
     }
@@ -74,9 +70,9 @@ export function LoginForm() {
       const payload = await response.json().catch(() => null);
       if (!response.ok) throw new Error(payload?.message || "登录失败，请稍后再试。");
       if (!isAuthEnvelope(payload)) throw new Error("登录状态未能确认，请重试。");
-      applyAuthEnvelope(payload);
+      await applyAuthEnvelope(payload);
       setSignedInAccount(payload.user.id);
-      await syncAndContinue(payload.user.id);
+      await migrateAndContinue(payload.user.id);
     } catch (cause) {
       const message =
         cause instanceof Error && !(cause instanceof TypeError) ? cause.message : "连接失败，请检查网络后重试。";
@@ -156,11 +152,11 @@ export function LoginForm() {
             <button
               className="auth-submit"
               type="button"
-              onClick={() => void syncAndContinue(signedInAccount)}
+              onClick={() => void migrateAndContinue(signedInAccount)}
               disabled={retrying || isSubmitting}
               aria-busy={retrying}
             >
-              {retrying ? "正在同步…" : "重试同步"}
+              {retrying ? "正在迁移…" : "重试迁移"}
             </button>
             <a href={nextPath}>进入工作台</a>
           </>

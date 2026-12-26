@@ -136,9 +136,10 @@ function SettingsHelp({ isDesktop }: { isDesktop: boolean }) {
   return (
     <div className="settings-card settings-help">
       <details open>
-        <summary>如何备份与导入任务？</summary>
+        <summary>如何备份与还原任务？</summary>
         <p>
-          在「工作区与数据」中导出任务 JSON。在任务页选择「导入任务」可从备份追加任务。重复导入同一文件会创建重复任务。
+          在「工作区与数据」中导出任务 JSON。在任务页选择「还原备份」可保留原始任务 ID、创建时间和完成时间，已有同 ID
+          的任务会跳过或提示冲突。选择「导入副本」会创建新任务，也可用于缺少原始信息的旧版备份。
         </p>
         <Link href="/tasks">前往任务页</Link>
       </details>

@@ -1,5 +1,14 @@
 import { expect, test } from "@playwright/test";
 
+const emptyTaskPage = {
+  tasks: [],
+  total: 0,
+  page: 1,
+  pageSize: 50,
+  hasNext: false,
+  categoryCounts: { near: 0, active: 0, done: 0, all: 0, activeHigh: 0 },
+};
+
 test.describe("登录表单", () => {
   test.beforeEach(async ({ page }) => {
     await page.route("**/api/auth/lookup?**", (route) => route.fulfill({ json: { status: "registered" } }));
@@ -37,20 +46,30 @@ test.describe("登录表单", () => {
     await expect(page.getByRole("main").getByText("邮箱或密码不正确。", { exact: true })).toBeVisible();
   });
 
-  test("登录成功并完成任务同步后自动返回原页面", async ({ page }) => {
-    await page.route("**/api/auth/login", (route) =>
-      route.fulfill({
-        json: { user: { id: "demo", name: "Demo" }, profile: { fullName: "Demo" }, session: null },
-      }),
-    );
-    await page.route("**/api/tasks", (route) => route.fulfill({ json: { tasks: [] } }));
+  test("全量任务接口不可用时登录仍返回原页面并读取分页", async ({ page }) => {
+    const envelope = { user: { id: "demo", name: "Demo" }, profile: { fullName: "Demo" }, session: null };
+    await page.route("**/api/auth/login", (route) => route.fulfill({ json: envelope }));
+    await page.route("**/api/auth/me", (route) => route.fulfill({ json: envelope }));
+    let fullReads = 0;
+    await page.route(/\/api\/tasks(?:\?|$)/, (route) => {
+      if (!new URL(route.request().url()).searchParams.has("page")) {
+        fullReads++;
+        return route.fulfill({ status: 503, json: { message: "全量读取不可用" } });
+      }
+      return route.fulfill({ json: emptyTaskPage });
+    });
     await page.goto("/login?next=%2Ftasks%3Fview%3Dlist");
     await page.getByLabel("邮箱", { exact: true }).fill("demo@example.com");
     await page.getByLabel("密码", { exact: true }).fill("password123");
-    const synced = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/tasks");
+    const paged = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === "/api/tasks" && url.searchParams.has("page");
+    });
     await page.getByRole("button", { name: "登录", exact: true }).click();
-    await synced;
+    expect((await paged).ok()).toBe(true);
     await expect(page).toHaveURL(/\/tasks\?view=list$/);
+    await expect(page.getByRole("heading", { name: "还没有任务" })).toBeVisible();
+    expect(fullReads).toBe(0);
   });
 
   test("访客任务保存回执丢失后，可在登录页按原编号重试", async ({ page }) => {
@@ -63,7 +82,12 @@ test.describe("登录表单", () => {
     await page.route("**/api/auth/me", (route) =>
       logins ? route.fulfill({ json: envelope }) : route.fulfill({ status: 401, json: {} }),
     );
-    await page.route("**/api/tasks", (route) => route.fulfill({ json: { tasks: [] } }));
+    let fullReads = 0;
+    await page.route(/\/api\/tasks(?:\?|$)/, (route) => {
+      if (new URL(route.request().url()).searchParams.has("page")) return route.fulfill({ json: emptyTaskPage });
+      fullReads++;
+      return route.fulfill({ status: 503, json: { message: "全量读取不可用" } });
+    });
     const seen: Array<{ guestTaskId: string; accountId: string }> = [];
     const saved = new Map<string, string>();
     await page.route("**/api/tasks/guest-migration", (route) => {
@@ -95,16 +119,18 @@ test.describe("登录表单", () => {
     await page.getByLabel("邮箱", { exact: true }).fill("demo@example.com");
     await page.getByLabel("密码", { exact: true }).fill("password123");
     await page.getByRole("button", { name: "登录", exact: true }).click();
-    const retry = page.getByRole("button", { name: "重试同步" });
+    const retry = page.getByRole("button", { name: "重试迁移" });
     await expect(retry).toBeVisible();
     expect(await page.evaluate((key) => sessionStorage.getItem(key), key)).toContain("guest-task");
     await retry.click();
     await expect(page).toHaveURL(/\/tasks$/);
+    await expect(page.getByRole("heading", { name: "还没有任务" })).toBeVisible();
     expect(seen).toEqual([
       { accountId: "demo", guestTaskId: "guest-task" },
       { accountId: "demo", guestTaskId: "guest-task" },
     ]);
     expect(logins).toBe(1);
+    expect(fullReads).toBe(0);
     expect(saved.size).toBe(1);
     expect(await page.evaluate((key) => sessionStorage.getItem(key), key)).toBeNull();
   });

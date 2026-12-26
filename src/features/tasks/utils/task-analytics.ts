@@ -106,18 +106,16 @@ const priorityLabels: Record<TaskPriority, string> = {
 };
 
 export const taskStatusColors: Record<TaskStatus, string> = {
-  todo: "#9ca3af",
-  in_progress: "#3e6ae1",
-  done: "#10b981",
+  todo: "var(--visual-pending)",
+  in_progress: "var(--visual-active)",
+  done: "var(--visual-completed)",
 };
 
 const priorityColors: Record<TaskPriority, string> = {
-  high: "#ef4444",
-  medium: "#f59e0b",
-  low: "#3e6ae1",
+  high: "var(--visual-urgent)",
+  medium: "var(--visual-caution)",
+  low: "var(--visual-pending)",
 };
-
-const tagColors = ["#3e6ae1", "#10b981", "#8b5cf6", "#f59e0b", "#14b8a6"];
 
 export function buildDashboardStats(tasks: Task[], options: DashboardAnalyticsOptions = {}): DashboardStats {
   const range = options.range ?? "today";
@@ -265,11 +263,11 @@ export function buildTagTop(tasks: Task[], limit = 5): DashboardTagTopItem[] {
   return Array.from(counter.entries())
     .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0], "zh-CN"))
     .slice(0, limit)
-    .map(([tag, count], index) => ({
+    .map(([tag, count]) => ({
       tag,
       count,
       ratio: Math.round((count / maxCount) * 100),
-      color: tagColors[index % tagColors.length],
+      color: "var(--visual-accent)",
     }));
 }
 
@@ -302,9 +300,9 @@ export function buildOverdueRisk(tasks: Task[]): DashboardOverdueRiskItem[] {
   );
 
   return [
-    { level: "high", label: "高风险", count: counts.high, helper: "逾期或高优先级", color: "#ef4444" },
-    { level: "medium", label: "中风险", count: counts.medium, helper: "临近或中优先级", color: "#f59e0b" },
-    { level: "low", label: "低风险", count: counts.low, helper: "3 天内到期", color: "#10b981" },
+    { level: "high", label: "高风险", count: counts.high, helper: "逾期或高优先级", color: priorityColors.high },
+    { level: "medium", label: "中风险", count: counts.medium, helper: "临近或中优先级", color: priorityColors.medium },
+    { level: "low", label: "低风险", count: counts.low, helper: "3 天内到期", color: priorityColors.low },
   ];
 }
 

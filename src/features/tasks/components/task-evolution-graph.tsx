@@ -13,11 +13,15 @@ import {
 import Link from "next/link";
 import {
   ArrowDown,
+  ArrowLeftToLine,
   ArrowRight,
   ArrowUp,
   ChevronDown,
   ChevronsDown,
+  Crosshair,
   GitBranch,
+  GitFork,
+  GitMerge,
   List,
   ListFilter,
   X,
@@ -32,20 +36,13 @@ import {
   EVOLUTION_LANE_WIDTH,
   EVOLUTION_GRAPH_INSET,
   EVOLUTION_PAGE_SIZE,
+  type EvolutionGraphNode,
 } from "@/features/tasks/utils/task-evolution-graph";
 import { describeEvolutionEvent } from "@/features/tasks/utils/task-evolution-presentation";
 import { TaskEvolutionEventDetails } from "./task-evolution-event-details";
 import { formatDateTime } from "./task-detail-sections";
 import { buildTaskEvolutionHref } from "@/features/tasks/utils/task-evolution-navigation";
-
-function branchColor(evolution: TaskEvolution, branchId?: string) {
-  if (!branchId) return "var(--primary)";
-  const index = Math.max(
-    0,
-    evolution.branches.findIndex((branch) => branch.id === branchId),
-  );
-  return `var(--evolution-branch-${index % 4})`;
-}
+import { EvolutionGraphLegend, EvolutionGraphPlot } from "./task-evolution-graph-plot";
 
 type TaskEvolutionGraphProps = {
   evolution: TaskEvolution;
@@ -74,12 +71,27 @@ function TaskEvolutionGraphView({
   const [limit, setLimit] = useState(compact ? 5 : EVOLUTION_PAGE_SIZE);
   const [focusedBranch, setFocusedBranch] = useState("");
   const [hoveredBranch, setHoveredBranch] = useState<string | undefined>();
+  const [branchScroll, setBranchScroll] = useState<"fits" | "start" | "between" | "end">("fits");
   const rowRefs = useRef(new Map<string, HTMLButtonElement>());
   const scrollRef = useRef<HTMLDivElement>(null);
+  const columnHeadRef = useRef<HTMLDivElement>(null);
   const initialFocusRef = useRef<string | undefined>(undefined);
   const headingId = useId();
+  const guideId = useId();
   const inspectorId = useId();
   const inspectorHeadingRef = useRef<HTMLHeadingElement>(null);
+  const branchColors = useMemo(
+    () => new Map(evolution.branches.map((branch, index) => [branch.id, `var(--evolution-branch-${index % 6})`])),
+    [evolution.branches],
+  );
+  function colorForBranch(branchId?: string) {
+    return (branchId && branchColors.get(branchId)) || "var(--evolution-mainline)";
+  }
+  function colorForNode(node: EvolutionGraphNode) {
+    if (node.marker === "withdrawn") return "var(--visual-urgent)";
+    if (node.event.kind === "complete") return "var(--visual-completed)";
+    return colorForBranch(!node.main || node.marker === "fork" || node.marker === "merge" ? node.branchId : undefined);
+  }
   const topology = useMemo(() => buildEvolutionGraph(evolution), [evolution]);
   const allRows = useMemo(() => {
     const rows = buildEvolutionGraphRows(topology, showAll, expanded);
@@ -94,12 +106,42 @@ function TaskEvolutionGraphView({
   );
   const selected = topology.nodes.find((node) => node.event.id === selectedId);
   const selectedDetails = selected ? describeEvolutionEvent(evolution, selected.event) : undefined;
+  const selectedAction = selected?.event.command?.action;
+  const sourceResultId =
+    selectedDetails?.adoption?.resultId ??
+    (selectedAction?.type === "adopt_result" ? selectedAction.resultId : undefined);
+  const sourceResult = sourceResultId ? evolution.results.find((result) => result.id === sourceResultId) : undefined;
+  const sourceNode = sourceResultId ? topology.nodes.find((node) => node.event.id === sourceResultId) : undefined;
   const navigableRows = allRows.filter((row) => row.type === "event");
   const selectedIndex = navigableRows.findIndex((row) => row.id === selectedId);
+  const canScrollBranches = branchScroll !== "fits";
+  useEffect(() => {
+    const scroll = scrollRef.current;
+    if (!scroll) return;
+    const measureOverflow = () => {
+      const maxScroll = scroll.scrollWidth - scroll.clientWidth;
+      if (maxScroll <= 1) setBranchScroll("fits");
+      else if (scroll.scrollLeft <= 1) setBranchScroll("start");
+      else if (scroll.scrollLeft >= maxScroll - 1) setBranchScroll("end");
+      else setBranchScroll("between");
+    };
+    const frame = requestAnimationFrame(measureOverflow);
+    const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measureOverflow);
+    resize?.observe(scroll);
+    scroll.addEventListener("scroll", measureOverflow, { passive: true });
+    if (!resize) window.addEventListener("resize", measureOverflow);
+    return () => {
+      cancelAnimationFrame(frame);
+      resize?.disconnect();
+      scroll.removeEventListener("scroll", measureOverflow);
+      if (!resize) window.removeEventListener("resize", measureOverflow);
+    };
+  }, [graph.width, graph.rows.length]);
+
   const revealLane = useCallback((lane: number) => {
     const scroll = scrollRef.current;
     const record = scroll?.querySelector<HTMLElement>(".task-evolution-graph-record");
-    if (!scroll || !record || !scroll.querySelector("svg")?.getClientRects().length) return;
+    if (!scroll || !record || !scroll.querySelector(".task-evolution-graph-svg")?.getClientRects().length) return;
     const available = record.getBoundingClientRect().left - scroll.getBoundingClientRect().left - scroll.clientLeft;
     const x = EVOLUTION_GRAPH_INSET + lane * EVOLUTION_LANE_WIDTH;
     if (x - scroll.scrollLeft < 14 || x - scroll.scrollLeft > available - 14)
@@ -114,8 +156,9 @@ function TaskEvolutionGraphView({
       const scroll = scrollRef.current;
       if (row && scroll) {
         const bounds = row.getBoundingClientRect();
-        const top = scroll.getBoundingClientRect().top + scroll.clientTop;
-        const bottom = top + scroll.clientHeight;
+        const viewportTop = scroll.getBoundingClientRect().top + scroll.clientTop;
+        const top = viewportTop + (columnHeadRef.current?.offsetHeight ?? 0);
+        const bottom = viewportTop + scroll.clientHeight;
         if (bounds.top < top) scroll.scrollTop += bounds.top - top;
         else if (bounds.bottom > bottom) scroll.scrollTop += bounds.bottom - bottom;
       }
@@ -208,10 +251,7 @@ function TaskEvolutionGraphView({
       <header className="task-evolution-graph-heading">
         <div className="task-evolution-graph-title">
           <h2 id={headingId}>演进记录</h2>
-          <span className="task-evolution-graph-count">
-            {evolution.events.length}
-            <span className="visually-hidden"> 条记录</span>
-          </span>
+          <span className="task-evolution-graph-count">{evolution.events.length} 条记录</span>
         </div>
         <div className="task-evolution-graph-toolbar">
           {evolution.branches.length ? (
@@ -233,13 +273,14 @@ function TaskEvolutionGraphView({
           ) : null}
           <button
             type="button"
-            className="task-evolution-graph-icon-button"
+            className="task-evolution-graph-view-button"
             aria-label={showAll ? "只看关键记录" : `查看全部 ${evolution.events.length} 条记录`}
             title={showAll ? "只看关键记录" : "查看全部记录"}
             aria-pressed={showAll}
             onClick={() => setShowAll((value) => !value)}
           >
             {showAll ? <List size={16} aria-hidden="true" /> : <ListFilter size={16} aria-hidden="true" />}
+            <span>{showAll ? "只看关键" : "查看全部"}</span>
           </button>
         </div>
       </header>
@@ -257,230 +298,175 @@ function TaskEvolutionGraphView({
             { "--graph-width": `${graph.width}px`, "--graph-row-height": `${EVOLUTION_ROW_HEIGHT}px` } as CSSProperties
           }
         >
-          <svg
-            className="task-evolution-graph-svg"
-            width={graph.width}
-            height={graph.height}
-            viewBox={`0 0 ${graph.width} ${graph.height}`}
-            aria-hidden="true"
-            focusable="false"
-          >
-            {graph.paths.map(({ edge, d, continuation }) => {
-              const connectedToSelection = selectedId !== null && (edge.to === selectedId || edge.from === selectedId);
-              const emphasized = connectedToSelection || (highlighted && edge.branchId === highlighted);
-              return (
-                <path
-                  key={edge.id}
-                  d={d}
-                  fill="none"
-                  stroke={branchColor(evolution, edge.branchId)}
-                  strokeWidth={edge.kind === "main" ? 3.5 : emphasized ? 3 : 2.25}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeDasharray={
-                    edge.withdrawn ? "1 5" : edge.kind === "merge" ? "6 4" : continuation ? "3 4" : undefined
-                  }
-                  opacity={connectedToSelection ? 1 : dim(edge.branchId) ? 0.22 : edge.withdrawn ? 0.6 : 1}
-                  data-edge-kind={edge.kind}
-                  data-source-event={edge.from}
-                  data-target-event={edge.to ?? "continuing"}
-                />
-              );
-            })}
-            {graph.rows.map((row, index) => {
-              if (row.type !== "event") return null;
-              const node = row.node;
-              const x = EVOLUTION_GRAPH_INSET + node.lane * EVOLUTION_LANE_WIDTH;
-              const y = (index + 0.5) * EVOLUTION_ROW_HEIGHT;
-              const color = branchColor(evolution, node.main && node.marker !== "merge" ? undefined : node.branchId);
-              const selectedNode = node.event.id === selectedId;
-              const latestNode = node.event.id === latestEventId;
-              const rail = "var(--evolution-rail-surface)";
-              const hollow = node.marker === "paused" || node.marker === "ended" || node.event.kind === "baseline";
-              const dimmed = dim(node.branchId) && !selectedNode;
-              return (
-                <g key={row.id} opacity={dimmed ? 0.3 : 1} data-event-node={row.id} data-marker={node.marker}>
-                  {selectedNode || latestNode ? (
-                    <circle
-                      cx={x}
-                      cy={y}
-                      r={selectedNode ? 13 : 11}
-                      fill={color}
-                      fillOpacity={0.14}
-                      stroke={color}
-                      strokeWidth={selectedNode ? 1.5 : 1}
-                      strokeOpacity={selectedNode ? 1 : 0.45}
-                    />
-                  ) : null}
-                  {node.marker === "fork" ? (
-                    <rect
-                      x={x - 5}
-                      y={y - 5}
-                      width={10}
-                      height={10}
-                      rx={1.5}
-                      transform={`rotate(45 ${x} ${y})`}
-                      fill={color}
-                      stroke={rail}
-                      strokeWidth={1.5}
-                    />
-                  ) : node.marker === "merge" ? (
-                    <rect
-                      x={x - 6.5}
-                      y={y - 6.5}
-                      width={13}
-                      height={13}
-                      rx={2.5}
-                      fill={color}
-                      stroke={rail}
-                      strokeWidth={1.5}
-                    />
-                  ) : (
-                    <circle
-                      cx={x}
-                      cy={y}
-                      r={node.marker === "ended" ? 6.5 : 5.5}
-                      fill={hollow ? rail : color}
-                      stroke={hollow ? color : rail}
-                      strokeWidth={1.5}
-                    />
-                  )}
-                  {node.marker === "paused" ? (
-                    <path d={`M${x - 1.5},${y - 2}v4 M${x + 1.5},${y - 2}v4`} stroke={color} strokeWidth={1} />
-                  ) : null}
-                  {node.marker === "ended" ? (
-                    <path d={`M${x - 2},${y - 2}l4,4 M${x - 2},${y + 2}l4,-4`} stroke={color} strokeWidth={1.25} />
-                  ) : null}
-                  {node.marker === "transferred" ? (
-                    <path
-                      d={`M${x - 2},${y + 2}l4,-4 M${x - 1},${y - 2}h3v3`}
-                      stroke="var(--surface-strong)"
-                      strokeWidth={1.1}
-                      fill="none"
-                    />
-                  ) : null}
-                  {node.marker === "withdrawn" ? (
-                    <path
-                      d={`M${x - 2},${y - 2}l4,4 M${x - 2},${y + 2}l4,-4`}
-                      stroke="var(--surface-strong)"
-                      strokeWidth={1}
-                    />
-                  ) : null}
-                </g>
-              );
-            })}
-          </svg>
-          <ol className="task-evolution-graph-rows">
-            {graph.rows.map((row, index) => {
-              if (row.type === "gap")
+          <div className="task-evolution-graph-columns" ref={columnHeadRef} aria-hidden="true">
+            <span className="task-evolution-graph-track-heading">
+              <span>
+                <GitFork size={14} />
+                {topology.laneCount > 1 ? <span>走线</span> : null}
+              </span>
+            </span>
+            <span className="task-evolution-graph-event-heading">
+              <span>事件</span>
+              <span className="task-evolution-graph-order">最新在前</span>
+            </span>
+          </div>
+          <div className="task-evolution-graph-body">
+            <EvolutionGraphPlot
+              graph={graph}
+              guideId={guideId}
+              selectedId={selectedId}
+              latestEventId={latestEventId}
+              highlighted={highlighted}
+              colorForBranch={colorForBranch}
+              colorForNode={colorForNode}
+            />
+            <ol className="task-evolution-graph-rows">
+              {graph.rows.map((row, index) => {
+                if (row.type === "gap")
+                  return (
+                    <li key={row.id} className="task-evolution-graph-row is-gap">
+                      <button
+                        type="button"
+                        aria-label={`展开 ${row.eventIds.length} 条进展与步骤记录`}
+                        ref={(element) => {
+                          if (element) rowRefs.current.set(row.id, element);
+                          else rowRefs.current.delete(row.id);
+                        }}
+                        onKeyDown={(event) => rowKeyboard(event, index)}
+                        onClick={() => {
+                          setExpanded((ids) => new Set([...ids, ...row.eventIds]));
+                          requestAnimationFrame(() => revealRow(row.eventIds.at(-1)!));
+                        }}
+                      >
+                        <span className="task-evolution-graph-record">
+                          <span className="task-evolution-graph-gap">
+                            <ChevronDown size={14} aria-hidden="true" />
+                            展开 {row.eventIds.length} 条进展与步骤
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                const { node } = row;
+                const { label, detail, branch, adoption } = describeEvolutionEvent(evolution, node.event);
+                const fromBranch = node.marker === "merge" && branch;
+                const source = node.main
+                  ? node.marker === "merge"
+                    ? `主线 · 成果汇入${branch ? ` · ${branch.title}` : ""}`
+                    : "主线"
+                  : (branch?.title ?? "探索分支");
                 return (
-                  <li key={row.id} className="task-evolution-graph-row is-gap">
+                  <li
+                    key={row.id}
+                    className={`task-evolution-graph-row${selectedId === row.id ? " is-selected" : ""}${dim(node.branchId) ? " is-dimmed" : ""}${focusedBranch && node.branchId === focusedBranch ? " is-branch-focused" : ""}`}
+                    style={
+                      {
+                        "--node-color": colorForNode(node),
+                      } as CSSProperties
+                    }
+                  >
                     <button
                       type="button"
-                      aria-label={`展开 ${row.eventIds.length} 条进展与步骤记录`}
+                      aria-label={`${label} ${source}${detail ? ` · ${detail}` : ""}${adoption?.withdrawnBy ? " · 已撤回" : ""} ${formatDateTime(node.event.occurredAt)} · 版本 ${node.event.revision}`}
+                      aria-expanded={selectedId === row.id}
+                      aria-controls={selectedId === row.id ? inspectorId : undefined}
+                      title={`${label} · ${source}${detail ? ` · ${detail}` : ""}`}
                       ref={(element) => {
                         if (element) rowRefs.current.set(row.id, element);
                         else rowRefs.current.delete(row.id);
                       }}
+                      onClick={() => selectEvent(row.id)}
+                      onFocus={() => revealLane(node.lane)}
                       onKeyDown={(event) => rowKeyboard(event, index)}
-                      onClick={() => {
-                        setExpanded((ids) => new Set([...ids, ...row.eventIds]));
-                        requestAnimationFrame(() => revealRow(row.eventIds.at(-1)!));
-                      }}
+                      onMouseEnter={() => setHoveredBranch(node.branchId)}
+                      onMouseLeave={() => setHoveredBranch(undefined)}
                     >
                       <span className="task-evolution-graph-record">
-                        <span className="task-evolution-graph-gap">
-                          <ChevronDown size={14} aria-hidden="true" />
-                          {row.eventIds.length}
+                        <span className="task-evolution-graph-copy">
+                          <span className="task-evolution-graph-summary">
+                            <strong>{detail || label}</strong>
+                            {adoption?.withdrawnBy ? (
+                              <small className="task-evolution-graph-withdrawn">已撤回</small>
+                            ) : null}
+                            <span className="task-evolution-graph-revision" aria-hidden="true">
+                              #{node.event.revision}
+                            </span>
+                          </span>
+                          <span className="task-evolution-graph-meta">
+                            {detail ? <span className="task-evolution-graph-kind">{label}</span> : null}
+                            <span className="task-evolution-graph-source">
+                              {fromBranch ? (
+                                <>
+                                  <span className="task-evolution-graph-source-name">{fromBranch.title}</span>
+                                  <ArrowRight size={11} aria-hidden="true" />
+                                  <span>主线</span>
+                                </>
+                              ) : (
+                                <span className="task-evolution-graph-source-name">{source}</span>
+                              )}
+                            </span>
+                            <time dateTime={node.event.occurredAt}>{formatDateTime(node.event.occurredAt)}</time>
+                          </span>
                         </span>
                       </span>
                     </button>
                   </li>
                 );
-              const { node } = row;
-              const { label, detail, branch, adoption } = describeEvolutionEvent(evolution, node.event);
-              const source = node.main
-                ? node.marker === "merge"
-                  ? `主线 · 成果汇入${branch ? ` · ${branch.title}` : ""}`
-                  : "主线"
-                : (branch?.title ?? "探索分支");
-              return (
-                <li
-                  key={row.id}
-                  className={`task-evolution-graph-row${selectedId === row.id ? " is-selected" : ""}${dim(node.branchId) ? " is-dimmed" : ""}${focusedBranch && node.branchId === focusedBranch ? " is-branch-focused" : ""}`}
-                  style={
-                    {
-                      "--node-color": branchColor(
-                        evolution,
-                        node.main && node.marker !== "merge" ? undefined : node.branchId,
-                      ),
-                    } as CSSProperties
-                  }
-                >
-                  <button
-                    type="button"
-                    aria-label={`${label} ${source}${detail ? ` · ${detail}` : ""}${adoption?.withdrawnBy ? " · 已撤回" : ""} ${formatDateTime(node.event.occurredAt)}`}
-                    aria-expanded={selectedId === row.id}
-                    aria-controls={selectedId === row.id ? inspectorId : undefined}
-                    title={`${label} · ${source}${detail ? ` · ${detail}` : ""}`}
-                    ref={(element) => {
-                      if (element) rowRefs.current.set(row.id, element);
-                      else rowRefs.current.delete(row.id);
-                    }}
-                    onClick={() => selectEvent(row.id)}
-                    onFocus={() => revealLane(node.lane)}
-                    onKeyDown={(event) => rowKeyboard(event, index)}
-                    onMouseEnter={() => setHoveredBranch(node.branchId)}
-                    onMouseLeave={() => setHoveredBranch(undefined)}
-                  >
-                    <span className="task-evolution-graph-record">
-                      <span className="task-evolution-graph-copy">
-                        <strong>
-                          {detail || label}
-                          {adoption?.withdrawnBy ? <small> · 已撤回</small> : null}
-                        </strong>
-                        <span className="task-evolution-graph-meta">
-                          {detail ? <span className="task-evolution-graph-kind">{label}</span> : null}
-                          <span className="task-evolution-graph-source">
-                            {node.marker === "merge" && branch ? (
-                              <>
-                                {branch.title}
-                                <ArrowRight size={11} aria-hidden="true" />
-                                主线
-                              </>
-                            ) : (
-                              source
-                            )}
-                          </span>
-                          <time dateTime={node.event.occurredAt}>{formatDateTime(node.event.occurredAt)}</time>
-                        </span>
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
+              })}
+            </ol>
+          </div>
         </div>
       </div>
-      {graph.remaining ? (
+      {!compact || canScrollBranches || graph.remaining > 0 ? (
         <div className="task-evolution-graph-footer">
-          <button
-            type="button"
-            aria-label={`加载更早记录（还有 ${graph.remaining} 行）`}
-            onClick={() => {
-              const nextRow = allRows[graph.rows.length]?.id;
-              setLimit(visibleLimit + EVOLUTION_PAGE_SIZE);
-              requestAnimationFrame(() => {
-                if (nextRow) {
-                  revealRow(nextRow);
-                }
-              });
-            }}
-          >
-            <ChevronsDown size={14} aria-hidden="true" />
-            更早记录
-          </button>
+          {!compact ? (
+            <EvolutionGraphLegend
+              forks={evolution.branches.length > 0}
+              results={evolution.results.length > 0}
+              merges={evolution.adoptions.length > 0}
+              withdrawals={evolution.adoptions.some((adoption) => adoption.withdrawnBy)}
+            />
+          ) : null}
+          <div className="task-evolution-graph-footer-tools">
+            {canScrollBranches ? (
+              <>
+                <button
+                  type="button"
+                  disabled={branchScroll === "start"}
+                  onClick={() => scrollRef.current?.scrollTo({ left: 0 })}
+                >
+                  <ArrowLeftToLine size={14} aria-hidden="true" />
+                  回到主线
+                </button>
+                <button
+                  type="button"
+                  disabled={branchScroll === "end"}
+                  onClick={() => scrollRef.current?.scrollBy({ left: EVOLUTION_LANE_WIDTH * 3 })}
+                >
+                  向右看分支
+                  <ArrowRight size={14} aria-hidden="true" />
+                </button>
+              </>
+            ) : null}
+            {graph.remaining ? (
+              <button
+                type="button"
+                aria-label={`加载更早记录（还有 ${graph.remaining} 行）`}
+                onClick={() => {
+                  const nextRow = allRows[graph.rows.length]?.id;
+                  setLimit(visibleLimit + EVOLUTION_PAGE_SIZE);
+                  requestAnimationFrame(() => {
+                    if (nextRow) {
+                      revealRow(nextRow);
+                    }
+                  });
+                }}
+              >
+                <ChevronsDown size={14} aria-hidden="true" />
+                更早记录
+              </button>
+            ) : null}
+          </div>
         </div>
       ) : null}
       {selected && selectedDetails ? (
@@ -489,6 +475,7 @@ function TaskEvolutionGraphView({
           id={inspectorId}
           aria-label="节点详情"
           aria-live="polite"
+          style={{ "--node-color": colorForNode(selected) } as CSSProperties}
           onKeyDown={(event) => {
             if (event.key === "Escape") {
               event.preventDefault();
@@ -497,9 +484,14 @@ function TaskEvolutionGraphView({
           }}
         >
           <header>
-            <h3 ref={inspectorHeadingRef} tabIndex={-1}>
-              {selectedDetails.label}
-            </h3>
+            <div className="task-evolution-inspector-title">
+              <h3 ref={inspectorHeadingRef} tabIndex={-1}>
+                {selectedDetails.label}
+              </h3>
+              <span className="task-evolution-graph-revision" aria-label={`版本 ${selected.event.revision}`}>
+                #{selected.event.revision}
+              </span>
+            </div>
             <div className="task-evolution-graph-inspector-tools">
               {!compact ? (
                 <>
@@ -537,7 +529,28 @@ function TaskEvolutionGraphView({
             </div>
           </header>
           <time dateTime={selected.event.occurredAt}>{formatDateTime(selected.event.occurredAt)}</time>
-          <TaskEvolutionEventDetails evolution={evolution} event={selected.event} />
+          {sourceNode ? (
+            <div className="task-evolution-graph-provenance" role="group" aria-label="来源结论">
+              <GitMerge size={18} aria-hidden="true" />
+              <div className="task-evolution-graph-provenance-copy">
+                <strong>来源结论</strong>
+                <span>
+                  {selectedDetails.branch?.title ? `${selectedDetails.branch.title} · ` : ""}#
+                  {sourceNode.event.revision}
+                </span>
+                {sourceResult?.summary ? <p>{sourceResult.summary}</p> : null}
+              </div>
+              <button
+                type="button"
+                className="task-evolution-graph-locate-source"
+                onClick={() => locateEvent(sourceNode.event.id)}
+              >
+                <Crosshair size={15} aria-hidden="true" />
+                定位来源结论
+              </button>
+            </div>
+          ) : null}
+          <TaskEvolutionEventDetails evolution={evolution} event={selected.event} showBranch={!sourceNode} />
           <div className="task-evolution-actions">
             {compact ? (
               <Link
@@ -558,17 +571,6 @@ function TaskEvolutionGraphView({
                 }}
               >
                 定位原采纳
-              </button>
-            ) : null}
-            {selected.event.command?.action.type === "adopt_result" ? (
-              <button
-                type="button"
-                onClick={() => {
-                  const action = selected.event.command!.action;
-                  if (action.type === "adopt_result") locateEvent(action.resultId);
-                }}
-              >
-                定位来源结论
               </button>
             ) : null}
             {selectedDetails.branch && onSelectBranch ? (

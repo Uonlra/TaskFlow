@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SyncAppwrite } from "../../../../test/fixtures/sync-appwrite";
 import { GET as listTasks } from "@/app/api/tasks/route";
 import { POST as migrateTask } from "@/app/api/tasks/guest-migration/route";
+import { POST as restoreTask } from "@/app/api/tasks/restore/route";
+import { createTaskExportPayload, parseTaskImportPayload, parseTaskRestorePayload } from "../utils/task-transfer";
 import { GUEST_TASKS_STORAGE_KEY, readGuestTasks, useTaskStore } from "./task-store";
 
 vi.mock("server-only", () => ({}));
@@ -14,6 +16,7 @@ vi.mock("@/shared/lib/appwrite/env", () => ({
   appwriteDatabaseId: "db",
   appwriteTasksTableId: "tasks",
   appwriteEndpoint: "https://appwrite.invalid",
+  appwriteApiKey: "test-rows-write",
 }));
 vi.mock("@/shared/lib/appwrite/session", () => ({ getAppwriteSessionSecret: async () => "test-session" }));
 
@@ -46,8 +49,10 @@ beforeEach(() => {
     if (url.hostname === "appwrite.invalid") return cloud.respond(url, init);
     const request = new NextRequest(url, { ...init, signal: init.signal ?? undefined });
     if (url.pathname === "/api/tasks" && request.method === "GET") return listTasks(request);
-    if (url.pathname !== "/api/tasks/guest-migration") throw new Error("Unexpected request: " + url.pathname);
-    const response = await migrateTask(request);
+    let response: Response;
+    if (url.pathname === "/api/tasks/guest-migration") response = await migrateTask(request);
+    else if (url.pathname === "/api/tasks/restore") response = await restoreTask(request);
+    else throw new Error("Unexpected request: " + url.pathname);
     if (loseReply) {
       loseReply = false;
       throw new Error("云端已写入，回执丢失");
@@ -59,6 +64,73 @@ beforeEach(() => {
 afterEach(() => {
   useTaskStore.getState().clearTasks();
   vi.unstubAllGlobals();
+});
+
+const backupTask = {
+  ...input,
+  id: "original-task",
+  tags: ["工作", "记录"],
+  createdAt: "2021-02-01T00:00:00.000Z",
+  completedAt: "2021-02-02T00:00:00.000Z",
+};
+
+it("从同一备份导入副本时生成新任务 ID 和新的创建、完成时间", async () => {
+  const [copy] = parseTaskImportPayload(createTaskExportPayload([backupTask]));
+  const id = await useTaskStore.getState().createTaskAsync(copy);
+  const [saved] = readGuestTasks();
+  expect(saved.id).toBe(id);
+  expect(saved.id).not.toBe(backupTask.id);
+  expect(saved.createdAt).not.toBe(backupTask.createdAt);
+  expect(saved.completedAt).toBe(saved.createdAt);
+});
+
+it("访客还原原始任务，随后迁移回执丢失也可保留原 ID 和时间重试", async () => {
+  const store = useTaskStore.getState();
+  const file = JSON.parse(JSON.stringify(createTaskExportPayload([backupTask])));
+  const backups = parseTaskRestorePayload(file);
+  await expect(store.restoreBackups(backups)).resolves.toEqual({ restored: 1, unchanged: 0, conflict: 0 });
+  await expect(store.restoreBackups(backups)).resolves.toEqual({ restored: 0, unchanged: 1, conflict: 0 });
+  expect(readGuestTasks()).toHaveLength(1);
+  expect(readGuestTasks()[0]).toMatchObject(backupTask);
+
+  loseReply = true;
+  await store.syncTasks(cloud.user);
+  expect(readGuestTasks()).toHaveLength(1);
+  expect(cloud.rows.size).toBe(1);
+  expect(cloud.writes).toBe(1);
+  expect(cloud.rows.get(backupTask.id)).toMatchObject({
+    $id: backupTask.id,
+    $createdAt: backupTask.createdAt,
+    completedAt: backupTask.completedAt,
+  });
+  await store.syncTasks(cloud.user);
+  expect(readGuestTasks()).toHaveLength(0);
+  expect(cloud.writes).toBe(1);
+  expect(useTaskStore.getState().tasks[0]).toMatchObject(backupTask);
+});
+
+it("云端还原匹配的删除记录，遇到不同内容和其他账户的同 ID 时保留原数据", async () => {
+  const store = useTaskStore.getState();
+  await expect(store.restoreBackups([backupTask], "stale-account")).rejects.toMatchObject({ status: 403 });
+  expect(cloud.writes).toBe(0);
+  await expect(store.restoreBackups([backupTask], cloud.user)).resolves.toMatchObject({ restored: 1 });
+  const row = cloud.rows.get(backupTask.id)!;
+  expect(row.$updatedAt).not.toBe(backupTask.createdAt);
+  cloud.rows.set(backupTask.id, { ...row, deletedAt: "2026-01-01T00:00:01.000Z" });
+  await expect(store.restoreBackups([backupTask], cloud.user)).resolves.toMatchObject({ restored: 1 });
+  expect(cloud.rows.get(backupTask.id)).toMatchObject({
+    $createdAt: backupTask.createdAt,
+    completedAt: backupTask.completedAt,
+    deletedAt: null,
+  });
+  const writes = cloud.writes;
+  await expect(store.restoreBackups([{ ...backupTask, title: "旧内容" }], cloud.user)).resolves.toMatchObject({
+    conflict: 1,
+  });
+  cloud.user = "other-account";
+  await expect(store.restoreBackups([backupTask], cloud.user)).resolves.toMatchObject({ conflict: 1 });
+  expect(cloud.writes).toBe(writes);
+  expect(cloud.rows.get(backupTask.id)?.title).toBe(backupTask.title);
 });
 
 it("云端已保存但回执丢失，重试只确认已有任务并清理同一份访客记录", async () => {

@@ -7,9 +7,11 @@ import { TaskOriginLink } from "./task-origin-link";
 export function TaskEvolutionEventDetails({
   evolution,
   event,
+  showBranch = true,
 }: {
   evolution: TaskEvolution;
   event: TaskEvolutionEvent;
+  showBranch?: boolean;
 }) {
   const { branch, adoption } = describeEvolutionEvent(evolution, event);
   const action = event.command?.action;
@@ -20,7 +22,7 @@ export function TaskEvolutionEventDetails({
       : undefined;
   return (
     <div className="task-evolution-event-content">
-      {branch ? <p>来源分支：{branch.title}</p> : null}
+      {branch && showBranch ? <p>来源分支：{branch.title}</p> : null}
       {action && "note" in action ? <p>{action.note}</p> : null}
       {action && "reason" in action ? <p>原因：{action.reason}</p> : null}
       {action && "summary" in action ? <p>{action.summary}</p> : null}

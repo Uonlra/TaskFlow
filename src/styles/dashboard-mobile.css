@@ -29,8 +29,9 @@
   }
 
   .date-switcher.mobile-dashboard__range .date-switcher__button.is-active {
-    border-color: var(--primary);
-    background: var(--primary);
+    border-color: var(--visual-active);
+    background: var(--primary-surface);
+    color: var(--visual-active);
   }
 }
 
@@ -51,12 +52,12 @@
 
   .mobile-dashboard {
     display: grid;
-    gap: 18px;
+    gap: var(--visual-panel-gap);
     width: 100%;
     max-width: 760px;
     margin: 0 auto;
     padding: 2px 0 28px;
-    color: #171a20;
+    color: var(--foreground);
   }
 
   .mobile-dashboard__toolbar .page-toolbar__row {
@@ -139,7 +140,7 @@
   .mobile-dashboard__project-card small,
   .mobile-dashboard__empty {
     margin: 0;
-    color: #6b7280;
+    color: var(--muted);
     font-size: 13px;
     font-weight: 500;
     line-height: 1.35;
@@ -157,9 +158,9 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
     padding: 4px;
-    border: 1px solid #eceff3;
-    border-radius: 8px;
-    background: #f7f8fa;
+    border: 1px solid var(--border);
+    border-radius: var(--visual-panel-radius);
+    background: var(--surface-soft);
   }
 
   .mobile-dashboard__range-button {
@@ -167,24 +168,20 @@
     border: 0;
     border-radius: 6px;
     background: transparent;
-    color: #6b7280;
+    color: var(--muted);
     font-size: 14px;
     font-weight: 650;
     line-height: 1.2;
   }
 
-  .mobile-dashboard__range-button.is-active {
-    background: #ffffff;
-    color: #111827;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
-  }
-
   .mobile-dashboard__progress-card,
+  .mobile-dashboard__metric,
   .mobile-dashboard__task-row,
   .mobile-dashboard__timeline-item,
   .mobile-dashboard__project-card {
-    border: 1px solid #eceff3;
-    background: #ffffff;
+    border: 1px solid var(--border);
+    border-radius: var(--visual-panel-radius);
+    background: var(--surface-strong);
   }
 
   .mobile-dashboard__progress-card {
@@ -194,17 +191,17 @@
     column-gap: clamp(22px, 8vw, 42px);
     align-items: center;
     min-height: 144px;
-    padding: 20px;
-    border-radius: 8px;
+    padding: var(--visual-panel-padding);
   }
 
   .mobile-dashboard__progress-ring {
+    position: relative;
     width: 96px;
     height: 96px;
     display: grid;
     place-items: center;
     border-radius: 50%;
-    background: conic-gradient(#3e6ae1 var(--mobile-progress), #eef2f7 0deg);
+    background: conic-gradient(var(--visual-completed) var(--mobile-progress), var(--progress-track) 0deg);
   }
 
   .mobile-dashboard__progress-ring::before {
@@ -212,14 +209,14 @@
     width: 72px;
     height: 72px;
     border-radius: 50%;
-    background: #ffffff;
+    background: var(--surface-strong);
     content: "";
   }
 
   .mobile-dashboard__progress-ring span {
     position: relative;
     z-index: 1;
-    color: #111827;
+    color: var(--visual-completed);
     font-size: 22px;
     font-weight: 700;
     line-height: 1;
@@ -229,6 +226,7 @@
     margin: 4px 0 2px;
     font-size: 38px;
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
     line-height: 1;
   }
 
@@ -249,28 +247,26 @@
     gap: 5px;
     min-height: 76px;
     padding: 12px 10px;
-    border: 1px solid #eceff3;
-    border-radius: 8px;
-    background: #ffffff;
   }
 
   .mobile-dashboard__metric strong {
-    color: #111827;
+    color: var(--foreground);
     font-size: 25px;
     font-weight: 700;
+    font-variant-numeric: tabular-nums;
     line-height: 1;
   }
 
-  .mobile-dashboard__metric--blue {
-    border-color: #dce6ff;
+  .mobile-dashboard__metric--blue strong {
+    color: var(--visual-active);
   }
 
-  .mobile-dashboard__metric--red {
-    border-color: #ffe0e0;
+  .mobile-dashboard__metric--red strong {
+    color: var(--visual-urgent);
   }
 
-  .mobile-dashboard__metric--amber {
-    border-color: #fdecc8;
+  .mobile-dashboard__metric--amber strong {
+    color: var(--visual-caution);
   }
 
   .mobile-dashboard__section {
@@ -288,8 +284,8 @@
 
   .mobile-dashboard__section-head h2 {
     margin: 0;
-    font-size: 18px;
-    font-weight: 650;
+    font-size: var(--visual-heading-size);
+    font-weight: var(--visual-heading-weight);
     line-height: 1.25;
   }
 
@@ -301,14 +297,11 @@
 
   .mobile-dashboard__task-row {
     display: grid;
-    grid-template-columns: 10px minmax(0, 1fr) auto;
+    grid-template-columns: var(--visual-marker-size) minmax(0, 1fr) auto;
     gap: 12px;
     align-items: center;
     min-height: 68px;
     padding: 13px 14px;
-    border: 0;
-    border-radius: 8px;
-    background: transparent;
     color: inherit;
     font: inherit;
     text-align: left;
@@ -316,18 +309,18 @@
   }
 
   .mobile-dashboard__task-status {
-    width: 10px;
-    height: 10px;
+    width: var(--visual-marker-size);
+    height: var(--visual-marker-size);
     border-radius: 50%;
-    background: #9ca3af;
+    background: var(--visual-pending);
   }
 
   .mobile-dashboard__task-row--high .mobile-dashboard__task-status {
-    background: #ef4444;
+    background: var(--visual-urgent);
   }
 
   .mobile-dashboard__task-row--medium .mobile-dashboard__task-status {
-    background: #f59e0b;
+    background: var(--visual-caution);
   }
 
   .mobile-dashboard__task-copy {
@@ -340,7 +333,7 @@
   .mobile-dashboard__timeline-item strong,
   .mobile-dashboard__project-card strong {
     overflow: hidden;
-    color: #111827;
+    color: var(--foreground);
     font-size: 15px;
     font-weight: 650;
     line-height: 1.3;
@@ -354,8 +347,8 @@
     display: inline-grid;
     place-items: center;
     border-radius: 6px;
-    background: #f3f4f6;
-    color: #374151;
+    background: var(--surface-soft);
+    color: var(--muted-strong);
     font-size: 13px;
     font-weight: 700;
     line-height: 1;
@@ -368,9 +361,6 @@
     align-items: center;
     min-height: 58px;
     padding: 11px 14px;
-    border: 0;
-    border-radius: 8px;
-    background: transparent;
     color: inherit;
     font: inherit;
     text-align: left;
@@ -378,7 +368,7 @@
   }
 
   .mobile-dashboard__timeline-item time {
-    color: #3e6ae1;
+    color: var(--visual-active);
     font-size: 14px;
     font-weight: 700;
     line-height: 1;
@@ -404,7 +394,6 @@
     align-items: center;
     min-height: 76px;
     padding: 13px;
-    border-radius: 8px;
   }
 
   .mobile-dashboard__project-card span {
@@ -414,18 +403,27 @@
     display: grid;
     place-items: center;
     border-radius: 7px;
-    background: #f3f6ff;
-    color: #3e6ae1;
+    background: var(--primary-surface);
+    color: var(--visual-accent);
     font-size: 14px;
     font-weight: 750;
     line-height: 1;
   }
 
   .mobile-dashboard__empty {
-    padding: 16px;
-    border: 1px dashed #d7dce3;
-    border-radius: 8px;
-    background: #ffffff;
+    padding: var(--visual-panel-padding);
+    border: 1px dashed var(--border-dashed);
+    border-radius: var(--visual-panel-radius);
+    background: var(--surface-strong);
+  }
+
+  .mobile-dashboard :is(.mobile-dashboard__task-row, .mobile-dashboard__timeline-item, .mobile-dashboard__project-card):hover {
+    background: var(--surface-soft);
+  }
+
+  .mobile-dashboard :is(.mobile-dashboard__task-row, .mobile-dashboard__timeline-item, .mobile-dashboard__project-card):focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
   }
 }
 
@@ -437,101 +435,4 @@
   .mobile-dashboard__project-grid {
     grid-template-columns: 1fr;
   }
-}
-
-html[data-theme="dark"] .mobile-dashboard {
-  color: var(--foreground);
-}
-
-html[data-theme="dark"] .mobile-dashboard__date,
-html[data-theme="dark"] .mobile-dashboard__progress-copy p,
-html[data-theme="dark"] .mobile-dashboard__progress-copy span,
-html[data-theme="dark"] .mobile-dashboard__metric span,
-html[data-theme="dark"] .mobile-dashboard__section-head span,
-html[data-theme="dark"] .mobile-dashboard__section-head a,
-html[data-theme="dark"] .mobile-dashboard__task-copy small,
-html[data-theme="dark"] .mobile-dashboard__timeline-item small,
-html[data-theme="dark"] .mobile-dashboard__project-card small,
-html[data-theme="dark"] .mobile-dashboard__empty {
-  color: var(--muted);
-}
-
-html[data-theme="dark"] .mobile-dashboard__header h1,
-html[data-theme="dark"] .mobile-dashboard__progress-copy h2,
-html[data-theme="dark"] .mobile-dashboard__progress-ring span,
-html[data-theme="dark"] .mobile-dashboard__metric strong,
-html[data-theme="dark"] .mobile-dashboard__task-copy strong,
-html[data-theme="dark"] .mobile-dashboard__timeline-item strong,
-html[data-theme="dark"] .mobile-dashboard__project-card strong {
-  color: var(--foreground);
-}
-
-html[data-theme="dark"] .mobile-dashboard__progress-card,
-html[data-theme="dark"] .mobile-dashboard__task-row,
-html[data-theme="dark"] .mobile-dashboard__timeline-item,
-html[data-theme="dark"] .mobile-dashboard__project-card,
-html[data-theme="dark"] .mobile-dashboard__metric,
-html[data-theme="dark"] .mobile-dashboard__empty {
-  border-color: var(--border-soft);
-  background: var(--surface-strong);
-}
-
-html[data-theme="dark"] .mobile-dashboard__range {
-  border-color: var(--border-soft);
-  background: var(--surface);
-}
-
-html[data-theme="dark"] .mobile-dashboard__range-button {
-  color: var(--muted);
-}
-
-html[data-theme="dark"] .mobile-dashboard__range-button.is-active {
-  background: var(--primary);
-  color: var(--primary-foreground);
-}
-
-html[data-theme="dark"] .mobile-dashboard__progress-ring {
-  background: conic-gradient(var(--primary) var(--mobile-progress), var(--progress-track) 0deg);
-}
-
-html[data-theme="dark"] .mobile-dashboard__progress-ring::before {
-  background: var(--surface-strong);
-}
-
-html[data-theme="dark"] .mobile-dashboard__metric--blue {
-  border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
-}
-
-html[data-theme="dark"] .mobile-dashboard__metric--red {
-  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
-}
-
-html[data-theme="dark"] .mobile-dashboard__metric--amber {
-  border-color: color-mix(in srgb, var(--warning) 55%, var(--border));
-}
-
-html[data-theme="dark"] .mobile-dashboard__task-status {
-  background: var(--muted);
-}
-
-html[data-theme="dark"] .mobile-dashboard__task-row--high .mobile-dashboard__task-status {
-  background: var(--danger);
-}
-
-html[data-theme="dark"] .mobile-dashboard__task-row--medium .mobile-dashboard__task-status {
-  background: var(--warning);
-}
-
-html[data-theme="dark"] .mobile-dashboard__task-priority {
-  background: var(--surface);
-  color: var(--muted-strong);
-}
-
-html[data-theme="dark"] .mobile-dashboard__timeline-item time {
-  color: var(--primary);
-}
-
-html[data-theme="dark"] .mobile-dashboard__project-card span {
-  background: var(--primary-surface);
-  color: var(--primary);
 }

@@ -1,15 +1,61 @@
 import { expect, test, type Locator } from "@playwright/test";
+import { graphFixture, graphFixtureTime } from "../fixtures/task-evolution";
 import { longHistoryFixture } from "../fixtures/task-evolution-long-history";
 
 test.use({ viewport: { width: 1440, height: 1000 } });
 
+test("采纳详情展示确切的来源结论，定位后保持节点可见", async ({ page }, testInfo) => {
+  const evolution = graphFixture();
+  const task = {
+    id: evolution.taskId,
+    title: evolution.goal.objective,
+    description: "",
+    status: evolution.status,
+    priority: "medium",
+    tags: [],
+    createdAt: graphFixtureTime,
+    evolution,
+  };
+  await page.addInitScript((sample) => {
+    sessionStorage.setItem("u-task-guest-tasks", JSON.stringify([sample]));
+    localStorage.setItem("u-task-settings", JSON.stringify({ darkMode: true }));
+  }, task);
+  await page.goto(`/tasks/${task.id}?event=m1`);
+  const graph = page.getByRole("region", { name: "演进记录" });
+  const inspector = graph.getByRole("region", { name: "节点详情" });
+  const provenance = inspector.getByRole("group", { name: "来源结论" });
+  await expect(provenance).toContainText("Markdown 方案");
+  await expect(provenance).toContainText("目录与链接验证有效");
+  await expect(provenance).not.toContainText("继续验证目录层级");
+  await expect(graph.locator('[data-edge-kind="merge"][data-target-event="m1"]')).toHaveAttribute(
+    "data-source-event",
+    "ra",
+  );
+  await page.screenshot({ path: testInfo.outputPath("merge-provenance-dark.png") });
+  await provenance.getByRole("button", { name: "定位来源结论" }).click();
+  const source = graph.getByRole("button", { name: /提交结论 Markdown 方案.*目录与链接验证有效/ });
+  await expect(source).toBeFocused();
+  await expect(source).toHaveAttribute("aria-expanded", "true");
+  await expect(inspector.getByRole("heading", { name: "提交结论" })).toBeVisible();
+  expect(
+    await source.evaluate((row) => {
+      const header = row.closest(".task-evolution-graph-table")!.querySelector(".task-evolution-graph-columns")!;
+      return row.getBoundingClientRect().top >= header.getBoundingClientRect().bottom - 1;
+    }),
+  ).toBe(true);
+});
+
 async function graphBounds(scroll: Locator) {
   return scroll.evaluate((element) => {
     const copy = element.querySelector<HTMLElement>(".task-evolution-graph-record")!;
+    const headings = element.querySelector<HTMLElement>(".task-evolution-graph-columns")!;
+    const eventHeading = element.querySelector<HTMLElement>(".task-evolution-graph-event-heading")!;
     return {
       width: element.clientWidth,
       copyWidth: copy.getBoundingClientRect().width,
       copyLeft: copy.getBoundingClientRect().left - element.getBoundingClientRect().left,
+      eventHeadingLeft: eventHeading.getBoundingClientRect().left - element.getBoundingClientRect().left,
+      headingTop: headings.getBoundingClientRect().top - element.getBoundingClientRect().top,
       pan: element.scrollLeft,
     };
   });
@@ -42,13 +88,18 @@ test("多分支横向浏览保持正文位置，分支聚焦定位最新活动",
   await expect(graph.getByRole("heading", { name: "演进记录" })).toBeVisible();
   const before = await graphBounds(scroll);
   expect(before.copyWidth).toBeGreaterThan(before.width * 0.65);
-  await scroll.evaluate((element) => {
-    element.scrollLeft = element.scrollWidth;
-  });
+  await graph.getByRole("button", { name: "向右看分支" }).click();
+  await expect.poll(async () => (await graphBounds(scroll)).pan).toBeGreaterThan(0);
   const panned = await graphBounds(scroll);
-  expect(panned.pan).toBeGreaterThan(0);
   expect(Math.abs(panned.copyLeft - before.copyLeft)).toBeLessThan(1);
   expect(panned.copyWidth).toBe(before.copyWidth);
+  expect(Math.abs(panned.eventHeadingLeft - panned.copyLeft)).toBeLessThan(1);
+  await scroll.evaluate((element) => {
+    element.scrollTop = 140;
+  });
+  expect(Math.abs((await graphBounds(scroll)).headingTop - before.headingTop)).toBeLessThan(1);
+  await graph.getByRole("button", { name: "回到主线" }).click();
+  await expect.poll(async () => (await graphBounds(scroll)).pan).toBe(0);
 
   const branch = task.evolution!.branches.at(-1)!;
   const latest = task.evolution!.events.filter((event) => event.branchId === branch.id).at(-1)!;
@@ -59,15 +110,12 @@ test("多分支横向浏览保持正文位置，分支聚焦定位最新活动",
   await expect
     .poll(() =>
       latestNode.evaluate((node) => {
-        const circle = node.querySelector("circle")!.getBoundingClientRect();
+        const point = node.querySelector(".task-evolution-graph-point")!.getBoundingClientRect();
         const group = node.closest(".task-evolution-graph-scroll")!;
         const area = group.getBoundingClientRect();
         const copy = group.querySelector(".task-evolution-graph-record")!.getBoundingClientRect();
         return (
-          circle.left >= area.left &&
-          circle.right <= copy.left &&
-          circle.top >= area.top &&
-          circle.bottom <= area.bottom
+          point.left >= area.left && point.right <= copy.left && point.top >= area.top && point.bottom <= area.bottom
         );
       }),
     )

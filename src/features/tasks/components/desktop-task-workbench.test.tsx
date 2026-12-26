@@ -2,12 +2,16 @@
 
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DesktopTaskWorkbench } from "@/features/tasks/components/desktop-task-workbench";
 import type { TaskFilters } from "@/features/tasks/types/task-filters";
 import type { Task } from "@/features/tasks/types/task.types";
-import { createTaskExportPayload, PartialTaskImportError } from "@/features/tasks/utils/task-transfer";
+import {
+  createTaskExportPayload,
+  parseTaskImportPayload,
+  PartialTaskImportError,
+} from "@/features/tasks/utils/task-transfer";
 import { ToastProvider } from "@/shared/providers/toast-provider";
 import { graphFixture } from "../../../../test/fixtures/task-evolution";
 
@@ -63,7 +67,11 @@ const filters: TaskFilters = {
   sort: "due_asc",
 };
 
+const ignoreRestore = async () => ({ restored: 0, unchanged: 0, conflict: 0 });
+
 describe("DesktopTaskWorkbench keyboard path", () => {
+  beforeEach(() => vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1180));
+  afterEach(() => vi.restoreAllMocks());
   it("opens the requested task's relations and resets the target on a normal row selection", async () => {
     const user = userEvent.setup();
     const state = graphFixture();
@@ -78,6 +86,7 @@ describe("DesktopTaskWorkbench keyboard path", () => {
           onResetFilters={vi.fn()}
           onCreateTask={vi.fn()}
           onImportTasks={vi.fn(async () => 0)}
+          onRestoreTasks={ignoreRestore}
           onUpdateTask={vi.fn()}
           onUpdateStatus={vi.fn()}
           onDeleteTask={vi.fn()}
@@ -110,6 +119,7 @@ describe("DesktopTaskWorkbench keyboard path", () => {
           onResetFilters={vi.fn()}
           onCreateTask={vi.fn()}
           onImportTasks={onImportTasks}
+          onRestoreTasks={ignoreRestore}
           onUpdateTask={vi.fn()}
           onUpdateStatus={vi.fn()}
           onDeleteTask={vi.fn()}
@@ -120,10 +130,49 @@ describe("DesktopTaskWorkbench keyboard path", () => {
     const fileContent = JSON.stringify(createTaskExportPayload(tasks));
     const file = new File([fileContent], "tasks.json", { type: "application/json" });
     Object.defineProperty(file, "text", { value: async () => fileContent });
-    await user.upload(document.querySelector(".desktop-task-import-input") as HTMLInputElement, file);
+    await user.upload(screen.getByLabelText("选择副本文件"), file);
     expect(await screen.findByText("部分导入")).toBeInTheDocument();
     expect(screen.getByText(/已导入 1\/2 项；第 2 项“第二项任务”失败/)).toBeInTheDocument();
-    expect(onImportTasks).toHaveBeenCalledWith(createTaskExportPayload(tasks).tasks);
+    expect(onImportTasks).toHaveBeenCalledWith(parseTaskImportPayload(createTaskExportPayload(tasks)));
+  });
+
+  it("空工作区通过还原入口提交原始任务元数据，并提示同 ID 冲突", async () => {
+    const user = userEvent.setup();
+    const onRestoreTasks = vi.fn(async () => ({ restored: 1, unchanged: 0, conflict: 1 }));
+    const onImportTasks = vi.fn();
+    render(
+      <ToastProvider>
+        <DesktopTaskWorkbench
+          tasks={[]}
+          filters={filters}
+          isLoading={false}
+          onFiltersChange={vi.fn()}
+          onResetFilters={vi.fn()}
+          onCreateTask={vi.fn()}
+          onImportTasks={onImportTasks}
+          onRestoreTasks={onRestoreTasks}
+          onUpdateTask={vi.fn()}
+          onUpdateStatus={vi.fn()}
+          onDeleteTask={vi.fn()}
+        />
+      </ToastProvider>,
+    );
+    await user.click(screen.getByLabelText("任务备份"));
+    const restore = screen.getByRole("button", { name: "还原备份" });
+    const picker = screen.getByLabelText("选择还原文件");
+    const openPicker = vi.spyOn(picker, "click");
+    await user.click(restore);
+    expect(openPicker).toHaveBeenCalledOnce();
+    expect(screen.getByLabelText("任务备份")).toHaveFocus();
+    const completedAt = "2026-08-18T08:00:00.000Z";
+    const payload = createTaskExportPayload([{ ...tasks[0], status: "done", completedAt }, tasks[1]]);
+    const fileContent = JSON.stringify(payload);
+    const file = new File([fileContent], "tasks.json", { type: "application/json" });
+    Object.defineProperty(file, "text", { value: async () => fileContent });
+    await user.upload(picker, file);
+    expect(await screen.findByText("部分任务未还原")).toBeInTheDocument();
+    expect(onRestoreTasks).toHaveBeenCalledWith(payload.tasks);
+    expect(onImportTasks).not.toHaveBeenCalled();
   });
 
   it("将任务上下文、搜索和筛选合并到共享顶部工具栏", async () => {
@@ -138,6 +187,7 @@ describe("DesktopTaskWorkbench keyboard path", () => {
           onResetFilters={vi.fn()}
           onCreateTask={vi.fn()}
           onImportTasks={vi.fn(async () => 0)}
+          onRestoreTasks={ignoreRestore}
           onUpdateTask={vi.fn()}
           onUpdateStatus={vi.fn()}
           onDeleteTask={vi.fn()}
@@ -166,6 +216,7 @@ describe("DesktopTaskWorkbench keyboard path", () => {
           onResetFilters={vi.fn()}
           onCreateTask={vi.fn()}
           onImportTasks={vi.fn(async () => 0)}
+          onRestoreTasks={ignoreRestore}
           onUpdateTask={vi.fn()}
           onUpdateStatus={vi.fn()}
           onDeleteTask={vi.fn()}
@@ -202,6 +253,7 @@ describe("DesktopTaskWorkbench keyboard path", () => {
           onResetFilters={vi.fn()}
           onCreateTask={vi.fn()}
           onImportTasks={vi.fn(async () => 0)}
+          onRestoreTasks={ignoreRestore}
           onUpdateTask={vi.fn()}
           onUpdateStatus={vi.fn()}
           onDeleteTask={vi.fn()}
@@ -223,51 +275,34 @@ describe("DesktopTaskWorkbench keyboard path", () => {
 
   it("在窄桌面按需打开详情，按 Escape 返回仍在原位的列表", async () => {
     const user = userEvent.setup();
-    const originalMatchMedia = window.matchMedia;
-    Object.defineProperty(window, "matchMedia", {
-      configurable: true,
-      value: vi.fn(() => ({
-        matches: false,
-        media: "(min-width: 1321px)",
-        onchange: null,
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        addListener: vi.fn(),
-        removeListener: vi.fn(),
-        dispatchEvent: vi.fn(),
-      })),
-    });
+    vi.mocked(Object.getOwnPropertyDescriptor(Element.prototype, "clientWidth")!.get!).mockReturnValue(800);
+    render(
+      <ToastProvider>
+        <DesktopTaskWorkbench
+          tasks={tasks}
+          totalTasks={tasks}
+          filters={filters}
+          isLoading={false}
+          onFiltersChange={vi.fn()}
+          onResetFilters={vi.fn()}
+          onCreateTask={vi.fn()}
+          onImportTasks={vi.fn(async () => 0)}
+          onRestoreTasks={ignoreRestore}
+          onUpdateTask={vi.fn()}
+          onUpdateStatus={vi.fn()}
+          onDeleteTask={vi.fn()}
+        />
+      </ToastProvider>,
+    );
 
-    try {
-      render(
-        <ToastProvider>
-          <DesktopTaskWorkbench
-            tasks={tasks}
-            totalTasks={tasks}
-            filters={filters}
-            isLoading={false}
-            onFiltersChange={vi.fn()}
-            onResetFilters={vi.fn()}
-            onCreateTask={vi.fn()}
-            onImportTasks={vi.fn(async () => 0)}
-            onUpdateTask={vi.fn()}
-            onUpdateStatus={vi.fn()}
-            onDeleteTask={vi.fn()}
-          />
-        </ToastProvider>,
-      );
-
-      expect(screen.queryByLabelText("正在加载任务详情")).not.toBeInTheDocument();
-      expect(screen.queryByRole("heading", { name: "第一项任务" })).not.toBeInTheDocument();
-      const list = screen.getByRole("rowgroup", { name: "可滚动任务列表" });
-      await user.click(screen.getByText("第二项任务"));
-      const detail = await screen.findByRole("heading", { name: "第二项任务" });
-      await waitFor(() => expect(detail.closest("aside")?.parentElement).toHaveFocus());
-      await user.keyboard("{Escape}");
-      expect(screen.queryByRole("heading", { name: "第二项任务" })).not.toBeInTheDocument();
-      expect(screen.getByRole("rowgroup", { name: "可滚动任务列表" })).toBe(list);
-    } finally {
-      Object.defineProperty(window, "matchMedia", { configurable: true, value: originalMatchMedia });
-    }
+    expect(screen.queryByLabelText("正在加载任务详情")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "第一项任务" })).not.toBeInTheDocument();
+    const list = screen.getByRole("rowgroup", { name: "可滚动任务列表" });
+    await user.click(screen.getByText("第二项任务"));
+    const detail = await screen.findByRole("heading", { name: "第二项任务" });
+    await waitFor(() => expect(detail.closest("aside")?.parentElement).toHaveFocus());
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("heading", { name: "第二项任务" })).not.toBeInTheDocument();
+    expect(screen.getByRole("rowgroup", { name: "可滚动任务列表" })).toBe(list);
   });
 });

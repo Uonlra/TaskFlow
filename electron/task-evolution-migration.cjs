@@ -10,6 +10,9 @@ function migrateTaskEvolution(database) {
     if (!columns.some((column) => column.name === "sync_base_json")) {
       database.exec("ALTER TABLE tasks ADD COLUMN sync_base_json TEXT");
     }
+    if (!columns.some((column) => column.name === "restored_from_backup")) {
+      database.exec("ALTER TABLE tasks ADD COLUMN restored_from_backup INTEGER NOT NULL DEFAULT 0");
+    }
     const queueColumns = database.prepare("PRAGMA table_info(sync_queue)").all();
     if (!queueColumns.some((column) => column.name === "touched_fields_json")) {
       database.exec("ALTER TABLE sync_queue ADD COLUMN touched_fields_json TEXT");

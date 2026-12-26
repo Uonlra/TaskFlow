@@ -4,17 +4,19 @@ import { useEffect, useRef } from "react";
 import * as echarts from "echarts";
 import type { EChartsOption, EChartsType } from "echarts";
 
+export type ResolveChartColor = (color: string) => string;
+
 type EChartsClientProps = {
-  option: EChartsOption;
+  getOption: (resolveColor: ResolveChartColor) => EChartsOption;
   ariaLabel: string;
   className?: string;
   getClickHref?: (params: unknown) => string | undefined;
 };
 
-export function EChartsClient({ option, ariaLabel, className, getClickHref }: EChartsClientProps) {
+export function EChartsClient({ getOption, ariaLabel, className, getClickHref }: EChartsClientProps) {
   const chartRef = useRef<HTMLDivElement | null>(null);
   const instanceRef = useRef<EChartsType | null>(null);
-  const optionRef = useRef(option);
+  const getOptionRef = useRef(getOption);
   const getClickHrefRef = useRef(getClickHref);
 
   useEffect(() => {
@@ -32,7 +34,7 @@ export function EChartsClient({ option, ariaLabel, className, getClickHref }: EC
     let disposed = false;
 
     const syncTheme = () => {
-      chart?.setOption(buildChartThemeOption(document.documentElement.dataset.theme === "dark", optionRef.current));
+      chart?.setOption(buildChartOption(container, getOptionRef.current));
     };
 
     const initialize = () => {
@@ -42,8 +44,7 @@ export function EChartsClient({ option, ariaLabel, className, getClickHref }: EC
 
       chart = echarts.init(container, undefined, { renderer: "canvas" });
       instanceRef.current = chart;
-      chart.setOption(buildMotionSafeOption(optionRef.current), true);
-      syncTheme();
+      chart.setOption(buildChartOption(container, getOptionRef.current), true);
       chart.on("click", (params) => {
         const href = getClickHrefRef.current?.(params);
 
@@ -90,56 +91,59 @@ export function EChartsClient({ option, ariaLabel, className, getClickHref }: EC
   }, []);
 
   useEffect(() => {
-    optionRef.current = option;
+    getOptionRef.current = getOption;
     const chart = instanceRef.current;
+    const container = chartRef.current;
 
-    if (!chart) {
-      return;
+    if (chart && container) {
+      chart.setOption(buildChartOption(container, getOption), true);
     }
-
-    chart.setOption(buildMotionSafeOption(option), true);
-    chart.setOption(buildChartThemeOption(document.documentElement.dataset.theme === "dark", option));
-  }, [option]);
+  }, [getOption]);
 
   return <div ref={chartRef} className={className} role="img" aria-label={ariaLabel} />;
 }
 
-function buildMotionSafeOption(option: EChartsOption): EChartsOption {
-  const prefersReducedMotion =
-    typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+function buildChartOption(container: HTMLDivElement, getOption: EChartsClientProps["getOption"]): EChartsOption {
+  const styles = getComputedStyle(container);
+  const readToken = (name: string) => styles.getPropertyValue(name).trim();
+  // The canvas renderer needs concrete colors. The DOM legend can use the same CSS variables directly.
+  const option = getOption((color) => {
+    const token = /^var\((--[\w-]+)\)$/.exec(color)?.[1];
+    return token ? readToken(token) : color;
+  });
+  const muted = readToken("--muted");
+  const border = readToken("--border-strong");
+  const fontFamily = styles.fontFamily;
+  const axisStyle = { axisLabel: { color: muted }, axisLine: { lineStyle: { color: border } } };
+  const prefersReducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-  return prefersReducedMotion
-    ? { ...option, animation: false, animationDuration: 0, animationDurationUpdate: 0 }
-    : option;
-}
-
-function buildChartThemeOption(isDark: boolean, option: EChartsOption): EChartsOption {
-  const foreground = isDark ? "#d3d8df" : "#111827";
-  const muted = isDark ? "#a5adb8" : "#64748b";
-  const border = isDark ? "#303640" : "#e5e7eb";
-  const surface = isDark ? "#20242b" : "rgba(255,255,255,0.96)";
-
-  return {
-    textStyle: { color: muted },
-    ...(option.legend ? { legend: { textStyle: { color: muted } } } : {}),
+  const theme: EChartsOption = {
+    ...(prefersReducedMotion && { animation: false, animationDuration: 0, animationDurationUpdate: 0 }),
+    textStyle: { color: muted, fontFamily },
+    ...(option.legend && { legend: { textStyle: { color: muted }, itemHeight: 8, itemWidth: 12 } }),
     tooltip: {
       confine: true,
-      backgroundColor: surface,
-      borderColor: border,
+      padding: [8, 10],
+      backgroundColor: readToken("--surface-strong"),
+      borderColor: readToken("--border"),
       borderWidth: 1,
-      textStyle: { color: foreground },
+      borderRadius: Number.parseFloat(readToken("--visual-panel-radius")),
+      textStyle: { color: readToken("--foreground"), fontFamily, fontSize: 12 },
+      extraCssText: "box-shadow: none;",
       axisPointer: {
         lineStyle: { color: muted },
         crossStyle: { color: muted },
       },
     },
-    ...(option.xAxis && { xAxis: { axisLabel: { color: muted }, axisLine: { lineStyle: { color: border } } } }),
+    ...(option.xAxis && { xAxis: axisStyle }),
     ...(option.yAxis && {
       yAxis: {
-        axisLabel: { color: muted },
-        axisLine: { lineStyle: { color: border } },
-        splitLine: { lineStyle: { color: border } },
+        ...axisStyle,
+        nameTextStyle: { color: muted },
+        splitLine: { lineStyle: { color: readToken("--border") } },
       },
     }),
   };
+
+  return echarts.util.merge(option, theme, true);
 }

@@ -8,15 +8,15 @@ import { LoginForm } from "@/features/auth/components/login-form";
 
 const mocks = vi.hoisted(() => {
   const applyAuthEnvelope = vi.fn();
-  const syncTasks = vi.fn().mockResolvedValue(undefined);
+  const migrateGuestTasksForAccount = vi.fn().mockResolvedValue(undefined);
 
-  const useTaskStore = { getState: () => ({ error: null, syncTasks }) };
+  const useTaskStore = { getState: () => ({ migrateGuestTasksForAccount }) };
 
   return {
     applyAuthEnvelope,
     isDesktop: false,
     searchParams: new URLSearchParams(),
-    syncTasks,
+    migrateGuestTasksForAccount,
     useTaskStore,
   };
 });

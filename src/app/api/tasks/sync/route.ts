@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { mergeTaskSnapshots, sameTaskContent, TASK_EDIT_FIELDS } from "@/features/tasks/sync/task-sync-merge";
 import { orderTaskTransfers } from "@/features/tasks/utils/task-transfer-order";
+import { parseTaskBackupRecord } from "@/features/tasks/utils/task-backup";
 import { plannedDateSchema, taskTitleSchema } from "@/features/tasks/schemas/task-schema";
 import { z } from "zod";
 import { parseTaskEvolution, assertEvolutionExtension } from "@/features/tasks/domain/task-evolution-storage";
@@ -21,6 +22,7 @@ import {
   getSyncWatermark,
   readSyncTaskRow,
   readSyncTaskRows,
+  restoreTaskBackup,
 } from "@/shared/lib/appwrite/tasks";
 import { makeSyncDownloadPage, retrySyncDownload, SYNC_RESPONSE_BYTES } from "@/shared/lib/appwrite/task-sync-download";
 import { handleApiError } from "@/shared/lib/api/error";
@@ -70,14 +72,17 @@ const syncTaskPayloadSchema = z.object({
 const snapshotSchema = syncTaskPayloadSchema.extend({
   tags: z.array(z.string()),
   createdAt: syncDateSchema,
+  completedAt: syncDateSchema.optional(),
   deletedAt: syncDateSchema.optional(),
 });
+
+const checkedOperations = ["checkedUpsert", "checkedDelete", "checkedRestore", "checkedRestoreDelete"] as const;
 
 const syncOperationSchema = z.object({
   operationId: z.string().min(1).max(256),
   accountId: z.string().min(1),
   taskId: z.string().min(1).max(256),
-  operation: z.enum(["upsert", "upsertWithPlan", "delete", "checkedUpsert", "checkedDelete"]),
+  operation: z.enum(["upsert", "upsertWithPlan", "delete", ...checkedOperations]),
   baseUpdatedAt: z.unknown().optional(),
   base: z.unknown().optional(),
   touchedFields: z.unknown().optional(),
@@ -124,7 +129,7 @@ export async function POST(request: NextRequest) {
   if (parsed.data.operations.some((operation) => operation.accountId !== auth.user.id)) {
     return NextResponse.json({ message: "同步账户与当前登录账户不匹配。" }, { status: 403 });
   }
-  if (parsed.data.operations.some(({ operation }) => operation !== "checkedUpsert" && operation !== "checkedDelete")) {
+  if (parsed.data.operations.some(({ operation }) => !checkedOperations.some((checked) => checked === operation))) {
     return NextResponse.json(
       { code: "upgrade_required", message: "请更新桌面应用后再上传。待同步的修改仍保存在本机。" },
       { status: 409 },
@@ -191,13 +196,32 @@ async function applySyncOperation(
   if (!parsed.success) throw new TaskEvolutionError("invalid", "同步任务快照或基准格式不正确。");
   const { operationId, taskId } = operation;
   const { payload: local, baseUpdatedAt, touchedFields } = parsed.data;
-  const deleting = operation.operation === "checkedDelete";
+  const restoring = operation.operation === "checkedRestore" || operation.operation === "checkedRestoreDelete";
+  const deleting = operation.operation === "checkedDelete" || operation.operation === "checkedRestoreDelete";
   if (
     local.id !== taskId ||
     (parsed.data.base && parsed.data.base.id !== taskId) ||
     Boolean(local.deletedAt) !== deleting
   )
     throw new TaskEvolutionError("invalid", "任务快照与操作不匹配。");
+
+  if (restoring) {
+    let backup;
+    try {
+      backup = parseTaskBackupRecord(local);
+    } catch {
+      throw new TaskEvolutionError("invalid", "还原的任务快照不符合备份格式。");
+    }
+    const result = await restoreTaskBackup(sessionSecret, userId, backup, request, deleting);
+    if (result.status === "conflict")
+      throw new TaskEvolutionError("conflict", "同 ID 的任务与备份不一致，已保留本地和云端记录。");
+    return {
+      operationId,
+      taskId,
+      status: result.status === "unchanged" ? "stale" : deleting ? "deleted" : "applied",
+      task: result.task,
+    };
+  }
 
   const remote = await findRemoteTask(sessionSecret, taskId, request);
   if (!remote && baseUpdatedAt !== null) throw new TaskEvolutionError("conflict", "云端原任务不存在，已保留本地修改。");

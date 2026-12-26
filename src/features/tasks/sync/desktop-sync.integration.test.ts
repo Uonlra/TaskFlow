@@ -23,6 +23,7 @@ vi.mock("@/shared/lib/appwrite/env", () => ({
   appwriteDatabaseId: "db",
   appwriteTasksTableId: "tasks",
   appwriteEndpoint: "https://appwrite.invalid",
+  appwriteApiKey: "test-rows-write",
 }));
 vi.mock("@/shared/lib/appwrite/session", () => ({ getAppwriteSessionSecret: async () => "test" }));
 
@@ -142,6 +143,37 @@ async function sharedTask() {
   await b.sync();
   return id;
 }
+
+it("桌面本地还原后连接云端，回执丢失可重试且另一台设备能增量收到原始 ID 和时间", async () => {
+  const original = {
+    ...input,
+    id: "restored-offline",
+    status: "done",
+    createdAt: "2020-01-01T00:00:00.000Z",
+    completedAt: "2020-01-23T00:00:00.000Z",
+  };
+  expect(tasks.restoreLocalTaskBackups(a.db, "local:device", [original])).toMatchObject({ restored: 1 });
+  expect(tasks.listPendingSyncOperations(a.db, "local:device")).toHaveLength(0);
+  connectWorkspace(a.db, accountId);
+  expect(await a.pending()).toMatchObject([{ taskId: original.id, restoredFromBackup: true }]);
+  // Give the other device an existing checkpoint newer than the backed-up task.
+  b.create();
+  await b.sync();
+  expect(await b.checkpoint()).toBeTruthy();
+  dropReply = true;
+  await expect(a.sync()).rejects.toThrow("响应丢失");
+  expect(await a.pending()).toHaveLength(1);
+  expect(cloud.rows.get(original.id)).toMatchObject({
+    $createdAt: original.createdAt,
+    completedAt: original.completedAt,
+  });
+  const writes = cloud.writes;
+  await a.sync();
+  expect(await a.pending()).toHaveLength(0);
+  expect(cloud.writes).toBe(writes);
+  await b.sync();
+  expect(b.get(original.id)).toMatchObject(original);
+});
 
 async function editFromWeb(id: string, fields: Record<string, unknown>) {
   const initial = { ...input, tags: "", dueDate: "" };

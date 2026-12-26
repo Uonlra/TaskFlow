@@ -20,6 +20,13 @@ import type { Task } from "@/features/tasks/types/task.types";
 import { flushDesktopSyncQueue, pullDesktopSyncRecords } from "@/features/tasks/sync/desktop-sync";
 import { sameTaskContent } from "@/features/tasks/sync/task-sync-merge";
 import { parseTagsInput } from "@/features/tasks/utils/task-tags";
+import {
+  createTaskRestoreSummary,
+  parseTaskBackupRecord,
+  sameTaskBackupContent,
+  type TaskBackupRecord,
+  type TaskRestoreSummary,
+} from "@/features/tasks/utils/task-backup";
 import { hasAppwritePublicEnv } from "@/shared/lib/appwrite/env";
 import { getDesktopBridge, isDesktopRuntime } from "@/shared/lib/desktop/bridge";
 import { ApiRequestError } from "@/shared/lib/api/client";
@@ -41,8 +48,10 @@ type TaskStore = {
   hydrateGuestTasks: () => void;
   initializeTasks: (tasks: Task[], userId: string) => void;
   syncTasks: (userId?: string) => Promise<void>;
+  migrateGuestTasksForAccount: (userId: string) => Promise<void>;
   syncCloudTasks: (userId: string) => Promise<void>;
   createTaskAsync: (input: TaskFormValues, userId?: string, idempotencyKey?: string) => Promise<string>;
+  restoreBackups: (tasks: TaskBackupRecord[], userId?: string) => Promise<TaskRestoreSummary>;
   updateTask: (id: string, input: TaskFormValues, userId?: string) => Promise<void>;
   updateTaskStatus: (id: string, status: Task["status"], userId?: string) => Promise<void>;
   deleteTask: (id: string, userId?: string) => Promise<void>;
@@ -83,23 +92,26 @@ export const useTaskStore = create<TaskStore>()((set, get) => ({
         lastLoadedUserId: userId,
       };
     }),
+  migrateGuestTasksForAccount: (userId) => migrateGuestTasks(userId, ++taskLoadVersion),
   syncTasks: async (userId?: string): Promise<void> => {
     const version = ++taskLoadVersion;
-    if (!isDesktopRuntime() && (!hasAppwritePublicEnv || !userId)) {
+    const isDesktop = isDesktopRuntime();
+    if (!isDesktop && (!hasAppwritePublicEnv || !userId)) {
       const guestTasks = readGuestTasks();
       set({ tasks: guestTasks, hasLoadedTasks: true, error: null, lastLoadedUserId: null, isLoading: false });
       return;
     }
 
+    const owner = userId ?? null;
     set((state) => ({
-      hasLoadedTasks: state.hasLoadedTasks && state.lastLoadedUserId === userId,
-      isLoading: state.lastLoadedUserId !== userId,
+      hasLoadedTasks: state.hasLoadedTasks && state.lastLoadedUserId === owner,
+      isLoading: isDesktop || state.lastLoadedUserId !== owner,
       error: null,
-      tasks: state.lastLoadedUserId === userId ? state.tasks : [],
+      tasks: state.lastLoadedUserId === owner ? state.tasks : [],
     }));
     const repository = getTaskRepository(userId);
 
-    if (isDesktopRuntime()) {
+    if (isDesktop) {
       try {
         const tasks = await repository.list();
         if (version === taskLoadVersion)
@@ -202,6 +214,31 @@ export const useTaskStore = create<TaskStore>()((set, get) => ({
     } finally {
       if (manualSync?.promise === promise) manualSync = null;
     }
+  },
+  restoreBackups: async (backups, userId) => {
+    if (isDesktopRuntime() || (hasAppwritePublicEnv && userId))
+      return getTaskRepository(userId).restoreBackups(backups, userId);
+
+    const summary = createTaskRestoreSummary();
+    const tasks = readGuestTasks();
+    const existing = new Map(tasks.map((task) => [task.id, task]));
+    const restored: GuestTask[] = [];
+    const updatedAt = new Date().toISOString();
+    for (const backup of backups) {
+      const task = existing.get(backup.id);
+      if (!task) {
+        restored.push({ ...backup, updatedAt, restoredFromBackup: true });
+        summary.restored++;
+      } else {
+        summary[sameTaskBackupContent(task, backup) ? "unchanged" : "conflict"]++;
+      }
+    }
+    if (restored.length) {
+      const next = [...restored, ...tasks];
+      writeGuestTasks(next);
+      set({ tasks: next, hasLoadedTasks: true, lastLoadedUserId: null, error: null });
+    }
+    return summary;
   },
   createTaskAsync: async (input, userId, idempotencyKey) => {
     if (!userId && !isDesktopRuntime()) {
@@ -335,7 +372,12 @@ export const useTaskStore = create<TaskStore>()((set, get) => ({
 async function migrateGuestTasks(accountId: string, version: number) {
   for (const task of readGuestTasks()) {
     if (version !== taskLoadVersion) return;
-    await remoteTaskRepository.migrateGuestTask(accountId, task.id, taskToFormValues(task));
+    if (task.restoredFromBackup) {
+      const status = await remoteTaskRepository.restoreBackup(parseTaskBackupRecord(task), accountId);
+      if (status === "conflict") throw new Error("还原的访客任务与云端任务冲突，已保留本地记录。");
+    } else {
+      await remoteTaskRepository.migrateGuestTask(accountId, task.id, taskToFormValues(task));
+    }
     if (version !== taskLoadVersion) return;
 
     const remaining = readGuestTasks();
@@ -408,7 +450,9 @@ function taskToFormValues(task: Task): TaskFormValues {
   };
 }
 
-export function readGuestTasks(): Task[] {
+type GuestTask = Task & { restoredFromBackup?: true };
+
+export function readGuestTasks(): GuestTask[] {
   if (typeof window === "undefined") return [];
 
   try {

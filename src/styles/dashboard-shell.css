@@ -622,7 +622,7 @@
   .dashboard-sidebar-pulse__chart {
     width: min(45%, 88px);
     height: 28px;
-    color: var(--primary);
+    color: var(--visual-completed);
   }
 
   .dashboard-sidebar-pulse__empty {

@@ -176,7 +176,9 @@ export function projectEvolutionGraph(topology: EvolutionGraphTopology, allRows:
   const height = rows.length * EVOLUTION_ROW_HEIGHT;
   const width = EVOLUTION_GRAPH_INSET * 2 + (topology.laneCount - 1) * EVOLUTION_LANE_WIDTH;
   const position = new Map<string, { index: number; hidden: boolean }>();
+  const gapCounts = [0];
   allRows.forEach((row, index) => {
+    gapCounts.push(gapCounts[index] + Number(row.type === "gap"));
     if (row.type === "event") {
       position.set(row.id, { index, hidden: false });
       row.hiddenBefore?.forEach((id) => position.set(id, { index: index - 0.5, hidden: true }));
@@ -196,6 +198,7 @@ export function projectEvolutionGraph(topology: EvolutionGraphTopology, allRows:
     // fork bend at the page boundary instead of clipping the actual old path.
     const sourceY = (source.index + 0.5) * EVOLUTION_ROW_HEIGHT;
     const targetY = target ? (target.index + 0.5) * EVOLUTION_ROW_HEIGHT : -12;
+    const bend = Math.min(EVOLUTION_ROW_HEIGHT / 2, (sourceY - targetY) / 2);
     const sourceX = x(edge.kind === "main" || edge.kind === "fork" ? (byId.get(edge.from)?.lane ?? 0) : edge.lane);
     const targetX = x(edge.kind === "main" || edge.kind === "merge" ? 0 : edge.lane);
     // A merge may use an older result, with newer branch commits in between.
@@ -205,25 +208,26 @@ export function projectEvolutionGraph(topology: EvolutionGraphTopology, allRows:
       edge.kind === "fork"
         ? [
             [sourceX, sourceY],
-            [targetX, sourceY - EVOLUTION_ROW_HEIGHT / 2],
+            [targetX, sourceY - bend],
             [targetX, targetY],
           ]
         : edge.kind === "merge"
           ? [
               [sourceX, sourceY],
-              [mergeX, sourceY - EVOLUTION_ROW_HEIGHT / 2],
-              [mergeX, targetY + EVOLUTION_ROW_HEIGHT / 2],
+              [mergeX, sourceY - bend],
+              [mergeX, targetY + bend],
               [targetX, targetY],
             ]
           : [
               [sourceX, sourceY],
               [targetX, targetY],
             ];
-    const between = target ? allRows.slice(target.index, source.index + 1) : allRows.slice(0, source.index + 1);
+    const crossesGap =
+      target && gapCounts[Math.floor(source.index) + 1] > gapCounts[Math.max(0, Math.floor(target.index))];
     paths.push({
       edge,
       d: curve(points) ?? "",
-      continuation: source.index >= rows.length || between.some((row) => row.type === "gap") || !target,
+      continuation: !target || source.index >= rows.length || source.hidden || target.hidden || Boolean(crossesGap),
     });
   }
   return { rows, paths, width, height, remaining: Math.max(0, allRows.length - rows.length) };

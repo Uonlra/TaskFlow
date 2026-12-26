@@ -1,20 +1,26 @@
 .task-evolution-graph {
-  --evolution-branch-0: #16836e;
-  --evolution-branch-1: #8a61b1;
-  --evolution-branch-2: #ab7920;
-  --evolution-branch-3: #43829b;
-  --evolution-rail-surface: color-mix(in srgb, var(--primary) 6%, var(--surface-strong));
+  --evolution-mainline: var(--visual-active);
+  --evolution-branch-0: #087d65;
+  --evolution-branch-1: #7953a2;
+  --evolution-branch-2: #93620b;
+  --evolution-branch-3: #217385;
+  --evolution-branch-4: #9d4b73;
+  --evolution-branch-5: #4c681f;
+  --evolution-rail-surface: color-mix(in srgb, var(--evolution-mainline) 4%, var(--surface-soft));
+  --evolution-column-height: 34px;
   min-width: 0;
-  border: 1px solid color-mix(in srgb, var(--primary) 18%, var(--border));
-  border-radius: var(--radius-panel);
-  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--visual-panel-radius);
+  padding: var(--visual-panel-padding);
   background: var(--surface-strong);
 }
 :root[data-theme="dark"] .task-evolution-graph {
   --evolution-branch-0: #58c0a7;
-  --evolution-branch-1: #b394dc;
+  --evolution-branch-1: #bda0e5;
   --evolution-branch-2: #d5ae59;
-  --evolution-branch-3: #79b5ce;
+  --evolution-branch-3: #73c1d4;
+  --evolution-branch-4: #e69abc;
+  --evolution-branch-5: #b9c97b;
 }
 .task-evolution-graph-heading,
 .task-evolution-graph-toolbar,
@@ -28,11 +34,11 @@
 }
 .task-evolution-graph-heading h2 {
   margin: 0;
-  font-size: 20px;
-  font-weight: 600;
+  font-size: var(--visual-heading-size);
+  font-weight: var(--visual-heading-weight);
 }
 .task-evolution-graph-heading {
-  margin-bottom: 18px;
+  margin-bottom: var(--visual-panel-gap);
 }
 .task-evolution-graph-title,
 .task-evolution-graph-gap {
@@ -41,19 +47,16 @@
   gap: 8px;
 }
 .task-evolution-graph-count {
-  min-width: 22px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  color: var(--foreground);
-  background: var(--primary-surface);
-  text-align: center;
-  font-size: 11px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .task-evolution-graph button,
 .task-evolution-graph select {
   min-height: 32px;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
   padding: 6px 10px;
   color: var(--foreground);
   background: var(--surface-strong);
@@ -64,6 +67,10 @@
 .task-evolution-graph button:disabled {
   cursor: not-allowed;
   opacity: 0.5;
+}
+.task-evolution-graph button:not(:disabled):hover,
+.task-evolution-graph select:hover {
+  border-color: var(--border-strong);
 }
 .task-evolution-graph :is(button, select, [tabindex]):focus-visible {
   outline: 2px solid var(--primary);
@@ -85,6 +92,16 @@
   max-width: 150px;
   min-width: 0;
 }
+.task-evolution-graph-view-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.task-evolution-graph-view-button[aria-pressed="true"] {
+  background: var(--primary-surface);
+  color: var(--visual-active);
+}
 .task-evolution-graph .task-evolution-graph-icon-button {
   display: inline-flex;
   align-items: center;
@@ -92,15 +109,17 @@
   width: 32px;
   padding: 0;
 }
-.task-evolution-graph-icon-button:hover,
-.task-evolution-graph-icon-button[aria-pressed="true"] {
+.task-evolution-graph .task-evolution-graph-icon-button:hover {
   background: var(--surface-soft);
 }
 .task-evolution-graph-scroll {
   container-type: inline-size;
   overflow: auto;
   max-height: 480px;
-  border-block: 1px solid var(--border);
+  border: 1px solid var(--border);
+  border-radius: var(--visual-panel-radius);
+  background: var(--surface-soft);
+  scroll-padding-block-start: var(--evolution-column-height);
   scrollbar-width: thin;
   scrollbar-gutter: stable;
   scrollbar-color: var(--border-strong) transparent;
@@ -113,6 +132,56 @@
   position: relative;
   min-width: calc(var(--graph-width) + var(--graph-copy-width));
 }
+.task-evolution-graph-columns {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: var(--graph-width) var(--graph-copy-width);
+  min-height: var(--evolution-column-height);
+  color: var(--muted-strong);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.task-evolution-graph-track-heading,
+.task-evolution-graph-event-heading {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+}
+.task-evolution-graph-track-heading {
+  background: var(--evolution-rail-surface);
+}
+.task-evolution-graph-track-heading > span {
+  position: sticky;
+  inset-inline-start: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline: 12px;
+}
+.task-evolution-graph-track-heading svg {
+  flex: none;
+  color: var(--evolution-mainline);
+}
+.task-evolution-graph-event-heading {
+  position: sticky;
+  inset-inline-end: 0;
+  justify-content: space-between;
+  gap: 8px;
+  padding-inline: 12px;
+  border-inline-start: 1px solid var(--border);
+  background: var(--surface-soft);
+}
+.task-evolution-graph-order {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+.task-evolution-graph-body {
+  position: relative;
+}
 .task-evolution-graph-svg {
   position: absolute;
   top: 0;
@@ -120,6 +189,90 @@
   z-index: 2;
   pointer-events: none;
   overflow: hidden;
+}
+.task-evolution-graph-guide {
+  fill: color-mix(in srgb, var(--muted) 30%, transparent);
+}
+.task-evolution-graph-edge {
+  --edge-width: 2.4;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.task-evolution-graph-edge[data-route="main"] {
+  --edge-width: 3.2;
+}
+.task-evolution-graph-edge[data-emphasized] {
+  --edge-width: 3.6;
+}
+.task-evolution-graph-edge[data-withdrawn] {
+  opacity: 0.7;
+}
+.task-evolution-graph-edge[data-withdrawn][data-emphasized] {
+  opacity: 1;
+}
+.task-evolution-graph-edge[data-dimmed],
+.task-evolution-graph-node[data-dimmed] {
+  opacity: 0.22;
+}
+.task-evolution-graph-edge-casing {
+  stroke: var(--evolution-rail-surface);
+  stroke-width: calc(var(--edge-width) + 2.5);
+}
+.task-evolution-graph-edge-line {
+  stroke: var(--edge-color);
+  stroke-width: var(--edge-width);
+}
+.task-evolution-graph-edge[data-continuation] .task-evolution-graph-edge-line {
+  stroke-dasharray: 4 4;
+}
+.task-evolution-graph-edge[data-route="merge"] .task-evolution-graph-edge-line {
+  stroke-dasharray: 7 3.5;
+}
+.task-evolution-graph-edge[data-withdrawn] .task-evolution-graph-edge-line {
+  stroke-dasharray: 0.5 5;
+}
+.task-evolution-graph-node-halo {
+  fill: var(--node-color);
+  fill-opacity: 0.12;
+  stroke: var(--node-color);
+  stroke-opacity: 0.45;
+  stroke-width: 1;
+}
+.task-evolution-graph-node[data-selected] .task-evolution-graph-node-halo {
+  stroke-opacity: 1;
+  stroke-width: 1.5;
+}
+.task-evolution-graph-point {
+  fill: var(--node-color);
+  stroke: var(--evolution-rail-surface);
+  stroke-width: 1.65;
+}
+.task-evolution-graph-node:is(
+    [data-marker="baseline"],
+    [data-marker="fork"],
+    [data-marker="paused"],
+    [data-marker="ended"],
+    [data-marker="withdrawn"]
+  )
+  .task-evolution-graph-point {
+  fill: var(--evolution-rail-surface);
+  stroke: var(--node-color);
+  stroke-width: 1.8;
+}
+.task-evolution-graph-point-center {
+  fill: var(--node-color);
+}
+.task-evolution-graph-point-symbol {
+  fill: none;
+  stroke: var(--surface-strong);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.task-evolution-graph-node:is([data-marker="paused"], [data-marker="ended"], [data-marker="withdrawn"])
+  .task-evolution-graph-point-symbol {
+  stroke: var(--node-color);
 }
 .task-evolution-graph-rows {
   list-style: none;
@@ -147,15 +300,18 @@
 .task-evolution-graph-row > button:hover {
   --row-surface: var(--surface-soft);
 }
+.task-evolution-graph-row.is-gap > button {
+  --row-surface: var(--surface-muted);
+}
+.task-evolution-graph-row.is-gap > button:hover {
+  --row-surface: var(--surface-soft);
+}
 .task-evolution-graph-row.is-branch-focused > button {
   --row-surface: color-mix(in srgb, var(--node-color) 7%, var(--surface-strong));
 }
 .task-evolution-graph-row.is-selected > button {
-  --row-surface: var(--primary-surface);
-  --rail-surface: var(--primary-surface);
-  box-shadow:
-    inset 2px 0 0 var(--primary),
-    inset 0 -1px color-mix(in srgb, var(--border) 55%, transparent);
+  --row-surface: color-mix(in srgb, var(--node-color) 9%, var(--surface-strong));
+  --rail-surface: color-mix(in srgb, var(--node-color) 9%, var(--evolution-rail-surface));
 }
 .task-evolution-graph-record {
   position: sticky;
@@ -167,12 +323,15 @@
   width: var(--graph-copy-width);
   min-width: 0;
   height: 100%;
-  padding: 8px 10px;
-  border-left: 1px solid var(--border);
+  padding: 6px 12px;
+  border-inline-start: 1px solid var(--border);
   border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
   background: var(--row-surface);
 }
-.task-evolution-graph-row.is-dimmed:not(.is-selected) .task-evolution-graph-copy > strong {
+.task-evolution-graph-row.is-selected .task-evolution-graph-record {
+  box-shadow: inset 2px 0 var(--node-color);
+}
+.task-evolution-graph-row.is-dimmed:not(.is-selected) .task-evolution-graph-summary strong {
   color: var(--muted);
   font-weight: 400;
 }
@@ -180,17 +339,36 @@
   display: grid;
   width: 100%;
   min-width: 0;
-  gap: 5px;
+  gap: 3px;
   line-height: 1.4;
 }
-.task-evolution-graph-copy > :is(strong, span) {
+.task-evolution-graph-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.task-evolution-graph-summary strong {
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 600;
 }
-.task-evolution-graph-copy strong {
-  font-size: 13px;
-  font-weight: 500;
+.task-evolution-graph-revision {
+  margin-inline-start: auto;
+  color: var(--muted);
+  flex: none;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.task-evolution-graph-withdrawn {
+  flex: none;
+  color: var(--visual-urgent);
+  font-size: 11px;
+  white-space: nowrap;
 }
 .task-evolution-graph-meta {
   display: flex;
@@ -201,61 +379,119 @@
 }
 .task-evolution-graph-kind {
   flex-shrink: 0;
+  color: var(--muted-strong);
 }
 .task-evolution-graph-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   min-width: 0;
+  padding-inline: 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--node-color) 9%, var(--row-surface));
+  color: color-mix(in srgb, var(--node-color) 78%, var(--foreground));
+  white-space: nowrap;
+}
+.task-evolution-graph-source-name {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .task-evolution-graph-source::before {
   content: "";
-  display: inline-block;
-  width: 5px;
+  flex: 0 0 5px;
   height: 5px;
-  margin-right: 5px;
   border-radius: 50%;
   background: var(--node-color);
-  vertical-align: 1px;
 }
 .task-evolution-graph-source > svg {
-  display: inline;
-  vertical-align: -1px;
-  margin-inline: 5px;
-}
-.task-evolution-graph-copy small {
-  font-size: 11px;
-  color: var(--muted);
+  flex: none;
 }
 .task-evolution-graph-row time {
   margin-left: auto;
   flex-shrink: 0;
   color: var(--muted);
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .task-evolution-graph-gap {
+  min-width: 0;
   color: var(--muted);
   font-size: 12px;
 }
 .task-evolution-graph-footer {
-  justify-content: center;
-  margin-top: 14px;
-  font-size: 11px;
+  margin-top: 10px;
+  gap: 8px 12px;
+  font-size: 12px;
   color: var(--muted);
   line-height: 1.8;
+}
+.task-evolution-graph-footer-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+.task-evolution-graph-footer-tools:empty {
+  display: none;
 }
 .task-evolution-graph-footer button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
+.task-evolution-graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.task-evolution-graph-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.task-evolution-graph-legend [data-sample] {
+  flex: none;
+  width: 16px;
+  border-top: 2px solid var(--evolution-mainline);
+  border-radius: 1px;
+}
+.task-evolution-graph-legend [data-sample="fork"] {
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--evolution-branch-0);
+  transform: rotate(45deg);
+  margin-inline: 2px;
+}
+.task-evolution-graph-legend [data-sample="result"] {
+  width: 8px;
+  height: 8px;
+  border: 0;
+  background: var(--evolution-branch-0);
+}
+.task-evolution-graph-legend [data-sample="merge"] {
+  border-top: 2px dashed var(--evolution-branch-0);
+}
+.task-evolution-graph-legend [data-sample="withdrawn"] {
+  border-top: 2px dotted var(--muted);
+}
 .task-evolution-graph-inspector {
-  margin-top: 20px;
-  border-top: 1px solid var(--border);
-  padding-top: 20px;
+  margin-top: var(--visual-panel-gap);
+  padding: var(--visual-panel-padding);
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--node-color);
+  border-radius: var(--visual-panel-radius);
+  background: var(--surface-strong);
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.task-evolution-inspector-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
 }
 .task-evolution-graph-inspector h3 {
   margin: 0;
@@ -272,6 +508,53 @@
   color: var(--muted);
   font-size: 12px;
 }
+.task-evolution-graph-provenance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 10px;
+  margin-block-start: 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--node-color) 30%, var(--border));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--node-color) 6%, var(--surface-strong));
+}
+.task-evolution-graph-provenance > svg {
+  flex: none;
+  margin-block-start: 2px;
+  color: var(--node-color);
+}
+.task-evolution-graph-provenance-copy {
+  min-width: 0;
+  flex: 1 1 180px;
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.task-evolution-graph-provenance-copy > span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.task-evolution-graph-provenance-copy p {
+  margin: 0;
+  line-height: 1.45;
+}
+.task-evolution-graph .task-evolution-graph-locate-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: center;
+  border-color: var(--visual-active);
+  background: var(--primary-surface);
+  color: var(--visual-active);
+  font-weight: 650;
+  white-space: nowrap;
+}
+.task-evolution-graph .task-evolution-graph-locate-source:hover {
+  border-color: var(--visual-active);
+  background: color-mix(in srgb, var(--visual-active) 12%, var(--primary-surface));
+}
 .task-evolution-graph-inspector .task-evolution-event-content {
   font-size: 13px;
   line-height: 1.7;
@@ -283,10 +566,11 @@
 .task-evolution-graph.is-compact .task-evolution-graph-scroll {
   max-height: 360px;
 }
+.task-evolution-graph.is-compact .task-evolution-graph-view-button > span,
+.task-evolution-graph.is-compact .task-evolution-graph-order {
+  display: none;
+}
 @media (max-width: 700px) {
-  .task-evolution-graph {
-    padding: 18px;
-  }
   .task-evolution-graph-toolbar {
     margin-left: auto;
   }
@@ -297,23 +581,40 @@
     --graph-visible-width: min(var(--graph-width), clamp(104px, 34cqi, 144px), 100cqi - 112px);
   }
   .task-evolution-graph-record {
-    padding: 2px 6px;
+    padding: 3px 7px;
+  }
+  .task-evolution-graph-event-heading {
+    padding-inline: 7px;
+  }
+  .task-evolution-graph-summary {
+    gap: 4px;
+  }
+  .task-evolution-graph-summary strong {
+    font-size: 13px;
+  }
+  .task-evolution-graph-view-button > span {
+    display: none;
   }
   .task-evolution-graph-meta {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
     gap: 0 6px;
   }
   .task-evolution-graph-copy {
     gap: 1px;
   }
   .task-evolution-graph-source {
-    flex: 1;
+    justify-self: start;
+    max-width: 100%;
+  }
+  .task-evolution-graph-source:first-child {
+    grid-column: 1 / -1;
   }
   .task-evolution-graph-copy > .task-evolution-graph-meta {
     white-space: normal;
   }
   .task-evolution-graph-row time {
-    flex-basis: 100%;
+    grid-column: 1 / -1;
     margin-left: 0;
     font-size: 10px;
   }

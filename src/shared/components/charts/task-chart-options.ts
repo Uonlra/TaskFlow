@@ -1,4 +1,4 @@
-import type { EChartsOption, TooltipComponentFormatterCallbackParams, TooltipComponentOption } from "echarts";
+import type { EChartsOption, TooltipComponentFormatterCallbackParams } from "echarts";
 
 import type {
   DashboardDistributionItem,
@@ -7,65 +7,53 @@ import type {
 } from "@/features/tasks/utils/task-analytics";
 import type { TaskPriority, TaskStatus } from "@/features/tasks/types/task.types";
 import { taskStatusColors } from "@/features/tasks/utils/task-analytics";
+import type { ResolveChartColor } from "./echarts-client";
 
-export function buildTaskTrendOption(trend: DashboardTrendPoint[], options: { sparse?: boolean } = {}): EChartsOption {
+export function buildTaskTrendOption(
+  trend: DashboardTrendPoint[],
+  resolveColor: ResolveChartColor,
+  { sparse = false }: { sparse?: boolean } = {},
+): EChartsOption {
   const maxValue = Math.max(0, ...trend.flatMap((point) => [point.completed, point.created]));
+  const completedColor = resolveColor(taskStatusColors.done);
 
   return {
-    color: ["#3e6ae1", "#aeb8c8"],
+    color: [completedColor, resolveColor("var(--visual-pending)")],
     grid: {
-      top: 18,
+      top: 32,
       right: 18,
       bottom: 28,
       left: 34,
     },
     tooltip: {
       trigger: "axis",
-      ...tooltipBase,
       axisPointer: {
         type: "line",
-        lineStyle: { color: "#94a3b8", type: "dashed" },
+        lineStyle: { type: "dashed" },
       },
       formatter: formatAxisTooltip,
     },
     legend: {
       top: 0,
       right: 0,
-      itemWidth: 12,
-      itemHeight: 8,
-      textStyle: {
-        color: "#64748b",
-        fontSize: 12,
-      },
     },
     xAxis: {
       type: "category",
       boundaryGap: false,
       data: trend.map((point) => point.label),
-      axisLine: {
-        lineStyle: {
-          color: "#e5e7eb",
-        },
-      },
       axisTick: {
         show: false,
       },
       axisLabel: {
-        color: "#64748b",
         fontSize: 12,
+        hideOverlap: true,
       },
     },
     yAxis: {
       type: "value",
       minInterval: 1,
       max: maxValue <= 1 ? 2 : undefined,
-      splitLine: {
-        lineStyle: {
-          color: "rgba(226,232,240,0.72)",
-        },
-      },
       axisLabel: {
-        color: "#64748b",
         fontSize: 12,
       },
     },
@@ -73,23 +61,24 @@ export function buildTaskTrendOption(trend: DashboardTrendPoint[], options: { sp
       {
         name: "完成任务",
         type: "line",
-        smooth: options.sparse ? false : 0.28,
+        smooth: sparse ? false : 0.28,
         symbol: "circle",
-        symbolSize: options.sparse ? 8 : 7,
+        symbolSize: sparse ? 8 : 7,
         lineStyle: {
           width: 2.5,
         },
-        areaStyle: options.sparse ? undefined : { color: "rgba(62,106,225,0.1)" },
+        areaStyle: sparse ? undefined : { color: completedColor, opacity: 0.1 },
         data: trend.map((point) => point.completed),
       },
       {
         name: "新增任务",
         type: "line",
-        smooth: options.sparse ? false : 0.28,
-        symbol: "circle",
-        symbolSize: options.sparse ? 7 : 6,
+        smooth: sparse ? false : 0.28,
+        symbol: "diamond",
+        symbolSize: sparse ? 7 : 6,
         lineStyle: {
           width: 2,
+          type: "dashed",
         },
         data: trend.map((point) => point.created),
       },
@@ -100,19 +89,18 @@ export function buildTaskTrendOption(trend: DashboardTrendPoint[], options: { sp
 export function buildTaskComparisonOption(
   points: DashboardTrendPoint[],
   totals: { created: number; completed: number },
+  resolveColor: ResolveChartColor,
 ): EChartsOption {
   return {
-    color: ["#738297", taskStatusColors.done],
+    color: [resolveColor("var(--visual-pending)"), resolveColor(taskStatusColors.done)],
     grid: { top: 40, right: 12, bottom: 26, left: 36 },
     legend: {
       top: 0,
       right: 0,
       itemGap: 16,
-      itemWidth: 10,
-      itemHeight: 8,
       formatter: (name) => `${name}  ${name === "新增" ? totals.created : totals.completed} 项`,
     },
-    tooltip: { trigger: "axis", ...tooltipBase, axisPointer: { type: "shadow" }, formatter: formatAxisTooltip },
+    tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, formatter: formatAxisTooltip },
     xAxis: {
       type: "category",
       data: points.map((point) => point.label),
@@ -127,12 +115,14 @@ export function buildTaskComparisonOption(
   };
 }
 
-export function buildTaskStatusOption(items: Array<DashboardDistributionItem<TaskStatus>>): EChartsOption {
+export function buildTaskStatusOption(
+  items: Array<DashboardDistributionItem<TaskStatus>>,
+  resolveColor: ResolveChartColor,
+): EChartsOption {
   return {
-    color: items.map((item) => item.color),
+    color: items.map((item) => resolveColor(item.color)),
     tooltip: {
       trigger: "item",
-      ...tooltipBase,
       formatter: formatItemTooltip,
     },
     series: [
@@ -157,21 +147,26 @@ export function buildTaskStatusOption(items: Array<DashboardDistributionItem<Tas
   };
 }
 
-export function buildTaskPriorityOption(items: Array<DashboardDistributionItem<TaskPriority>>): EChartsOption {
-  return buildTaskCountBars(items);
+export function buildTaskPriorityOption(
+  items: Array<DashboardDistributionItem<TaskPriority>>,
+  resolveColor: ResolveChartColor,
+): EChartsOption {
+  return buildTaskCountBars(items, resolveColor);
 }
 
-export function buildTaskTagTopOption(items: DashboardTagTopItem[]): EChartsOption {
-  return buildTaskCountBars(items.map((item) => ({ ...item, label: item.tag })));
+export function buildTaskTagTopOption(items: DashboardTagTopItem[], resolveColor: ResolveChartColor): EChartsOption {
+  return buildTaskCountBars(items.map((item) => ({ ...item, label: item.tag })), resolveColor);
 }
 
-function buildTaskCountBars(items: Array<{ label: string; count: number; color: string }>): EChartsOption {
+function buildTaskCountBars(
+  items: Array<{ label: string; count: number; color: string }>,
+  resolveColor: ResolveChartColor,
+): EChartsOption {
   const maxCount = Math.max(1, ...items.map((item) => item.count));
 
   return {
     tooltip: {
       trigger: "item",
-      ...tooltipBase,
       formatter: formatItemTooltip,
     },
     grid: {
@@ -196,7 +191,6 @@ function buildTaskCountBars(items: Array<{ label: string; count: number; color: 
         show: false,
       },
       axisLabel: {
-        color: "#334155",
         fontSize: 12,
         width: 64,
         overflow: "truncate",
@@ -210,7 +204,7 @@ function buildTaskCountBars(items: Array<{ label: string; count: number; color: 
         label: {
           show: true,
           position: "right",
-          color: "#758296",
+          color: resolveColor("var(--muted)"),
           fontSize: 12,
         },
         itemStyle: {
@@ -220,19 +214,13 @@ function buildTaskCountBars(items: Array<{ label: string; count: number; color: 
           name: item.label,
           value: item.count,
           itemStyle: {
-            color: item.color,
+            color: resolveColor(item.color),
           },
         })),
       },
     ],
   };
 }
-
-const tooltipBase: Pick<TooltipComponentOption, "confine" | "padding" | "borderWidth"> = {
-  confine: true,
-  padding: [8, 10],
-  borderWidth: 1,
-};
 
 type ChartTooltipParams = TooltipComponentFormatterCallbackParams;
 
