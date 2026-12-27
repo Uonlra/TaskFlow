@@ -121,6 +121,9 @@ test.describe("登录表单", () => {
     await page.getByRole("button", { name: "登录", exact: true }).click();
     const retry = page.getByRole("button", { name: "重试迁移" });
     await expect(retry).toBeVisible();
+    await expect(page.getByRole("heading", { name: "已登录" })).toBeVisible();
+    await expect(page.getByLabel("密码", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "进入工作台" })).toHaveAttribute("href", "/tasks");
     expect(await page.evaluate((key) => sessionStorage.getItem(key), key)).toContain("guest-task");
     await retry.click();
     await expect(page).toHaveURL(/\/tasks$/);
@@ -153,6 +156,87 @@ test.describe("登录表单", () => {
 
     await expect(passwordInput).toHaveAttribute("type", "password");
     await expect(page.getByRole("button", { name: "显示密码" })).toHaveAttribute("aria-pressed", "false");
+  });
+});
+
+test.describe("注册与登录切换", () => {
+  const email = "new-user@example.com";
+  const next = encodeURIComponent("/tasks?view=list");
+
+  test("首次使用可带入邮箱注册，成功后保留返回地址并清空密码", async ({ page }) => {
+    let created = false;
+    await page.route("**/api/auth/lookup?**", (route) =>
+      route.fulfill({ json: { status: created ? "registered" : "available" } }),
+    );
+    await page.route("**/api/auth/register", (route) => {
+      created = true;
+      return route.fulfill({ status: 201, json: { message: "账号已创建，请登录。" } });
+    });
+    await page.goto(`/login?next=${next}`);
+    const emailField = page.getByLabel("邮箱", { exact: true });
+    const passwordField = page.getByLabel("密码", { exact: true });
+    await expect(emailField).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(emailField).toBeFocused();
+    await emailField.fill(email);
+    await passwordField.fill("first-attempt");
+    await page.getByRole("link", { name: "用此邮箱注册" }).click();
+
+    await expect(page).toHaveURL(`/register?next=${next}`);
+    await expect(emailField).toHaveValue(email);
+    await expect(passwordField).toHaveValue("");
+    await expect(page.getByRole("link", { name: "返回工作台" })).toHaveAttribute("href", "/tasks?view=list");
+    await page.getByLabel("昵称").fill("测试用户");
+    await passwordField.fill("test-password");
+    await page.getByLabel("确认密码", { exact: true }).fill("test-password");
+    await page.getByRole("button", { name: "创建账号" }).click();
+    await expect(page).toHaveURL(`/login?next=${next}&reason=registered`);
+    await expect(page.getByRole("status").filter({ hasText: "账号已创建，登录后即可进入工作台。" })).toBeVisible();
+    await expect(emailField).toHaveValue(email);
+    await expect(passwordField).toHaveValue("");
+  });
+
+  test("已注册邮箱可直接回到登录页，保留邮箱和目标页面", async ({ page }) => {
+    await page.route("**/api/auth/lookup?**", (route) => route.fulfill({ json: { status: "registered" } }));
+    await page.goto(`/register?next=${next}`);
+    await page.getByLabel("邮箱").fill(email);
+    await page.getByRole("link", { name: "直接登录" }).click();
+    await expect(page).toHaveURL(`/login?next=${next}`);
+    await expect(page.getByLabel("邮箱")).toHaveValue(email);
+    await expect(page.getByRole("link", { name: "返回工作台" })).toHaveAttribute("href", "/tasks?view=list");
+  });
+
+  test("未登录时可以回到原工作区，受保护的设置页回退到总览", async ({ page }) => {
+    await page.goto(`/login?next=${next}`);
+    const back = page.getByRole("link", { name: "返回工作台" });
+    await back.click();
+    await expect(page).toHaveURL("/tasks?view=list");
+
+    await page.goto("/register?next=%2Fsettings");
+    await expect(back).toHaveAttribute("href", "/dashboard");
+    await expect(page.getByRole("link", { name: "去登录" })).toHaveAttribute("href", "/login?next=%2Fsettings");
+  });
+
+  test("从访客提示或头像菜单登录，切换注册再返回时保留任务筛选", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto("/tasks?priority=high");
+    const search = page.getByRole("textbox", { name: "搜索任务、标签" });
+    await search.fill("计划 A&B");
+    const params = new URLSearchParams({ priority: "high", query: "计划 A&B" });
+    const tasks = `/tasks?${params}`;
+    const login = `/login?next=${encodeURIComponent(tasks)}`;
+    const notice = page.getByRole("link", { name: "登录并同步" });
+    await expect(notice).toHaveAttribute("href", login);
+    await notice.click();
+    await expect(page).toHaveURL(login);
+    await page.getByRole("link", { name: "立即注册" }).click();
+    await expect(page.getByRole("heading", { name: "创建账号" })).toBeVisible();
+    await page.getByRole("link", { name: "返回工作台" }).click();
+    await expect(page).toHaveURL(tasks);
+    await expect(search).toHaveValue("计划 A&B");
+    await page.getByRole("button", { name: "打开账号菜单" }).click();
+    await page.getByRole("menuitem", { name: "登录" }).click();
+    await expect(page).toHaveURL(login);
   });
 });
 

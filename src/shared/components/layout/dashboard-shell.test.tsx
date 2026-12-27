@@ -8,6 +8,7 @@ import { DashboardShell } from "@/shared/components/layout/dashboard-shell";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/tasks",
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 vi.mock("@/features/auth/components/auth-action-gate", () => ({

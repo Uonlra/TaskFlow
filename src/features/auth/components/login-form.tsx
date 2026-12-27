@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { ArrowRight, CircleCheck } from "lucide-react";
 import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -25,7 +26,13 @@ export function LoginForm() {
   const params = useSearchParams();
   const nextPath = getAuthReturnPath(params.get("next"));
   const reason = params.get("reason");
-  const defaultDescription = isDesktop ? "本地使用无需登录。登录后可在设置中连接云端。" : "登录后，继续你的任务计划。";
+  const defaultDescription = isDesktop ? "本地使用无需登录。登录后可在设置中连接云端。" : "登录后继续你的任务计划。";
+  const confirmation =
+    reason === "registered"
+      ? "账号已创建，登录后即可进入工作台。"
+      : reason === "password-reset"
+        ? "密码已重置，请使用新密码登录。"
+        : null;
   const { applyAuthEnvelope } = useAuth();
   const emailDraft = useAuthEmailDraft();
   const [error, setError] = useState("");
@@ -39,10 +46,21 @@ export function LoginForm() {
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
+    mode: "onTouched",
     defaultValues: { email: emailDraft?.email ?? "", password: "" },
   });
   const email = useWatch({ control, name: "email" });
-  const accountStatus = useAuthAccountLookup(email);
+  const accountStatus = useAuthAccountLookup(signedInAccount ? "" : email);
+  const busy = isSubmitting || Boolean(signedInAccount);
+  const registerLink = {
+    href: `/register?next=${encodeURIComponent(nextPath)}`,
+    prefetch: isDesktop ? false : undefined,
+    onNavigate: carryEmail,
+  };
+
+  function carryEmail() {
+    emailDraft?.setEmail(getValues("email"));
+  }
 
   async function migrateAndContinue(accountId: string) {
     setRetrying(true);
@@ -50,8 +68,7 @@ export function LoginForm() {
       if (!isDesktop) await useTaskStore.getState().migrateGuestTasksForAccount(accountId);
       window.location.replace(nextPath);
     } catch (cause) {
-      const reason = cause instanceof Error ? cause.message : "请稍后重试。";
-      setError(`账号已登录，访客任务暂时未能迁移。 ${reason}`);
+      setError(cause instanceof Error && !(cause instanceof TypeError) ? cause.message : "请检查网络连接后重试。");
     } finally {
       setRetrying(false);
     }
@@ -80,29 +97,57 @@ export function LoginForm() {
     }
   }
 
+  if (signedInAccount && error) {
+    return (
+      <AuthFormShell
+        title="已登录"
+        description="访客任务尚未全部迁移。你可以重试，或先进入工作台。"
+        footer={<a href={nextPath}>进入工作台</a>}
+      >
+        <div className="auth-form">
+          <p className="auth-error" role="alert">
+            {error}
+          </p>
+          <button
+            className="auth-submit"
+            type="button"
+            onClick={() => void migrateAndContinue(signedInAccount)}
+            disabled={retrying || isSubmitting}
+            aria-busy={retrying}
+          >
+            {retrying ? "正在迁移…" : "重试迁移"}
+          </button>
+        </div>
+      </AuthFormShell>
+    );
+  }
+
   return (
     <AuthFormShell
       title="欢迎回来"
       description={
-        reason === "registered"
-          ? "账号已创建，登录后即可进入工作台。"
-          : reason === "password-reset"
-            ? "密码已重置，请使用新密码登录。"
-            : defaultDescription
+        confirmation ? (
+          <span className="auth-confirmation" role="status">
+            <CircleCheck size={17} aria-hidden="true" />
+            {confirmation}
+          </span>
+        ) : (
+          defaultDescription
+        )
       }
       footer={
         <>
-          还没有账号？{" "}
-          <Link
-            href={`/register?next=${encodeURIComponent(nextPath)}`}
-            onNavigate={() => emailDraft?.setEmail(getValues("email"))}
-          >
-            立即注册
-          </Link>
+          还没有账号？ <Link {...registerLink}>立即注册</Link>
         </>
       }
     >
-      <form className="auth-form" noValidate onSubmit={handleSubmit(onSubmit)}>
+      <form
+        className="auth-form"
+        method="post"
+        noValidate
+        onChange={error ? () => setError("") : undefined}
+        onSubmit={handleSubmit(onSubmit)}
+      >
         <AuthInput
           label="邮箱"
           type="email"
@@ -110,9 +155,13 @@ export function LoginForm() {
           placeholder="you@example.com"
           registration={register("email")}
           error={errors.email?.message}
-          supportingContent={accountStatus === "available" ? "若为首次使用，请先注册账号。" : undefined}
-          reserveFeedback
-          feedbackLive
+          supportingContent={
+            accountStatus === "available" ? (
+              <>
+                首次使用？<Link {...registerLink}>用此邮箱注册</Link>
+              </>
+            ) : undefined
+          }
         />
         <AuthInput
           label="密码"
@@ -127,11 +176,7 @@ export function LoginForm() {
                 忘记密码？
               </a>
             ) : (
-              <Link
-                className="auth-forgot-password"
-                href="/forgot-password"
-                onNavigate={() => emailDraft?.setEmail(getValues("email"))}
-              >
+              <Link className="auth-forgot-password" href="/forgot-password" onNavigate={carryEmail}>
                 忘记密码？
               </Link>
             )
@@ -147,29 +192,10 @@ export function LoginForm() {
             {error}
           </p>
         )}
-        {signedInAccount && error ? (
-          <>
-            <button
-              className="auth-submit"
-              type="button"
-              onClick={() => void migrateAndContinue(signedInAccount)}
-              disabled={retrying || isSubmitting}
-              aria-busy={retrying}
-            >
-              {retrying ? "正在迁移…" : "重试迁移"}
-            </button>
-            <a href={nextPath}>进入工作台</a>
-          </>
-        ) : (
-          <button
-            className="auth-submit"
-            type="submit"
-            disabled={isSubmitting || Boolean(signedInAccount)}
-            aria-busy={isSubmitting}
-          >
-            {signedInAccount ? "正在进入工作台…" : isSubmitting ? "正在登录…" : "登录"}
-          </button>
-        )}
+        <button className="auth-submit" type="submit" disabled={busy} aria-busy={busy}>
+          {signedInAccount ? "正在进入工作台…" : isSubmitting ? "正在登录…" : "登录"}
+          {!busy && <ArrowRight size={18} aria-hidden="true" />}
+        </button>
       </form>
     </AuthFormShell>
   );

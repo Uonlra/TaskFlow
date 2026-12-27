@@ -2,7 +2,7 @@
 
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LoginForm } from "@/features/auth/components/login-form";
 
@@ -63,6 +63,10 @@ describe("LoginForm", () => {
     mocks.searchParams.delete("reason");
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("网页和桌面端分别打开站内找回页和托管找回页", () => {
     const { rerender } = renderLoginForm();
     expect(screen.getByRole("link", { name: "忘记密码？" })).toHaveAttribute("href", "/forgot-password");
@@ -95,7 +99,7 @@ describe("LoginForm", () => {
     expect(screen.getByText("密码至少需要 8 位。")).toBeInTheDocument();
   });
 
-  it("登录接口失败时显示服务端错误信息", async () => {
+  it("登录失败后提示服务端错误，修改凭据时清除旧提示", async () => {
     const user = userEvent.setup();
 
     vi.spyOn(global, "fetch").mockResolvedValue(
@@ -133,7 +137,22 @@ describe("LoginForm", () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent("邮箱或密码不正确。");
 
-    vi.restoreAllMocks();
+    await user.type(passwordInput, "4");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("离开邮箱时提示格式错误，修正后清除并允许按键盘顺序输入密码", async () => {
+    const user = userEvent.setup();
+    renderLoginForm();
+    const email = screen.getByLabelText("邮箱");
+    await user.type(email, "incomplete");
+    expect(email).toHaveAttribute("aria-invalid", "false");
+    await user.tab();
+    expect(screen.getByLabelText("密码")).toHaveFocus();
+    await waitFor(() => expect(email).toHaveAccessibleDescription("请输入有效的邮箱地址。"));
+    await user.type(email, "@example.com");
+    await waitFor(() => expect(email).toHaveAttribute("aria-invalid", "false"));
+    expect(screen.queryByText("请输入有效的邮箱地址。")).not.toBeInTheDocument();
   });
 
   it("为邮箱异步提示预留反馈空间，避免输入时布局跳动", () => {
@@ -161,7 +180,5 @@ describe("LoginForm", () => {
       expect(busyButton).toHaveAttribute("aria-busy", "true");
       expect(busyButton).toBeDisabled();
     });
-
-    vi.restoreAllMocks();
   });
 });
