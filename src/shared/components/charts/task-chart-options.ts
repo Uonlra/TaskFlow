@@ -155,7 +155,10 @@ export function buildTaskPriorityOption(
 }
 
 export function buildTaskTagTopOption(items: DashboardTagTopItem[], resolveColor: ResolveChartColor): EChartsOption {
-  return buildTaskCountBars(items.map((item) => ({ ...item, label: item.tag })), resolveColor);
+  return buildTaskCountBars(
+    items.map((item) => ({ ...item, label: item.tag })),
+    resolveColor,
+  );
 }
 
 function buildTaskCountBars(

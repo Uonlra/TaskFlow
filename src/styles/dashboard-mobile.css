@@ -417,11 +417,13 @@
     background: var(--surface-strong);
   }
 
-  .mobile-dashboard :is(.mobile-dashboard__task-row, .mobile-dashboard__timeline-item, .mobile-dashboard__project-card):hover {
+  .mobile-dashboard
+    :is(.mobile-dashboard__task-row, .mobile-dashboard__timeline-item, .mobile-dashboard__project-card):hover {
     background: var(--surface-soft);
   }
 
-  .mobile-dashboard :is(.mobile-dashboard__task-row, .mobile-dashboard__timeline-item, .mobile-dashboard__project-card):focus-visible {
+  .mobile-dashboard
+    :is(.mobile-dashboard__task-row, .mobile-dashboard__timeline-item, .mobile-dashboard__project-card):focus-visible {
     outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
