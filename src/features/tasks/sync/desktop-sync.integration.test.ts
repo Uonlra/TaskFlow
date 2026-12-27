@@ -198,6 +198,9 @@ function cloudRow(id: string, changes: Partial<AppwriteTaskRow> = {}): AppwriteT
   };
 }
 
+// These tests replay 7,000 events through the real sync routes and SQLite.
+const longHistoryTestTimeout = 20_000;
+
 function seedLongTasks() {
   const fixture = longHistoryFixture(1000, 30);
   return Array.from({ length: 7 }, (_, index) => {
@@ -301,7 +304,7 @@ it("一次上传中的异常快照不会阻止同一批次的正常操作", asyn
   expect(cloud.rows.has(id)).toBe(true);
 });
 
-it("下载按 JSON 字节切页，完整同步原始响应超过网关限制的七条长历史", async () => {
+it("下载按 JSON 字节切页，完整同步原始响应超过网关限制的七条长历史", { timeout: longHistoryTestTimeout }, async () => {
   const ids = seedLongTasks();
   const total = [...cloud.rows.values()].reduce((bytes, row) => bytes + Buffer.byteLength(row.evolutionJson!), 0);
   expect(total).toBeGreaterThan(4_500_000);
@@ -326,7 +329,7 @@ it("单条记录超出字节上限时仍返回后续正常行，旧读端会收�
   expect(await a.issues()).toEqual([{ taskId: tooLarge.$id, reason: "too_large" }]);
 });
 
-it("上传回执分离超出字节预算的快照，重读后每项冲突仍可核对", async () => {
+it("上传回执分离超出字节预算的快照，重读后每项冲突仍可核对", { timeout: longHistoryTestTimeout }, async () => {
   const ids = seedLongTasks();
   for (const id of ids) tasks.createLocalTask(a.db, accountId, input, undefined, id);
   await expect(a.sync()).rejects.toThrow("7 项同步冲突");
