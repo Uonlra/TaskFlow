@@ -9,6 +9,43 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
 describe("TaskEvolutionGraph", () => {
+  it("keeps the exact adoption highlighted when tracing back past a newer version and returning", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<TaskEvolutionGraph evolution={graphFixture()} />);
+    const merge = screen.getByRole("button", { name: /纳入主线 主线.*补充关联方法/ });
+    await user.click(merge);
+    const details = screen.getByRole("region", { name: "节点详情" });
+    expect(details).toHaveTextContent("结论 V1 → 主线 · 已撤回");
+    await user.click(within(details).getByRole("button", { name: "定位来源结论" }));
+    expect(details).toHaveTextContent("采纳理由：补充关联方法");
+    expect(container.querySelectorAll("[data-traced]")).toHaveLength(1);
+    const path = container.querySelector("[data-traced]");
+    expect(path).toHaveAttribute("data-source-event", "ra");
+    expect(path).toHaveAttribute("data-target-event", "m2");
+    expect(screen.getByRole("button", { name: /继续验证目录层级/ }).closest("li")).toHaveClass("is-dimmed");
+    await user.click(within(details).getByRole("button", { name: "返回采纳记录" }));
+    expect(merge).toHaveAttribute("aria-expanded", "true");
+    await user.click(within(details).getByRole("button", { name: "关闭节点详情" }));
+    expect(container.querySelector("[data-traced]")).toBeNull();
+  });
+
+  it("keeps reused lanes independently addressable and makes the latest progress visible", async () => {
+    const user = userEvent.setup();
+    const state = graphCommand(graphFixture(), "latest", { type: "record_progress", note: "开始导入" });
+    render(<TaskEvolutionGraph evolution={state} />);
+    expect(screen.getByRole("button", { name: /记录进展 主线.*开始导入/ })).toHaveTextContent("最新");
+    const shared = screen.getByRole("combobox", { name: "轨道 3 的分支" });
+    const focus = screen.getByRole("combobox", { name: "突出分支" });
+    await user.selectOptions(shared, "b");
+    expect(focus).toHaveValue("b");
+    await user.selectOptions(shared, "c");
+    expect(focus).toHaveValue("c");
+    const first = screen.getByRole("button", { name: "聚焦Markdown 方案" });
+    await user.click(first);
+    expect(focus).toHaveValue("a");
+    await user.click(first);
+    expect(focus).toHaveValue("");
+  });
   it("leads with the concrete result and keeps its action and source in the metadata", () => {
     render(<TaskEvolutionGraph evolution={graphFixture()} />);
     const row = screen.getByRole("button", { name: /提交结论 Markdown 方案.*继续验证目录层级/ });

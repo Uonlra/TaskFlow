@@ -158,6 +158,22 @@
   min-width: 0;
   max-width: 100%;
 }
+.settings-deepseek-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.settings-deepseek-form input {
+  width: min(100%, 30rem);
+  min-width: 0;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  color: var(--foreground);
+  background: var(--surface-strong);
+  font: inherit;
+}
 #settings-shortcut {
   width: 10em;
   padding: 7px 10px;

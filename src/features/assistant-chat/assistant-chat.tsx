@@ -6,22 +6,30 @@ import {
   AssistantRuntimeProvider,
   AuiIf,
   ComposerPrimitive,
-  ErrorPrimitive,
   MessagePartPrimitive,
   MessagePrimitive,
   ThreadPrimitive,
   useAuiState,
 } from "@assistant-ui/react";
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 
 import { useAuth } from "@/features/auth/providers/auth-provider";
 import type { Task } from "@/features/tasks/types/task.types";
-import { buildTaskEvolutionHref } from "@/features/tasks/utils/task-evolution-navigation";
 import { requestJson } from "@/shared/lib/api/client";
 import { ROUTES } from "@/shared/lib/constants/routes";
 
 import styles from "./assistant-chat.module.css";
+import {
+  assistantErrorPayload,
+  assistantErrors,
+  parseAssistantRuntimeError,
+  readAssistantErrorCode,
+  type AssistantErrorCode,
+} from "./assistant-errors";
+import { AssistantMessageMarkdown } from "./assistant-message-markdown";
+import { buildAssistantSettingsHref } from "./assistant-navigation";
+import { AssistantRecoveryLink } from "./assistant-recovery-link";
 import { createAssistantSession, type AssistantSession, type CloudSyncStatus } from "./assistant-session";
 import {
   formatEvolutionRange,
@@ -29,6 +37,7 @@ import {
   type EvolutionSummaryCardData,
 } from "./evolution-summary-card-data";
 import { BranchComparisonCard } from "./branch-comparison-card";
+import { assistantComposerStorage } from "./composer-storage";
 import {
   EvolutionFollowUpContext,
   EvolutionSummaryCard,
@@ -39,12 +48,13 @@ import type { LocalSessionStatus } from "./local-session";
 import { taskDraftToolName } from "./task-draft";
 import { TaskDraftSessionContext, TaskDraftCards } from "./task-draft-card";
 import { isEvolutionDateRangeOrdered, type TaskEvolutionFilters } from "./task-evolution-filters";
-import { toFocusedAssistantTask, type FocusedAssistantTask } from "./task-focus";
-import { taskReferencePattern, type AssistantTaskReference } from "./task-references";
+import { buildTaskDiscussionHref, toFocusedAssistantTask, type FocusedAssistantTask } from "./task-focus";
+import type { AssistantTaskReference } from "./task-references";
 
 type AssistantChatProps = {
   accountId: string;
   cloudEnabled: boolean;
+  canSend: boolean;
   focusedTask?: FocusedAssistantTask;
 };
 
@@ -57,7 +67,7 @@ type EvolutionQuery = {
   compareBranchId?: string;
 };
 
-export function AssistantChat({ accountId, cloudEnabled, focusedTask }: AssistantChatProps) {
+export function AssistantChat({ accountId, cloudEnabled, canSend, focusedTask }: AssistantChatProps) {
   const { user, isLoading } = useAuth();
   const [load, setLoad] = useState({ revision: 0, preferCloud: false });
   if (isLoading) return <p role="status">正在加载会话…</p>;
@@ -77,6 +87,7 @@ export function AssistantChat({ accountId, cloudEnabled, focusedTask }: Assistan
       key={load.revision}
       accountId={accountId}
       cloudEnabled={cloudEnabled}
+      canSend={canSend}
       focusedTask={focusedTask}
       preferCloud={load.preferCloud}
       onReload={(preferCloud) => setLoad(({ revision }) => ({ revision: revision + 1, preferCloud }))}
@@ -87,6 +98,7 @@ export function AssistantChat({ accountId, cloudEnabled, focusedTask }: Assistan
 function AssistantChatLoader({
   accountId,
   cloudEnabled,
+  canSend,
   focusedTask,
   preferCloud,
   onReload,
@@ -111,6 +123,7 @@ function AssistantChatLoader({
   return (
     <AssistantChatSession
       accountId={accountId}
+      canSend={canSend}
       focusedTask={focusedTask}
       session={session}
       cloudStatus={cloudStatus}
@@ -127,14 +140,22 @@ const cloudLabels: Record<CloudSyncStatus, string> = {
   conflict: "云端已有更新。本机改动已保留，暂停同步。",
 };
 
+type FailedMessage = { id: string; code: AssistantErrorCode };
+
+const FailedMessageContext = createContext<
+  (FailedMessage & { retry: () => void; next: string; keySettingsHref: string }) | undefined
+>(undefined);
+
 function AssistantChatSession({
   accountId,
+  canSend,
   focusedTask,
   session,
   cloudStatus,
   onReload,
 }: {
   accountId: string;
+  canSend: boolean;
   focusedTask?: FocusedAssistantTask;
   session: AssistantSession;
   cloudStatus: CloudSyncStatus;
@@ -142,6 +163,22 @@ function AssistantChatSession({
 }) {
   const [storageStatus, setStorageStatus] = useState<LocalSessionStatus>(session.initialStatus);
   const [initialMessages] = useState(() => session.initialMessages);
+  const [composerStorage] = useState(() => assistantComposerStorage(accountId));
+  const [failedMessage, setFailedMessage] = useState<FailedMessage | undefined>(() => {
+    const id = initialMessages.findLast(({ role }) => role === "user")?.id;
+    if (!id) return;
+    const stored = composerStorage.read("failed-message");
+    if (stored === id) return { id, code: "message_failed" };
+    try {
+      const value = JSON.parse(stored);
+      const code = readAssistantErrorCode(value?.code);
+      if (value?.id === id && code) return { id, code };
+    } catch {
+      // Old or unavailable storage can leave no recovery marker.
+    }
+  });
+  const requestError = useRef<AssistantErrorCode | undefined>(undefined);
+  const retrying = useRef(false);
   const evolutionFilterId = useId();
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const scopeInput = useRef<HTMLSelectElement>(null);
@@ -160,7 +197,7 @@ function AssistantChatSession({
   const baseBranchId =
     evolutionQuery?.filters.scope?.type === "branch" ? evolutionQuery.filters.scope.branchId : undefined;
   const baseIndex = activeTask?.branches.findIndex(({ id }) => id === baseBranchId) ?? -1;
-  const sendDisabled = Boolean(awaitingConsent || preparingFollowUp || invalidEvolutionDates);
+  const sendDisabled = !canSend || Boolean(awaitingConsent || preparingFollowUp || invalidEvolutionDates);
 
   const [{ transport, updateRequestContext, isPreparingFollowUp }] = useState(() => {
     const requestContext = {
@@ -188,10 +225,10 @@ function AssistantChatSession({
         prepareSendMessagesRequest: ({ body, id, messages, trigger, messageId, requestMetadata }) => {
           const { query, preparingFollowUp } = requestContext;
           if (preparingFollowUp || (query?.prepared && !query.shared)) {
-            throw new Error("请先确认共享演进摘要，或取消追问。");
+            throw new Error(JSON.stringify(assistantErrorPayload("scope_required")));
           }
           if (query && !isEvolutionDateRangeOrdered(query.filters)) {
-            throw new Error("开始日期不能晚于结束日期。");
+            throw new Error(JSON.stringify(assistantErrorPayload("invalid_dates")));
           }
           if (query?.prepared) {
             requestContext.query = { ...query, prepared: false };
@@ -217,11 +254,49 @@ function AssistantChatSession({
     transport,
     messages: initialMessages,
     isSendDisabled: sendDisabled,
-    onFinish: ({ messages }) => {
+    onError: (error) => {
+      requestError.current = parseAssistantRuntimeError(error);
+    },
+    onFinish: ({ messages, isAbort, isError, isDisconnect }) => {
       setReadingEvolution(false);
       setStorageStatus(session.saveMessages(messages));
+      const id = !isAbort && isError ? messages.findLast(({ role }) => role === "user")?.id : undefined;
+      const code = requestError.current ?? (isDisconnect ? "connection_interrupted" : "message_failed");
+      const failure = id ? { id, code } : undefined;
+      requestError.current = undefined;
+      setFailedMessage(failure);
+      composerStorage.write("failed-message", failure ? JSON.stringify(failure) : "");
     },
   });
+
+  const composer = runtime.thread.composer;
+  useEffect(() => {
+    const saved = composerStorage.read("draft");
+    if (saved) composer.setText(saved);
+    return composer.unstable_on("textChange", ({ text, origin }) => {
+      // The runtime resets its composer when the user leaves the conversation.
+      if (origin === "reset" || origin === "external") return;
+      if (!composerStorage.write("draft", text)) setStorageStatus("unavailable");
+    });
+  }, [composer, composerStorage]);
+
+  async function retryFailedMessage() {
+    if (!failedMessage || retrying.current || sendDisabled || runtime.thread.getState().isRunning) return;
+    retrying.current = true;
+    try {
+      await runtime.thread.startRun({ parentId: failedMessage.id });
+    } finally {
+      retrying.current = false;
+    }
+  }
+
+  function generateDrafts(sourceId: string) {
+    const thread = runtime.thread.getState();
+    if (sendDisabled || comparing || thread.isRunning || thread.messages.at(-1)?.id !== sourceId) return;
+    runtime.thread.append(
+      "请把上一条回复中的可执行建议整理成任务草稿。保留明确的优先级和截止日期，未明确的截止日期留空。",
+    );
+  }
 
   useEffect(() => {
     if (!requestedFocus.current) return;
@@ -293,8 +368,11 @@ function AssistantChatSession({
     const location = cloudStatus === "local" ? "此浏览器" : "此账号";
     if (!window.confirm(`清空${location}的对话和草稿？已保存的任务会保留。`)) return;
     const status = await session.clear();
-    if (status === "available") onReload(false);
-    else setStorageStatus(status);
+    if (status === "available") {
+      composerStorage.write("draft", "");
+      composerStorage.write("failed-message", "");
+      onReload(false);
+    } else setStorageStatus(status);
   }
 
   return (
@@ -466,8 +544,23 @@ function AssistantChatSession({
             </div>
           </AuiIf>
           <EvolutionFollowUpContext value={{ prepare: prepareEvolutionFollowUp, loading: preparingFollowUp }}>
-            <TaskDraftSessionContext value={{ accountId, session, setStorageStatus }}>
-              <ThreadPrimitive.Messages components={{ UserMessage, AssistantMessage }} />
+            <TaskDraftSessionContext
+              value={{ accountId, session, setStorageStatus, generateDrafts: comparing ? undefined : generateDrafts }}
+            >
+              <FailedMessageContext
+                value={
+                  failedMessage
+                    ? {
+                        ...failedMessage,
+                        retry: () => void retryFailedMessage(),
+                        next: focusedTask ? buildTaskDiscussionHref(focusedTask.id) : ROUTES.assistant,
+                        keySettingsHref: buildAssistantSettingsHref(focusedTask?.id),
+                      }
+                    : undefined
+                }
+              >
+                <ThreadPrimitive.Messages components={{ UserMessage, AssistantMessage, UserEditComposer }} />
+              </FailedMessageContext>
             </TaskDraftSessionContext>
           </EvolutionFollowUpContext>
           {readingEvolution && <EvolutionSummaryPending />}
@@ -528,7 +621,7 @@ function AssistantChatSession({
                 {!evolutionQuery.shared && (
                   <button
                     type="button"
-                    disabled={!evolutionQuery.compareBranchId || preparingFollowUp || readingEvolution}
+                    disabled={!canSend || !evolutionQuery.compareBranchId || preparingFollowUp || readingEvolution}
                     onClick={() => {
                       if (runtime.thread.getState().isRunning) return;
                       updateEvolutionQuery({ ...evolutionQuery, shared: true });
@@ -586,13 +679,7 @@ function AssistantChatSession({
           </div>
         )}
         <ComposerPrimitive.Root className={styles.composer}>
-          <ComposerPrimitive.Input
-            ref={composerInput}
-            aria-label="消息"
-            placeholder="输入消息…"
-            maxLength={8000}
-            disabled={invalidEvolutionDates}
-          />
+          <ComposerPrimitive.Input ref={composerInput} aria-label="消息" placeholder="输入消息…" maxLength={8000} />
           <AuiIf condition={(state) => state.thread.isRunning}>
             <ComposerPrimitive.Cancel>停止</ComposerPrimitive.Cancel>
           </AuiIf>
@@ -606,15 +693,57 @@ function AssistantChatSession({
 }
 
 function UserMessage() {
+  const failed = useContext(FailedMessageContext);
+  const messageId = useAuiState(({ message }) => message.id);
+  const sendDisabled = useAuiState(({ thread }) => thread.isSendDisabled || thread.isRunning);
   return (
     <MessagePrimitive.Root className={styles.user}>
       <MessagePrimitive.Parts />
+      {failed?.id === messageId && (
+        <div className={styles.failedMessage}>
+          <p role="status">{assistantErrors[failed.code]}</p>
+          <ActionBarPrimitive.Root className={styles.messageActions} hideWhenRunning>
+            <AssistantRecoveryLink code={failed.code} next={failed.next} keySettingsHref={failed.keySettingsHref} />
+            <ActionBarPrimitive.Edit className={styles.retry}>编辑消息</ActionBarPrimitive.Edit>
+            <button type="button" className={styles.retry} onClick={failed.retry} disabled={sendDisabled}>
+              重试发送
+            </button>
+          </ActionBarPrimitive.Root>
+        </div>
+      )}
     </MessagePrimitive.Root>
   );
 }
 
+function UserEditComposer() {
+  const sendDisabled = useAuiState(({ thread }) => thread.isSendDisabled || thread.isRunning);
+  return (
+    <ComposerPrimitive.Root className={styles.editMessage}>
+      <ComposerPrimitive.Input aria-label="编辑失败的消息" maxLength={8000} autoFocus submitMode="ctrlEnter" />
+      <div className={styles.messageActions}>
+        <ComposerPrimitive.Cancel className={styles.retry}>取消编辑</ComposerPrimitive.Cancel>
+        <ComposerPrimitive.Send className={styles.retry} disabled={sendDisabled}>
+          发送修改
+        </ComposerPrimitive.Send>
+      </div>
+    </ComposerPrimitive.Root>
+  );
+}
+
 function AssistantMessage() {
+  const generateDrafts = useContext(TaskDraftSessionContext)?.generateDrafts;
   const sendDisabled = useAuiState(({ thread }) => thread.isSendDisabled);
+  const isError = useAuiState(
+    ({ message }) => message.status?.type === "incomplete" && message.status.reason === "error",
+  );
+  const messageId = useAuiState(({ message }) => message.id);
+  const canGenerateDrafts = useAuiState(
+    ({ message }) =>
+      message.isLast &&
+      message.status?.type === "complete" &&
+      message.content.some((part) => part.type === "text" && part.text.trim()) &&
+      !message.content.some((part) => part.type === "tool-call" && part.toolName === taskDraftToolName),
+  );
   return (
     <MessagePrimitive.Root className={styles.reply}>
       <EvolutionSummaryCard />
@@ -622,16 +751,23 @@ function AssistantMessage() {
       <MessagePrimitive.Parts
         components={{ Text: AssistantMessageText, tools: { by_name: { [taskDraftToolName]: TaskDraftCards } } }}
       />
-      <MessagePrimitive.Error>
-        <ErrorPrimitive.Root role="alert" className={styles.error}>
-          <ErrorPrimitive.Message />
-        </ErrorPrimitive.Root>
-      </MessagePrimitive.Error>
-      <ActionBarPrimitive.Root hideWhenRunning>
-        <ActionBarPrimitive.Reload className={styles.retry} disabled={sendDisabled}>
-          重新生成
-        </ActionBarPrimitive.Reload>
-      </ActionBarPrimitive.Root>
+      {!isError && (
+        <ActionBarPrimitive.Root className={styles.messageActions} hideWhenRunning>
+          {generateDrafts && canGenerateDrafts && (
+            <button
+              type="button"
+              className={styles.retry}
+              disabled={sendDisabled}
+              onClick={() => generateDrafts(messageId)}
+            >
+              生成任务草稿
+            </button>
+          )}
+          <ActionBarPrimitive.Reload className={styles.retry} disabled={sendDisabled}>
+            重新生成
+          </ActionBarPrimitive.Reload>
+        </ActionBarPrimitive.Root>
+      )}
     </MessagePrimitive.Root>
   );
 }
@@ -641,33 +777,14 @@ function AssistantMessageText() {
   const references = useAuiState(({ message }) => message.metadata.custom.taskReferences) as
     readonly AssistantTaskReference[] | undefined;
 
-  // A model update may end in the middle of a reference marker.
-  const visibleText = text.replace(/\[\[(?:t|ta|tas|task|task:\d*\]?)?$/, "");
   return (
-    <p>
-      {visibleText.split(taskReferencePattern).map((segment, index) => {
-        if (index % 2 === 0) return segment;
-
-        const reference = references?.[Number(segment) - 1];
-        if (!reference) return null;
-        const label = reference.eventId ? "查看记录" : "打开任务";
-        return (
-          <Link
-            key={index}
-            className={styles.taskLink}
-            href={buildTaskEvolutionHref(reference.id, { eventId: reference.eventId })}
-            prefetch={false}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={`${label}：${reference.title}（新标签页）`}
-          >
-            {label}
-          </Link>
-        );
-      })}
+    <>
+      <AssistantMessageMarkdown text={text} references={references} />
       <MessagePartPrimitive.InProgress>
-        <span aria-hidden="true"> ●</span>
+        <span className={styles.streaming} aria-hidden="true">
+          ●
+        </span>
       </MessagePartPrimitive.InProgress>
-    </p>
+    </>
   );
 }

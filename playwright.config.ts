@@ -18,6 +18,7 @@ export default defineConfig({
   },
   webServer: {
     command: useBuild ? `pnpm start --hostname 127.0.0.1 --port ${port}` : "pnpm dev",
+    env: { PLAYWRIGHT_TEST: "1" },
     url: baseURL,
     reuseExistingServer: !useBuild && !process.env.CI,
     timeout: 120_000,

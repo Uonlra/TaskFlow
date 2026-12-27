@@ -105,6 +105,16 @@ describe("evolution graph topology", () => {
 });
 
 describe("collapsed and paged graph projection", () => {
+  it("uses separate tracks for overlapping adoptions while keeping each route inside the source lane", () => {
+    const graph = buildEvolutionGraph(graphFixture());
+    const rows = buildEvolutionGraphRows(graph, false, new Set());
+    const view = projectEvolutionGraph(graph, rows, 30, 60);
+    const paths = view.paths.filter(({ edge }) => edge.kind === "merge");
+    const starts = paths.map(({ d }) => d.split("C").slice(0, 2).join("C"));
+    expect(new Set(starts).size).toBe(2);
+    expect(graph.nodes.find((node) => node.event.id === "ra")?.marker).toBe("result");
+    expect(view.width).toBe(graph.laneCount * 60);
+  });
   it("keeps an offscreen fork bend outside the visible page", () => {
     let state = graphCommand(graphFixture(), "new-branch", {
       type: "create_branch",
