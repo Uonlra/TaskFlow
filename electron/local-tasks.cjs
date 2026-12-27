@@ -13,6 +13,9 @@ const {
   projectTaskEvolution,
   assertEvolutionExtension,
   assertTaskEvolutionProjection,
+  parseTaskBackupRecords,
+  sameTaskBackupContent,
+  createTaskRestoreSummary,
 } = require("./generated/task-evolution.cjs");
 
 const TASK_STATUSES = new Set(["todo", "in_progress", "done"]);
@@ -189,6 +192,42 @@ function createLocalTask(database, accountId, input, preparedTask, id = prepared
 
   transaction();
   return task;
+}
+
+function restoreLocalTaskBackups(database, accountId, input) {
+  const account = normalizeAccountId(accountId);
+  const backups = parseTaskBackupRecords(input);
+  const summary = createTaskRestoreSummary();
+  const findTask = database.prepare("SELECT * FROM tasks WHERE id = ?");
+  const markRestored = database.prepare(`UPDATE tasks SET restored_from_backup = 1, deleted_at = NULL,
+    updated_at = ?, sync_state = 'pending' WHERE id = ? AND account_id = ?`);
+  return database.transaction(() => {
+    for (const backup of backups) {
+      const existing = findTask.get(backup.id);
+      if (existing && (existing.account_id !== account || !sameTaskBackupContent(mapTaskRow(existing), backup))) {
+        summary.conflict++;
+        continue;
+      }
+      if (existing && !existing.deleted_at) {
+        summary.unchanged++;
+        continue;
+      }
+      const task = { ...backup, updatedAt: nextTaskTimestamp(existing?.updated_at) };
+      if (!existing) createLocalTask(database, account, task, task);
+      markRestored.run(task.updatedAt, task.id, account);
+      if (existing || account === "local:device") {
+        queueOperation(database, {
+          accountId: account,
+          taskId: task.id,
+          operation: "upsert",
+          payload: task,
+          clientUpdatedAt: task.updatedAt,
+        });
+      }
+      summary.restored++;
+    }
+    return summary;
+  })();
 }
 
 function updateLocalTask(database, accountId, taskId, values) {
@@ -417,6 +456,7 @@ function upsertLocalTasks(database, accountId, tasks, watermark) {
         remote_updated_at = excluded.remote_updated_at,
         sync_base_json = excluded.sync_base_json,
         evolution_json = excluded.evolution_json,
+        restored_from_backup = 0,
         sync_state = 'synced'
       WHERE tasks.account_id = excluded.account_id
         AND (tasks.sync_base_json IS NULL OR tasks.remote_updated_at IS NULL OR julianday(tasks.remote_updated_at) <= julianday(excluded.remote_updated_at) OR @historyAdvance = 1)
@@ -525,7 +565,8 @@ function listPendingSyncOperations(database, accountId, limit = 50) {
   const operations = database
     .prepare(
       `SELECT queue.operation_id, queue.account_id, queue.task_id, queue.operation,
-              tasks.remote_updated_at, tasks.sync_base_json, queue.payload_json, queue.touched_fields_json,
+              tasks.remote_updated_at, tasks.sync_base_json, tasks.restored_from_backup,
+              queue.payload_json, queue.touched_fields_json,
               queue.client_updated_at, queue.attempts, queue.last_error, queue.created_at
        FROM sync_queue AS queue JOIN tasks ON tasks.id = queue.task_id AND tasks.account_id = queue.account_id
        WHERE queue.account_id = ?
@@ -540,7 +581,13 @@ function listPendingSyncOperations(database, accountId, limit = 50) {
       const payload = JSON.parse(row.payload_json);
       let base = row.sync_base_json ? JSON.parse(row.sync_base_json) : undefined;
       const { origin, detachedTaskLinksThrough } = payload.evolution ?? {};
-      if (!base && row.remote_updated_at === null && origin && detachedTaskLinksThrough === undefined) {
+      if (
+        !row.restored_from_backup &&
+        !base &&
+        row.remote_updated_at === null &&
+        origin &&
+        detachedTaskLinksThrough === undefined
+      ) {
         // The parent may create this row before the child's first upload. Use the same
         // initial snapshot as the server to verify that its reply includes all local edits.
         const source = findSource.get(normalizedAccountId, origin.taskId);
@@ -561,6 +608,7 @@ function listPendingSyncOperations(database, accountId, limit = 50) {
         payload,
         clientUpdatedAt: row.client_updated_at,
         baseUpdatedAt: row.remote_updated_at,
+        ...(row.restored_from_backup ? { restoredFromBackup: true } : {}),
         ...(base ? { base } : {}),
         ...(row.touched_fields_json ? { touchedFields: JSON.parse(row.touched_fields_json) } : {}),
         attempts: row.attempts,
@@ -674,12 +722,14 @@ function settleSyncOperations(database, accountId, operations, tasks) {
     acknowledgeSyncOperations(database, accountId, operations);
     // A newer edit was based on the submitted fields, not on unseen fields merged on the server.
     const versions = new Map(tasks.map((task) => [task.id, task.updatedAt]));
-    const rebase = database.prepare(`UPDATE tasks SET remote_updated_at=?, sync_base_json=?
+    const rebase = database.prepare(`UPDATE tasks SET remote_updated_at=?, sync_base_json=?,
+      restored_from_backup=CASE WHEN ? THEN 0 ELSE restored_from_backup END
       WHERE account_id=? AND id=? AND sync_state='pending'
       AND (remote_updated_at IS NULL OR julianday(remote_updated_at) <= julianday(?))`);
-    for (const { submitted } of operations) {
+    for (const { submitted, restoredFromBackup } of operations) {
       const version = submitted && versions.get(submitted.id);
-      if (version) rebase.run(version, JSON.stringify(submitted), accountId, submitted.id, version);
+      if (version)
+        rebase.run(version, JSON.stringify(submitted), restoredFromBackup ? 1 : 0, accountId, submitted.id, version);
     }
     return upsertLocalTasks(database, accountId, tasks);
   })();
@@ -694,6 +744,7 @@ module.exports = {
   queueOperation,
   acknowledgeSyncOperations,
   createLocalTask,
+  restoreLocalTaskBackups,
   executeLocalTaskEvolution,
   transferLocalTaskBranch,
   settleSyncOperations,

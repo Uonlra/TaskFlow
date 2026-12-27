@@ -24,6 +24,7 @@ function readSyncConflicts(database, accountId) {
               local: { ...mapTaskRow(task), deletedAt: task.deleted_at ?? undefined },
               remote: JSON.parse(row.remote_json),
               detectedAt: row.detected_at,
+              ...(task.restored_from_backup ? { restoredFromBackup: true } : {}),
             },
           ]
         : [];
@@ -101,6 +102,8 @@ function resolveSyncConflict(database, input) {
     }
     const conflict = readSyncConflicts(database, input.accountId).find((row) => row.taskId === input.taskId);
     if (!conflict || conflict.operationId !== input.operationId) throw new Error("本地版本已有变化，请重新查看。");
+    if (conflict.restoredFromBackup && input.mode === "use_local")
+      throw new Error("备份任务的 ID 已有不同的云端版本，请保留本地副本或采用云端版本。");
     if (
       fingerprint(input.remote) !== fingerprint(input.expectedRemote) ||
       fingerprint(conflict.remote) !== fingerprint(input.expectedRemote)
@@ -140,7 +143,7 @@ function resolveSyncConflict(database, input) {
           `UPDATE tasks SET title=@title, description=@description, status=@status, priority=@priority,
       tags_json=@tagsJson, due_date=@dueDate, planned_date=@plannedDate, completed_at=@completedAt, created_at=@createdAt,
       updated_at=@updatedAt, deleted_at=@deletedAt, remote_updated_at=@remoteUpdatedAt, sync_base_json=@baseJson,
-      evolution_json=@evolutionJson, sync_state='synced' WHERE id=@id AND account_id=@accountId`,
+      evolution_json=@evolutionJson, restored_from_backup=0, sync_state='synced' WHERE id=@id AND account_id=@accountId`,
         )
         .run({
           ...remote,

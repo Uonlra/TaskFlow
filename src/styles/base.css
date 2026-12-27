@@ -31,6 +31,18 @@
   --warning-soft: #fffaf0;
   --warning-border: #fdecc8;
   --progress-track: #eef2f7;
+  --visual-pending: #677588;
+  --visual-active: #3864d8;
+  --visual-completed: #087f5b;
+  --visual-caution: #99620b;
+  --visual-urgent: #c43d42;
+  --visual-accent: var(--visual-active);
+  --visual-panel-radius: 8px;
+  --visual-panel-padding: 16px;
+  --visual-panel-gap: 12px;
+  --visual-heading-size: 16px;
+  --visual-heading-weight: 600;
+  --visual-marker-size: 7px;
   --overlay: rgba(17, 24, 39, 0.42);
   --shadow: none;
   --radius-panel: 4px;
@@ -63,6 +75,11 @@ html[data-theme="dark"] {
   --warning-soft: #3d3120;
   --warning-border: #6f5122;
   --progress-track: #384152;
+  --visual-pending: #a5adb8;
+  --visual-active: #8eaaff;
+  --visual-completed: #52c8a0;
+  --visual-caution: #f1bd68;
+  --visual-urgent: #ff8990;
   --overlay: rgba(0, 0, 0, 0.58);
 }
 
@@ -610,6 +627,10 @@ textarea:focus {
 /* Shared typography and page toolbar breakpoints. */
 
 @media (max-width: 640px) {
+  :root {
+    --visual-panel-padding: 12px;
+  }
+
   html {
     font-size: 15px;
   }

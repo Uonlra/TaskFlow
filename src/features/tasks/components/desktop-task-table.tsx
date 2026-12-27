@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
 
-import type { Task } from "@/features/tasks/types/task.types";
+import type { Task, TaskListItem } from "@/features/tasks/types/task.types";
 import { parseTaskDueDateValue } from "@/features/tasks/utils/task-date-filters";
 import { getTaskDueMeta } from "@/features/tasks/utils/task-deadline";
 import { TaskExplorationIndicator } from "./task-exploration-indicator";
@@ -13,7 +13,7 @@ type DesktopTaskTableEmptyState = {
 };
 
 type DesktopTaskTableProps = {
-  tasks: Task[];
+  tasks: TaskListItem[];
   emptyState: DesktopTaskTableEmptyState;
   selectedTaskId: string | null;
   onSelectTask: (taskId: string) => void;
@@ -21,6 +21,8 @@ type DesktopTaskTableProps = {
   onPreviewTask?: (task: Task) => void;
   onUpdateStatus: (id: string, status: Task["status"]) => void | Promise<void>;
   scrollPositionRef: { current: number };
+  scrollBodyRef?: RefObject<HTMLDivElement | null>;
+  compact?: boolean;
 };
 
 const priorityLabel: Record<Task["priority"], string> = {
@@ -44,8 +46,11 @@ export function DesktopTaskTable({
   onPreviewTask = () => {},
   onUpdateStatus,
   scrollPositionRef,
+  scrollBodyRef,
+  compact = false,
 }: DesktopTaskTableProps) {
-  const bodyRef = useRef<HTMLDivElement>(null);
+  const internalBodyRef = useRef<HTMLDivElement>(null);
+  const bodyRef = scrollBodyRef ?? internalBodyRef;
 
   useLayoutEffect(() => {
     const body = bodyRef.current;
@@ -55,13 +60,7 @@ export function DesktopTaskTable({
 
     const maxScrollTop = Math.max(0, body.scrollHeight - body.clientHeight);
     body.scrollTop = Math.min(scrollPositionRef.current, maxScrollTop);
-  }, [scrollPositionRef, tasks]);
-
-  const handleBodyScroll = useCallback(() => {
-    if (bodyRef.current) {
-      scrollPositionRef.current = bodyRef.current.scrollTop;
-    }
-  }, [scrollPositionRef]);
+  }, [bodyRef, scrollPositionRef, tasks]);
 
   if (!tasks.length) {
     return (
@@ -80,7 +79,7 @@ export function DesktopTaskTable({
             <span className="visually-hidden">完成状态</span>
           </span>
           <span role="columnheader">任务</span>
-          <span role="columnheader">标签</span>
+          {!compact ? <span role="columnheader">标签</span> : null}
           <span role="columnheader" className="desktop-task-table__deadline">
             截止时间
           </span>
@@ -96,12 +95,15 @@ export function DesktopTaskTable({
           tabIndex={0}
           aria-label="可滚动任务列表"
           data-lenis-prevent-wheel="true"
-          onScroll={handleBodyScroll}
+          onScroll={(event) => {
+            scrollPositionRef.current = event.currentTarget.scrollTop;
+          }}
         >
           {tasks.map((task) => (
             <DesktopTaskRow
               key={task.id}
               task={task}
+              compact={compact}
               selected={task.id === selectedTaskId}
               onSelectTask={onSelectTask}
               onOpenRelations={onOpenRelations}
@@ -117,13 +119,15 @@ export function DesktopTaskTable({
 
 function DesktopTaskRow({
   task,
+  compact,
   selected,
   onSelectTask,
   onOpenRelations,
   onPreviewTask,
   onUpdateStatus,
 }: {
-  task: Task;
+  task: TaskListItem;
+  compact: boolean;
   selected: boolean;
   onSelectTask: (taskId: string) => void;
   onOpenRelations?: (taskId: string) => void;
@@ -132,6 +136,7 @@ function DesktopTaskRow({
 }) {
   const dueMeta = getTaskDueMeta(task);
   const nextStatus = task.status === "done" ? "todo" : "done";
+  const hasEvolution = Boolean(task.evolution || task.hasEvolution);
 
   return (
     <div
@@ -157,12 +162,12 @@ function DesktopTaskRow({
         <button
           type="button"
           className="desktop-task-check"
-          aria-label={task.evolution ? "进入任务验收" : task.status === "done" ? "标记为未完成" : "标记为完成"}
-          title={task.evolution ? "在详情中验收或重新打开任务" : undefined}
+          aria-label={hasEvolution ? "进入任务验收" : task.status === "done" ? "标记为未完成" : "标记为完成"}
+          title={hasEvolution ? "在详情中验收或重新打开任务" : undefined}
           aria-pressed={task.status === "done"}
           onClick={(event) => {
             event.stopPropagation();
-            if (task.evolution) onPreviewTask(task);
+            if (hasEvolution) onPreviewTask(task);
             else void onUpdateStatus(task.id, nextStatus);
           }}
         />
@@ -170,35 +175,42 @@ function DesktopTaskRow({
 
       <span role="cell" className="desktop-task-table__task-cell">
         <strong title={task.title}>{task.title}</strong>
-        {task.evolution?.branches.length ? (
+        {task.evolution?.branches.length || task.hasEvolution ? (
           <TaskExplorationIndicator task={task} onOpen={() => (onOpenRelations ?? onSelectTask)(task.id)} />
         ) : task.description.trim() ? (
           <small title={task.description}>{task.description}</small>
         ) : null}
+        {compact && task.tags.length ? (
+          <small className="desktop-task-table__inline-tags" title={task.tags.join("、")}>
+            {task.tags.join(" · ")}
+          </small>
+        ) : null}
       </span>
 
-      <span
-        role="cell"
-        className="desktop-task-table__tags"
-        title={task.tags.length ? task.tags.join("、") : undefined}
-      >
-        {task.tags.length ? (
-          <>
-            {task.tags.slice(0, 2).map((tag) => (
-              <span key={tag} className="desktop-task-chip">
-                {tag}
-              </span>
-            ))}
-            {task.tags.length > 2 ? (
-              <span className="desktop-task-chip desktop-task-chip--muted">+{task.tags.length - 2}</span>
-            ) : null}
-          </>
-        ) : (
-          <span className="desktop-task-table__placeholder" aria-label="无标签">
-            —
-          </span>
-        )}
-      </span>
+      {!compact ? (
+        <span
+          role="cell"
+          className="desktop-task-table__tags"
+          title={task.tags.length ? task.tags.join("、") : undefined}
+        >
+          {task.tags.length ? (
+            <>
+              {task.tags.slice(0, 2).map((tag) => (
+                <span key={tag} className="desktop-task-chip">
+                  {tag}
+                </span>
+              ))}
+              {task.tags.length > 2 ? (
+                <span className="desktop-task-chip desktop-task-chip--muted">+{task.tags.length - 2}</span>
+              ) : null}
+            </>
+          ) : (
+            <span className="desktop-task-table__placeholder" aria-label="无标签">
+              —
+            </span>
+          )}
+        </span>
+      ) : null}
 
       <span role="cell" className={`desktop-task-table__deadline desktop-task-due desktop-task-due--${dueMeta.tone}`}>
         {task.dueDate ? (

@@ -187,7 +187,9 @@ export function projectEvolutionGraph(
   const height = rows.length * rowHeight;
   const width = topology.laneCount * laneWidth;
   const position = new Map<string, { index: number; hidden: boolean }>();
+  const gapCounts = [0];
   allRows.forEach((row, index) => {
+    gapCounts.push(gapCounts[index] + Number(row.type === "gap"));
     if (row.type === "event") {
       position.set(row.id, { index, hidden: false });
       row.hiddenBefore?.forEach((id) => position.set(id, { index: index - 0.5, hidden: true }));
@@ -228,11 +230,12 @@ export function projectEvolutionGraph(
       points.push([mergeX, sourceY - bend], [mergeX, targetY + bend]);
     }
     points.push([targetX, targetY]);
-    const between = target ? allRows.slice(target.index, source.index + 1) : allRows.slice(0, source.index + 1);
+    const crossesGap =
+      target && gapCounts[Math.floor(source.index) + 1] > gapCounts[Math.max(0, Math.floor(target.index))];
     paths.push({
       edge,
       d: curve(points) ?? "",
-      continuation: source.index >= rows.length || between.some((row) => row.type === "gap") || !target,
+      continuation: !target || source.index >= rows.length || source.hidden || target.hidden || Boolean(crossesGap),
     });
   }
   return { rows, paths, width, height, rowHeight, remaining: Math.max(0, allRows.length - rows.length) };

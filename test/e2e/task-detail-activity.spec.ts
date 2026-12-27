@@ -18,6 +18,7 @@ const authEnvelope = {
 };
 
 test("任务详情可以切换到活动时间线", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1440, height: 844 });
   await context.addCookies([
     {
       name: "taskflow-session",
@@ -67,7 +68,7 @@ test("任务详情可以切换到活动时间线", async ({ context, page }) => 
     });
   });
 
-  await page.goto("/tasks");
+  await page.goto("/tasks?status=done");
 
   const detailPanel = page.getByRole("complementary", { name: "任务详情" });
   const activityTab = detailPanel.getByRole("tab", { name: "活动" });

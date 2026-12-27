@@ -48,7 +48,6 @@ export function DashboardTrendPanel({
 
   const hasTrendData = !isEmpty && trend.some((point) => point.completed > 0 || point.created > 0);
   const dataPointCount = trend.filter((point) => point.completed > 0 || point.created > 0).length;
-  const option = buildTaskTrendOption(trend, { sparse: dataPointCount <= 1 });
 
   return (
     <section className="dashboard-v2-panel dashboard-v2-trend">
@@ -60,7 +59,7 @@ export function DashboardTrendPanel({
         <EChartsClient
           className="dashboard-v2-echart dashboard-v2-echart--trend"
           ariaLabel="任务完成趋势图"
-          option={option}
+          getOption={(resolveColor) => buildTaskTrendOption(trend, resolveColor, { sparse: dataPointCount <= 1 })}
         />
       ) : (
         <DataEmptyState variant="panel" title="暂无趋势" description={rangeLabel + "完成或新增任务后显示趋势。"} />

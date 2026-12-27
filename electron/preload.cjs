@@ -67,6 +67,7 @@ contextBridge.exposeInMainWorld("taskflowDesktop", {
     get: (input) => invoke("taskflow:local-tasks:get", input),
     upsert: (input) => invoke("taskflow:local-tasks:upsert", input),
     create: (input) => invoke("taskflow:local-tasks:create", input),
+    restoreBackups: (input) => invoke("taskflow:local-tasks:restore-backups", input),
     update: (input) => invoke("taskflow:local-tasks:update", input),
     updateStatus: (input) => invoke("taskflow:local-tasks:update-status", input),
     delete: (input) => invoke("taskflow:local-tasks:delete", input),

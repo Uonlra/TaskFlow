@@ -1,22 +1,25 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import dynamic from "next/dynamic";
 import { PanelRightOpen } from "lucide-react";
 
 import { CustomSelect } from "@/shared/components/common/custom-select";
 import { DataEmptyState } from "@/shared/components/common/data-empty-state";
 import { DesktopTaskTable } from "@/features/tasks/components/desktop-task-table";
-import { DesktopTaskWorkbenchSkeleton, TaskDetailPanelSkeleton } from "@/features/tasks/components/task-page-skeleton";
+import { DesktopTaskTableSkeleton, TaskDetailPanelSkeleton } from "@/features/tasks/components/task-page-skeleton";
 import type { TaskFilters } from "@/features/tasks/types/task-filters";
 import { TaskFormDialog } from "@/features/tasks/components/task-form-dialog";
 import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
-import type { Task } from "@/features/tasks/types/task.types";
-import { parseTaskImportPayload, PartialTaskImportError } from "@/features/tasks/utils/task-transfer";
+import type { Task, TaskCategoryCounts, TaskListItem } from "@/features/tasks/types/task.types";
+import { TaskBackupActions } from "@/features/tasks/components/task-backup-actions";
+import type { TaskBackupRecord, TaskRestoreSummary } from "@/features/tasks/utils/task-backup";
 import { downloadTaskBackup } from "@/features/tasks/utils/download-task-backup";
 import { useToast } from "@/shared/providers/toast-provider";
-import { buildTaskCategoryCounts, type TaskCategoryCounts } from "@/features/tasks/utils/task-list-query";
+import { buildTaskCategoryCounts, getTaskListEmptyState } from "@/features/tasks/utils/task-list-query";
 import { PageToolbar } from "@/shared/components/layout/page-toolbar";
+import type { TaskListReturnView } from "@/features/tasks/utils/task-list-navigation";
+import { useKeyedQuery } from "@/shared/hooks/use-keyed-query";
 
 const TaskDetailPanel = dynamic(
   () => import("@/features/tasks/components/task-detail-panel").then((module) => module.TaskDetailPanel),
@@ -24,7 +27,7 @@ const TaskDetailPanel = dynamic(
 );
 
 type DesktopTaskWorkbenchProps = {
-  tasks: Task[];
+  tasks: TaskListItem[];
   totalCount?: number;
   categoryCounts?: TaskCategoryCounts;
   page?: number;
@@ -35,14 +38,24 @@ type DesktopTaskWorkbenchProps = {
   totalTasks?: Task[];
   filters: TaskFilters;
   isLoading: boolean;
+  hasLoadError?: boolean;
+  hasUnavailableTasks?: boolean;
   onFiltersChange: (filters: TaskFilters) => void;
+  onSearchChange?: (value: string, isComposing?: boolean) => void;
   onResetFilters: () => void;
   onCreateTask: (values: TaskFormValues) => void | Promise<void>;
   onImportTasks: (tasks: TaskFormValues[]) => Promise<number>;
+  onRestoreTasks: (tasks: TaskBackupRecord[]) => Promise<TaskRestoreSummary>;
   onUpdateTask: (id: string, values: TaskFormValues) => void | Promise<void>;
   onUpdateStatus: (id: string, status: Task["status"]) => void | Promise<void>;
   onDeleteTask: (id: string) => void | Promise<void>;
   onPreviewTask?: (task: Task) => void;
+  listQuery?: string;
+  onNavigateToTask?: (task: Task) => void;
+  loadTaskDetails?: (taskId: string, signal: AbortSignal) => Promise<Task>;
+  detailScope?: string;
+  tableBodyRef?: RefObject<HTMLDivElement | null>;
+  returnView?: TaskListReturnView | null;
 };
 
 const categoryTabs = [
@@ -52,27 +65,9 @@ const categoryTabs = [
   { value: "all", label: "全部" },
 ] as const;
 
-const dockedDetailQuery = "(min-width: 1321px)";
-
-function subscribeToDetailLayout(onChange: () => void) {
-  const media = window.matchMedia?.(dockedDetailQuery);
-  media?.addEventListener("change", onChange);
-  return () => media?.removeEventListener("change", onChange);
-}
-
-function getDetailLayoutSnapshot() {
-  return window.matchMedia?.(dockedDetailQuery).matches ?? true;
-}
-
-function getServerDetailLayoutSnapshot() {
-  return true;
-}
+const DOCKED_DETAIL_MIN_WIDTH = 1080;
 
 type CategoryTab = (typeof categoryTabs)[number]["value"];
-type EmptyStateCopy = {
-  title: string;
-  description: string;
-};
 
 export function DesktopTaskWorkbench({
   tasks,
@@ -86,52 +81,88 @@ export function DesktopTaskWorkbench({
   totalTasks = tasks,
   filters,
   isLoading,
+  hasLoadError = false,
+  hasUnavailableTasks = false,
   onFiltersChange,
+  onSearchChange = (query) => onFiltersChange({ ...filters, query }),
   onResetFilters,
   onCreateTask,
   onImportTasks,
+  onRestoreTasks,
   onUpdateTask,
   onUpdateStatus,
   onDeleteTask,
   onPreviewTask = () => {},
+  listQuery,
+  onNavigateToTask,
+  loadTaskDetails,
+  detailScope,
+  tableBodyRef,
+  returnView = null,
 }: DesktopTaskWorkbenchProps) {
   const { showToast } = useToast();
-  const importInputRef = useRef<HTMLInputElement>(null);
+  const workbenchRef = useRef<HTMLElement>(null);
   const taskListScrollTopRef = useRef(0);
   const detailRegionRef = useRef<HTMLDivElement>(null);
   const detailOpenerRef = useRef<HTMLElement | null>(null);
   const openDetailButtonRef = useRef<HTMLButtonElement>(null);
   const taskListRegionRef = useRef<HTMLDivElement>(null);
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(() => tasks[0]?.id ?? null);
+  const [selection, setSelection] = useState({ id: returnView?.taskId ?? null, returnView });
+  const selectedTaskId = selection.id;
   const [detailOpen, setDetailOpen] = useState<boolean | null>(null);
-  const isDocked = useSyncExternalStore(
-    subscribeToDetailLayout,
-    getDetailLayoutSnapshot,
-    getServerDetailLayoutSnapshot,
-  );
+  const [isDocked, setIsDocked] = useState(false);
   const showDetail = detailOpen ?? isDocked;
   const [relationsTarget, setRelationsTarget] = useState<{ id: string; requestId: string } | null>(null);
-  const [isImporting, setIsImporting] = useState(false);
   const [canLoadDetail, setCanLoadDetail] = useState(false);
   const selectedTask = useMemo(
     () => tasks.find((task) => task.id === selectedTaskId) ?? tasks[0] ?? null,
     [selectedTaskId, tasks],
   );
+  const detailId = selectedTask?.hasEvolution && !selectedTask.evolution ? selectedTask.id : null;
+  const loadDetail = useCallback(
+    async (signal: AbortSignal) => {
+      if (!loadTaskDetails || !detailId) throw new Error("无法加载任务详情，请稍后再试。");
+      return loadTaskDetails(detailId, signal);
+    },
+    [loadTaskDetails, detailId],
+  );
+  const detail = useKeyedQuery({
+    key: detailId ? JSON.stringify([detailScope, detailId, selectedTask?.updatedAt]) : null,
+    enabled: showDetail && canLoadDetail && Boolean(loadTaskDetails),
+    load: loadDetail,
+    formatError: formatTaskDetailError,
+  });
   const category = getActiveCategory(filters);
   const resolvedTotalCount = totalCount ?? totalTasks.length;
   const computedCounts = useMemo(() => buildTaskCategoryCounts(totalTasks), [totalTasks]);
-  const counts = categoryCounts ?? computedCounts;
-  const hasActiveFilters = hasWorkbenchFilters(filters);
-  const emptyState = getEmptyStateCopy({
-    category,
-    filters,
-    hasActiveFilters,
-    totalCount: resolvedTotalCount,
-  });
+  const counts = categoryCounts ?? (isLoading || hasLoadError ? undefined : computedCounts);
+  const emptyState = getTaskListEmptyState(counts?.all ?? 0);
 
-  if (tasks.length ? !tasks.some((task) => task.id === selectedTaskId) : selectedTaskId !== null) {
-    setSelectedTaskId(tasks[0]?.id ?? null);
+  if (selection.returnView !== returnView) {
+    setSelection({ id: returnView?.taskId ?? selection.id, returnView });
+  } else if (!isLoading && selectedTaskId && !tasks.some((task) => task.id === selectedTaskId)) {
+    setSelection({ id: null, returnView });
   }
+
+  useLayoutEffect(() => {
+    const workbench = workbenchRef.current;
+    if (!workbench) return;
+    const measure = () => setIsDocked(workbench.clientWidth >= DOCKED_DETAIL_MIN_WIDTH);
+    measure();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(workbench);
+    if (!observer) window.addEventListener("resize", measure);
+    return () => {
+      observer?.disconnect();
+      if (!observer) window.removeEventListener("resize", measure);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!returnView) return;
+    taskListScrollTopRef.current = returnView.tableScrollTop;
+    if (tableBodyRef?.current) tableBodyRef.current.scrollTop = returnView.tableScrollTop;
+  }, [returnView, tableBodyRef]);
 
   useEffect(() => {
     if (!showDetail || canLoadDetail) return;
@@ -154,10 +185,10 @@ export function DesktopTaskWorkbench({
     if (active instanceof HTMLElement && active !== document.body && !detailRegionRef.current?.contains(active)) {
       detailOpenerRef.current = active;
     }
-    setSelectedTaskId(id);
+    setSelection({ id, returnView });
     setRelationsTarget(openRelations ? { id, requestId: crypto.randomUUID() } : null);
     setCanLoadDetail(true);
-    setDetailOpen(true);
+    if (!isDocked || detailOpen === false) setDetailOpen(true);
 
     if (!isDocked) {
       requestAnimationFrame(() => {
@@ -208,10 +239,6 @@ export function DesktopTaskWorkbench({
     onFiltersChange(nextFilters);
   };
 
-  const handleSearchChange = (value: string) => {
-    onFiltersChange({ ...filters, query: value });
-  };
-
   const handleExportTasks = async () => {
     if (onExportTasks) {
       await onExportTasks();
@@ -227,74 +254,9 @@ export function DesktopTaskWorkbench({
     });
   };
 
-  const handleImportFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-
-    if (!file) {
-      return;
-    }
-
-    setIsImporting(true);
-    try {
-      const payload = JSON.parse(await file.text()) as unknown;
-      const importedTasks = parseTaskImportPayload(payload);
-      const importedCount = await onImportTasks(importedTasks);
-
-      showToast({
-        title: "任务已导入",
-        description: `已追加 ${importedCount} 项任务。`,
-        tone: "success",
-      });
-    } catch (error) {
-      showToast({
-        title: error instanceof PartialTaskImportError ? "部分导入" : "导入失败",
-        description: error instanceof Error ? error.message : "无法读取任务文件，请稍后再试。",
-        tone: "error",
-      });
-    } finally {
-      setIsImporting(false);
-    }
-  };
-
-  if (isLoading && !resolvedTotalCount) {
-    return <DesktopTaskWorkbenchSkeleton />;
-  }
-
-  if (!resolvedTotalCount) {
-    return (
-      <section className="desktop-task-workbench desktop-task-workbench--empty" aria-label="任务空状态">
-        <div className="desktop-task-workbench__main">
-          <PageToolbar
-            accessibleTitle="任务"
-            className="desktop-task-page-toolbar"
-            context={<span className="page-toolbar__status">暂无任务</span>}
-            controls={
-              <div className="desktop-task-workbench__data-actions">
-                <input
-                  ref={importInputRef}
-                  className="desktop-task-import-input"
-                  type="file"
-                  accept="application/json,.json"
-                  tabIndex={-1}
-                  aria-hidden="true"
-                  onChange={handleImportFile}
-                />
-                <button type="button" onClick={() => importInputRef.current?.click()} disabled={isImporting}>
-                  {isImporting ? "正在导入" : "导入任务"}
-                </button>
-              </div>
-            }
-            primaryAction={<TaskFormDialog onSubmitTask={onCreateTask} triggerLabel="新建任务" />}
-          />
-          <DataEmptyState title="还没有任务" description="新建第一条任务，开始整理当前事项。" />
-        </div>
-      </section>
-    );
-  }
-
   return (
     <section
+      ref={workbenchRef}
       className={`${tasks.length ? "desktop-task-workbench" : "desktop-task-workbench desktop-task-workbench--filtered-empty"}${
         isLoading ? " desktop-task-workbench--refreshing" : ""
       }${
@@ -304,8 +266,8 @@ export function DesktopTaskWorkbench({
             ? " desktop-task-workbench--detail-hidden"
             : ""
       }`}
+      data-layout={isDocked ? "docked" : "compact"}
       aria-label="桌面端任务工作台"
-      aria-busy={isLoading}
     >
       <PageToolbar
         accessibleTitle="任务"
@@ -321,7 +283,7 @@ export function DesktopTaskWorkbench({
                 onClick={() => handleCategoryChange(tab.value)}
               >
                 <span>{tab.label}</span>
-                <strong>{counts[tab.value]}</strong>
+                <strong>{counts?.[tab.value] ?? "—"}</strong>
               </button>
             ))}
           </div>
@@ -332,7 +294,9 @@ export function DesktopTaskWorkbench({
               <span aria-hidden="true" />
               <input
                 value={filters.query}
-                onChange={(event) => handleSearchChange(event.target.value)}
+                onChange={(event) => onSearchChange(event.target.value)}
+                onCompositionStart={(event) => onSearchChange(event.currentTarget.value, true)}
+                onCompositionEnd={(event) => onSearchChange(event.currentTarget.value, false)}
                 placeholder="搜索任务、标签"
                 aria-label="搜索任务、标签"
               />
@@ -356,7 +320,7 @@ export function DesktopTaskWorkbench({
                 options={sortOptions}
                 onChange={(value) => onFiltersChange({ ...filters, sort: value })}
               />
-              {detailOpen === false && selectedTask ? (
+              {!showDetail && selectedTask ? (
                 <button
                   ref={openDetailButtonRef}
                   className="desktop-task-workbench__open-detail"
@@ -374,62 +338,73 @@ export function DesktopTaskWorkbench({
         primaryAction={<TaskFormDialog onSubmitTask={onCreateTask} triggerLabel="新建任务" />}
       />
 
-      <div className="desktop-task-workbench__main" ref={taskListRegionRef} tabIndex={-1}>
+      <div
+        className="desktop-task-workbench__main"
+        ref={taskListRegionRef}
+        tabIndex={-1}
+        aria-busy={isLoading}
+        inert={!isDocked && showDetail && selectedTask !== null}
+      >
         {tasks.length ? (
           <DesktopTaskTable
             tasks={tasks}
+            compact={!isDocked}
             emptyState={emptyState}
-            selectedTaskId={showDetail ? (selectedTask?.id ?? null) : null}
+            selectedTaskId={showDetail ? (selectedTask?.id ?? null) : selectedTaskId}
             onSelectTask={openDetail}
             onOpenRelations={(id) => openDetail(id, true)}
             onPreviewTask={onPreviewTask}
             onUpdateStatus={onUpdateStatus}
             scrollPositionRef={taskListScrollTopRef}
+            scrollBodyRef={tableBodyRef}
           />
+        ) : isLoading ? (
+          <DesktopTaskTableSkeleton />
+        ) : hasLoadError || hasUnavailableTasks ? (
+          <div />
         ) : (
           <DataEmptyState
             variant="table"
             title={emptyState.title}
             description={emptyState.description}
             action={
-              <button type="button" onClick={onResetFilters}>
-                清除筛选
-              </button>
+              counts?.all ? (
+                <button type="button" onClick={onResetFilters}>
+                  清除筛选
+                </button>
+              ) : null
             }
           />
         )}
 
-        {tasks.length ? (
-          <footer className="desktop-task-workbench__footer">
-            <input
-              ref={importInputRef}
-              className="desktop-task-import-input"
-              type="file"
-              accept="application/json,.json"
-              tabIndex={-1}
-              aria-hidden="true"
-              onChange={handleImportFile}
+        <footer className="desktop-task-workbench__footer">
+          <TaskBackupActions
+            onImportTasks={onImportTasks}
+            onRestoreTasks={onRestoreTasks}
+            onExportTasks={counts?.all ? handleExportTasks : undefined}
+          />
+          {onPageChange && resolvedTotalCount > pageSize ? (
+            <TaskPagination
+              page={page}
+              pageSize={pageSize}
+              total={resolvedTotalCount}
+              hasNext={hasNext}
+              disabled={isLoading}
+              onPageChange={onPageChange}
             />
-            <div className="desktop-task-workbench__data-actions">
-              <button type="button" onClick={() => importInputRef.current?.click()} disabled={isImporting}>
-                {isImporting ? "正在导入" : "导入任务"}
-              </button>
-              <button type="button" onClick={handleExportTasks} disabled={isImporting}>
-                导出任务
-              </button>
-            </div>
-            {onPageChange && resolvedTotalCount > pageSize ? (
-              <TaskPagination
-                page={page}
-                pageSize={pageSize}
-                total={resolvedTotalCount}
-                hasNext={hasNext}
-                onPageChange={onPageChange}
-              />
-            ) : null}
-          </footer>
-        ) : null}
+          ) : null}
+        </footer>
       </div>
+
+      {!isDocked && selectedTask && showDetail ? (
+        <button
+          className="desktop-task-workbench__backdrop"
+          type="button"
+          tabIndex={-1}
+          aria-label="收起任务预览"
+          onClick={closeDetail}
+        />
+      ) : null}
 
       {selectedTask && showDetail ? (
         <div
@@ -450,12 +425,16 @@ export function DesktopTaskWorkbench({
           {canLoadDetail ? (
             <TaskDetailPanel
               key={`${selectedTask?.id}:${relationsTarget?.id === selectedTask?.id ? relationsTarget?.requestId : "details"}`}
-              task={selectedTask}
+              task={detail.data ?? selectedTask}
+              detailError={detail.error}
+              onRetryDetail={() => void detail.reload()}
               initiallyOpenRelations={Boolean(relationsTarget && relationsTarget.id === selectedTask?.id)}
               onUpdateTask={onUpdateTask}
               onUpdateStatus={onUpdateStatus}
               onDeleteTask={onDeleteTask}
               onClose={closeDetail}
+              listQuery={listQuery}
+              onNavigateToTask={onNavigateToTask}
             />
           ) : (
             <TaskDetailPanelSkeleton />
@@ -466,77 +445,8 @@ export function DesktopTaskWorkbench({
   );
 }
 
-function hasWorkbenchFilters(filters: TaskFilters) {
-  return (
-    filters.query.trim() !== "" ||
-    filters.tag.trim() !== "" ||
-    filters.status !== "active" ||
-    filters.priority !== "all" ||
-    filters.due !== "" ||
-    filters.risk !== "" ||
-    filters.date !== "" ||
-    filters.range !== "" ||
-    filters.sort !== "created_asc"
-  );
-}
-
-function getEmptyStateCopy({
-  category,
-  filters,
-  hasActiveFilters,
-  totalCount,
-}: {
-  category: CategoryTab;
-  filters: TaskFilters;
-  hasActiveFilters: boolean;
-  totalCount: number;
-}): EmptyStateCopy {
-  if (!totalCount) {
-    return {
-      title: "暂无任务",
-      description: "新建一条任务后，这里会显示任务列表。",
-    };
-  }
-
-  if (filters.query.trim()) {
-    return {
-      title: "没有匹配结果",
-      description: "换个关键词，或清空筛选再试。",
-    };
-  }
-
-  if (category === "near") {
-    return {
-      title: "临近任务为空",
-      description: "当前没有今天或三天内到期的未完成任务。",
-    };
-  }
-
-  if (category === "active") {
-    return {
-      title: "没有未完成任务",
-      description: "当前筛选下的任务都已经完成。",
-    };
-  }
-
-  if (category === "done") {
-    return {
-      title: "没有已完成任务",
-      description: "完成任务后会汇总到这里。",
-    };
-  }
-
-  if (hasActiveFilters) {
-    return {
-      title: "没有匹配结果",
-      description: "调整状态、优先级或日期条件再试。",
-    };
-  }
-
-  return {
-    title: "没有任务",
-    description: "新建一条任务后，这里会显示任务列表。",
-  };
+function formatTaskDetailError(error: unknown) {
+  return error instanceof Error ? error.message : "无法加载任务详情，请稍后再试。";
 }
 
 function getActiveCategory(filters: TaskFilters): CategoryTab {
@@ -560,25 +470,27 @@ function TaskPagination({
   pageSize,
   total,
   hasNext,
+  disabled,
   onPageChange,
 }: {
   page: number;
   pageSize: number;
   total: number;
   hasNext: boolean;
+  disabled: boolean;
   onPageChange: (page: number) => void;
 }) {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
     <nav className="task-pagination" aria-label="任务分页">
-      <button type="button" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>
+      <button type="button" disabled={disabled || page <= 1} onClick={() => onPageChange(page - 1)}>
         上一页
       </button>
       <span>
         第 {page} / {totalPages} 页
       </span>
-      <button type="button" disabled={!hasNext} onClick={() => onPageChange(page + 1)}>
+      <button type="button" disabled={disabled || !hasNext} onClick={() => onPageChange(page + 1)}>
         下一页
       </button>
     </nav>

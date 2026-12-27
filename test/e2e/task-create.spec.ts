@@ -19,6 +19,61 @@ const authEnvelope = {
 };
 
 for (const width of [1440, 390]) {
+  test(`在 ${width}px 下可以还原备份并从同一文件导入新副本`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.route("**/api/auth/me", (route) => route.fulfill({ status: 401, json: { message: "未登录" } }));
+    await page.goto("/tasks");
+    const original = {
+      id: "backup-e2e",
+      title: "已完成的备份任务",
+      description: "",
+      tags: ["备份"],
+      priority: "high",
+      status: "done",
+      createdAt: "2024-01-01T08:00:00.000Z",
+      completedAt: "2024-01-03T08:00:00.000Z",
+    };
+    const file = {
+      name: "task-backup.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(
+        JSON.stringify({
+          format: "taskflow-task-export",
+          version: 3,
+          exportedAt: "2024-01-04T08:00:00.000Z",
+          tasks: [original],
+        }),
+      ),
+    };
+    const selectBackup = async (name: string) => {
+      const view = page.getByRole("region", { name: width === 390 ? "移动端任务列表" : "桌面端任务工作台" });
+      await view.getByLabel("任务备份").click();
+      const trigger = page.getByRole("button", { name, exact: true });
+      await expect(trigger).toBeVisible();
+      const [chooser] = await Promise.all([page.waitForEvent("filechooser", { timeout: 5_000 }), trigger.click()]);
+      await chooser.setFiles(file);
+    };
+    const readTasks = () =>
+      page.evaluate(() => JSON.parse(sessionStorage.getItem("u-task-guest-tasks") ?? "[]") as Array<typeof original>);
+
+    await selectBackup("还原备份");
+    await expect(page.getByText("备份还原完成")).toBeVisible();
+    expect(await readTasks()).toMatchObject([original]);
+    await selectBackup("还原备份");
+    await expect(page.getByText("已还原 0 项，已有 1 项，同 ID 冲突 0 项。")).toBeVisible();
+    expect(await readTasks()).toHaveLength(1);
+
+    await selectBackup("导入副本");
+    await expect(page.getByText("任务已导入")).toBeVisible();
+    const all = await readTasks();
+    expect(all).toHaveLength(2);
+    expect(all.find((task) => task.id === original.id)).toMatchObject(original);
+    const copy = all.find((task) => task.id !== original.id)!;
+    expect(copy.title).toBe(original.title);
+    expect(copy.createdAt).not.toBe(original.createdAt);
+    expect(copy.completedAt).not.toBe(original.completedAt);
+  });
+
   test(`编辑任务在 ${width}px 下逐项核对并发修改，用户再次保存才写入`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 844 });
     await page.route("**/api/auth/me", (route) => route.fulfill({ json: authEnvelope }));
@@ -192,7 +247,7 @@ test.describe("创建任务", () => {
     await expect(page.getByRole("dialog", { name: "选择截止日期" })).toBeVisible();
     await taskDialog.getByRole("button", { name: "选择具体日期" }).click();
 
-    await page.getByRole("textbox", { name: "标签" }).fill("测试，学习");
+    await taskDialog.getByRole("textbox", { name: "标签" }).fill("测试，学习");
 
     await page.getByRole("button", { name: "创建任务", exact: true }).click();
 

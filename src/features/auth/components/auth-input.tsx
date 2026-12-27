@@ -16,11 +16,8 @@ type AuthInputProps = {
   registration: UseFormRegisterReturn;
   supportingContent?: ReactNode;
   supportingStatus?: "success";
-  reserveFeedback?: boolean;
   /** 密码强度（0-3），传入时在反馈区显示分段进度条。 */
   strength?: PasswordStrengthScore;
-  /** 反馈内容由异步请求产生时开启播报，避免键入时逐字朗读。 */
-  feedbackLive?: boolean;
 };
 
 export function AuthInput({
@@ -33,9 +30,7 @@ export function AuthInput({
   registration,
   supportingContent,
   supportingStatus,
-  reserveFeedback = false,
   strength,
-  feedbackLive = false,
 }: AuthInputProps) {
   const id = useId();
   const [visible, setVisible] = useState(false);
@@ -44,21 +39,20 @@ export function AuthInput({
   const ToggleIcon = visible ? EyeOff : Eye;
   const feedback = error || supportingContent;
   const success = Boolean(!error && feedback && supportingStatus === "success");
-  const showSlot = Boolean(feedback || reserveFeedback || strength !== undefined);
 
   return (
     <div className="auth-field">
-      <div className="auth-field-heading">
-        <label htmlFor={id}>{label}</label>
-        {labelAction}
-      </div>
+      <label htmlFor={id}>{label}</label>
       <div className="auth-control" data-invalid={Boolean(error)}>
         <Icon size={17} aria-hidden="true" />
         <input
           {...registration}
           id={id}
           type={isPassword && visible ? "text" : type}
+          required
           autoComplete={autoComplete}
+          autoCapitalize={type === "text" ? undefined : "none"}
+          spellCheck={type === "text" ? undefined : false}
           placeholder={placeholder}
           aria-invalid={Boolean(error)}
           aria-describedby={feedback ? id + "-hint" : undefined}
@@ -66,40 +60,42 @@ export function AuthInput({
         {isPassword && (
           <button
             type="button"
-            aria-label={visible ? "隐藏密码" : "显示密码"}
+            aria-label={`${visible ? "隐藏" : "显示"}${label}`}
+            aria-controls={id}
             aria-pressed={visible}
-            onClick={() => setVisible(!visible)}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => setVisible((current) => !current)}
           >
             <ToggleIcon size={18} aria-hidden="true" />
           </button>
         )}
       </div>
-      {showSlot && (
-        <div
-          id={id + "-hint"}
-          className={error ? "auth-error" : "auth-hint"}
-          data-reserved={reserveFeedback || undefined}
-          aria-live={error || feedbackLive ? "polite" : undefined}
-        >
-          {strength !== undefined && (
-            <span className="auth-strength" data-score={strength} aria-hidden="true">
-              <span />
-              <span />
-              <span />
-            </span>
-          )}
-          {feedback && (
-            <span
-              className="auth-feedback-text"
-              data-success={success || undefined}
-              data-tone={strength === 1 ? "warning" : undefined}
-            >
-              {success && <Check size={15} aria-hidden="true" />}
-              {feedback}
-            </span>
-          )}
-        </div>
-      )}
+      {labelAction}
+      <div
+        id={id + "-hint"}
+        className={error ? "auth-error" : "auth-hint"}
+        data-reserved="true"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        {!error && strength !== undefined && (
+          <span className="auth-strength" data-score={strength} aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </span>
+        )}
+        {feedback && (
+          <span
+            className="auth-feedback-text"
+            data-success={success || undefined}
+            data-tone={!error && strength === 1 ? "warning" : undefined}
+          >
+            {success && <Check size={15} aria-hidden="true" />}
+            {feedback}
+          </span>
+        )}
+      </div>
     </div>
   );
 }

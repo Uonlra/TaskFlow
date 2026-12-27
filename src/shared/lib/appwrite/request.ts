@@ -75,6 +75,7 @@ export async function appwriteFetch<T = unknown>(options: AppwriteFetchOptions):
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     cache: "no-store",
+    ...(!options.method && options.request ? { signal: options.request.signal } : {}),
   });
 
   if (!response.ok) {

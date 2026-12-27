@@ -11,6 +11,7 @@ export type TaskSyncConflict = {
   local: Task;
   remote: Task;
   detectedAt: string;
+  restoredFromBackup?: true;
 };
 export type TaskSyncResolution = { taskId: string; copyTaskId: string | null };
 export type ResolveTaskSyncConflict = {

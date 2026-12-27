@@ -2,12 +2,18 @@ import type { TaskRepository } from "@/features/tasks/repositories/task-reposito
 import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
 import type { TaskEvolutionCommand } from "@/features/tasks/schemas/task-evolution-schema";
 import type { Task } from "@/features/tasks/types/task.types";
-import type { TaskDueRangeQuery, TaskDueRangeResult, TaskRequestOptions } from "@/features/tasks/types/task-query";
+import type {
+  TaskDueRangeQuery,
+  TaskDueRangeResult,
+  TaskPageRequestOptions,
+  TaskRequestOptions,
+} from "@/features/tasks/types/task-query";
 import type { TaskFilters } from "@/features/tasks/types/task-filters";
 import { getTaskPage, type TaskPageResult } from "@/features/tasks/utils/task-list-query";
 import { getTaskDueMeta } from "@/features/tasks/utils/task-deadline";
 import { getDesktopBridge } from "@/shared/lib/desktop/bridge";
 import type { TaskBranchTransferResult } from "@/features/tasks/domain/task-evolution-storage";
+import type { TaskBackupRecord } from "@/features/tasks/utils/task-backup";
 
 /**
  * Task repository backed by Electron's encrypted SQLite bridge.
@@ -32,11 +38,11 @@ export class DesktopTaskRepository implements TaskRepository {
     return bridge.workspace ? (await bridge.workspace.get()).accountId : (this.fallbackAccountId ?? "local:device");
   }
 
-  async listPage(filters: TaskFilters, page: number, options?: TaskRequestOptions): Promise<TaskPageResult> {
+  async listPage(filters: TaskFilters, page: number, options?: TaskPageRequestOptions): Promise<TaskPageResult> {
     throwIfAborted(options?.signal);
     const tasks = await this.list(options);
     throwIfAborted(options?.signal);
-    return getTaskPage(tasks, filters, page);
+    return getTaskPage(tasks, filters, page, options?.pageSize, options?.asOf);
   }
 
   async exportAll(options?: TaskRequestOptions): Promise<Task[]> {
@@ -58,6 +64,12 @@ export class DesktopTaskRepository implements TaskRepository {
       ...(watermark ? { watermark } : {}),
     });
     return imported.map(normalizeTask);
+  }
+
+  async restoreBackups(tasks: TaskBackupRecord[]) {
+    const bridge = requireBridge();
+    if (!bridge.localTasks.restoreBackups) throw new Error("请更新桌面应用后还原备份。");
+    return bridge.localTasks.restoreBackups({ accountId: await this.getAccountId(), tasks });
   }
 
   async listByDueRange(query: TaskDueRangeQuery, options?: TaskRequestOptions): Promise<TaskDueRangeResult> {

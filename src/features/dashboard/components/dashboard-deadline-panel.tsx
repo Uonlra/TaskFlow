@@ -68,7 +68,7 @@ export function DashboardDeadlinePanel({ stats, isLoading, onPreviewTask }: Dash
               {risks.map((risk) => (
                 <li key={risk.level}>
                   <Link href={buildTasksHref({ risk: risk.level })} title={risk.helper}>
-                    {risk.label} {risk.count}
+                    {risk.label} <strong style={{ color: risk.color }}>{risk.count}</strong>
                   </Link>
                 </li>
               ))}

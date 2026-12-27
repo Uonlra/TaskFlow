@@ -263,7 +263,7 @@ function StatsTrendSection({
         <EChartsClient
           className="stats-echart stats-echart--large"
           ariaLabel={`统计趋势图，${dateLabel}新增 ${created} 项，完成 ${completed} 项`}
-          option={buildTaskComparisonOption(points, { created, completed })}
+          getOption={(resolveColor) => buildTaskComparisonOption(points, { created, completed }, resolveColor)}
         />
       ) : (
         <DataEmptyState
@@ -286,7 +286,7 @@ function StatsStatusSection({ items, total }: { items: Array<DashboardDistributi
         <EChartsClient
           className="stats-echart stats-echart--status"
           ariaLabel={`状态分布图，共 ${total} 项`}
-          option={buildTaskStatusOption(items)}
+          getOption={(resolveColor) => buildTaskStatusOption(items, resolveColor)}
           getClickHref={(params) => {
             const item = findDistributionItemByChartName(items, params);
             return item ? buildTasksHref({ status: item.value }) : undefined;
@@ -320,7 +320,7 @@ function StatsPrioritySection({ items }: { items: Array<DashboardDistributionIte
       <EChartsClient
         className="stats-echart"
         ariaLabel={`优先级分布图，${items.map((item) => `${item.label} ${item.count} 项`).join("，")}`}
-        option={buildTaskPriorityOption(items)}
+        getOption={(resolveColor) => buildTaskPriorityOption(items, resolveColor)}
         getClickHref={(params) => {
           const item = findDistributionItemByChartName(items, params);
           return item ? buildTasksHref({ priority: item.value }) : undefined;
@@ -340,7 +340,7 @@ function StatsTagSection({ items }: { items: DashboardStats["tagTop"] }) {
         <EChartsClient
           className="stats-echart"
           ariaLabel={`标签 Top 5 图，${items.map((item) => `${item.tag} ${item.count} 项`).join("，")}`}
-          option={buildTaskTagTopOption(items)}
+          getOption={(resolveColor) => buildTaskTagTopOption(items, resolveColor)}
           getClickHref={(params) => {
             const tag = getChartParamName(params);
             return tag ? buildTasksHref({ tag }) : undefined;
@@ -368,7 +368,7 @@ function StatsRiskSection({ rows }: { rows: DashboardStats["overdueRisk"] }) {
                 <strong>{row.label}</strong>
                 <small>{row.helper}</small>
               </span>
-              <b>{row.count}</b>
+              <b style={{ color: row.count ? row.color : undefined }}>{row.count}</b>
             </Link>
           </li>
         ))}

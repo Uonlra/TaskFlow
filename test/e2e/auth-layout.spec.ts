@@ -51,6 +51,7 @@ test.describe("认证页布局与视觉回归", () => {
     test(`登录与注册来回切换时任务本保持原位（${viewport.width} × ${viewport.height}）`, async ({ page }) => {
       await page.setViewportSize(viewport);
       await page.goto("/login?next=%2Fstats");
+      await expect(page.getByLabel("邮箱", { exact: true })).toBeVisible();
       const notebook = page.getByRole("region", { name: "今日计划示例" });
       const top = () => notebook.evaluate((el) => el.getBoundingClientRect().top);
       const initialTop = await top();
@@ -68,6 +69,35 @@ test.describe("认证页布局与视觉回归", () => {
       expect(await top()).toBeCloseTo(initialTop, 0);
       await task.press("Enter");
       await expect(notebook.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "1");
+    });
+  }
+
+  for (const viewport of [
+    { width: 360, height: 740 },
+    { width: 1280, height: 720 },
+  ]) {
+    test(`校验和密码反馈不推移提交按钮（${viewport.width} × ${viewport.height}）`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      for (const route of ["/login", "/register"]) {
+        await page.goto(route);
+        const submit = page.locator(".auth-submit");
+        const top = () => submit.evaluate((button) => button.getBoundingClientRect().top);
+        const initial = await top();
+        await submit.click();
+        await expect(page.getByText("请输入有效的邮箱地址。")).toBeVisible();
+        expect(await top()).toBeCloseTo(initial, 0);
+        if (route === "/register") {
+          await page.getByLabel("昵称").fill("测试用户");
+          await page.getByLabel("密码", { exact: true }).fill("Abc12345!xyz");
+          await page.getByLabel("确认密码", { exact: true }).fill("Abc12345!xyz");
+          await expect(page.getByText("两次密码一致")).toBeVisible();
+          await expect(page.getByText("密码强度：强")).toBeVisible();
+          expect(await top()).toBeCloseTo(initial, 0);
+        }
+        await expect(page.locator(".auth-form-shell footer a")).toBeInViewport({ ratio: 1 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+      }
     });
   }
 
@@ -90,8 +120,21 @@ test.describe("认证页布局与视觉回归", () => {
     }
   });
 
+  test("窄屏注册页的提交按钮完整可见，切换入口可滚动到达", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto("/register");
+    const submit = page.getByRole("button", { name: "创建账号" });
+    await expect(submit).toBeInViewport({ ratio: 1 });
+    await submit.click();
+    await expect(page.getByLabel("昵称")).toBeFocused();
+    await expect(submit).toBeInViewport({ ratio: 1 });
+    await page.getByRole("link", { name: "去登录" }).click();
+    await expect(page.getByRole("heading", { name: "欢迎回来" })).toBeVisible();
+  });
+
   test("默认浅色、显式 data-theme=dark 时切换为深色", async ({ page }) => {
     await page.goto("/login");
+    await expect(page.getByLabel("邮箱", { exact: true })).toBeVisible();
 
     const light = await page.evaluate(() => {
       const shell = document.querySelector(".auth-page") as HTMLElement;
@@ -119,19 +162,14 @@ test.describe("认证页布局与视觉回归", () => {
 
   test("占位符在浅色与深色下都具备足够对比度", async ({ page }) => {
     await page.goto("/login");
+    const email = page.getByLabel("邮箱", { exact: true });
+    const placeholderColor = () => email.evaluate((input) => getComputedStyle(input, "::placeholder").color);
 
-    const light = await page.evaluate(() => {
-      const input = document.querySelector(".auth-control input");
-      return input ? getComputedStyle(input, "::placeholder").color : null;
-    });
-    expect(light).toBe("rgb(107, 112, 117)");
-
-    const dark = await page.evaluate(() => {
+    expect(await placeholderColor()).toBe("rgb(107, 112, 117)");
+    await page.evaluate(() => {
       document.documentElement.dataset.theme = "dark";
-      const input = document.querySelector(".auth-control input");
-      return input ? getComputedStyle(input, "::placeholder").color : null;
     });
-    expect(dark).toBe("rgb(152, 162, 179)");
+    expect(await placeholderColor()).toBe("rgb(152, 162, 179)");
   });
 
   test("注册页密码强度条随输入更新分段数量", async ({ page }) => {

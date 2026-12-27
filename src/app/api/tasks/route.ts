@@ -6,8 +6,9 @@ import { taskSchema } from "@/features/tasks/schemas/task-schema";
 import { handleApiError } from "@/shared/lib/api/error";
 import { AppwriteRequestError, getCurrentAuthEnvelope } from "@/shared/lib/appwrite/server";
 import { getAppwriteSessionSecret } from "@/shared/lib/appwrite/session";
-import { canUseAppwriteTaskPage, createTask, getTask, listTasks, listTasksPage } from "@/shared/lib/appwrite/tasks";
-import { getTaskPage, parseTaskFiltersFromParams, parseTaskPageParam } from "@/features/tasks/utils/task-list-query";
+import { createTask, getTask, listTasks, listTasksPage } from "@/shared/lib/appwrite/tasks";
+import { parseTaskFiltersFromParams, parseTaskPageParam } from "@/features/tasks/utils/task-list-query";
+import { parseTaskDateParam } from "@/features/tasks/utils/task-date-filters";
 
 const confirmationKeySchema = z.uuid();
 const confirmedDraftSchema = taskSchema
@@ -74,12 +75,17 @@ export async function GET(request: NextRequest) {
       const page = parseTaskPageParam(request.nextUrl.searchParams.get("page"));
       const pageSize = Number(request.nextUrl.searchParams.get("limit")) || undefined;
 
-      if (canUseAppwriteTaskPage(filters)) {
-        return NextResponse.json(await listTasksPage(sessionSecret, filters, page, pageSize, request));
-      }
-
-      const tasks = await listTasks(sessionSecret, request);
-      return NextResponse.json(getTaskPage(tasks, filters, page, pageSize));
+      const asOf = request.nextUrl.searchParams.get("asOf");
+      return NextResponse.json(
+        await listTasksPage(
+          sessionSecret,
+          filters,
+          page,
+          pageSize,
+          request,
+          asOf && parseTaskDateParam(asOf) ? asOf : undefined,
+        ),
+      );
     }
 
     return NextResponse.json({ tasks: await listTasks(sessionSecret, request) });

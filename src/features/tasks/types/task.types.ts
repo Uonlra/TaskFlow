@@ -20,17 +20,26 @@ export type Task = {
   evolution?: TaskEvolution;
 };
 
+export type TaskCategoryCounts = {
+  near: number;
+  active: number;
+  done: number;
+  all: number;
+  // Older cloud deployments omit this field.
+  activeHigh?: number;
+};
+
+export type TaskListItem = Task & { hasEvolution?: true };
+
 export type TaskPageInitialData = {
   userId: string;
-  tasks: Task[];
+  asOf?: string;
+  requestedPage?: number;
+  tasks: TaskListItem[];
   total: number;
   page: number;
   pageSize: number;
   hasNext: boolean;
-  categoryCounts: {
-    near: number;
-    active: number;
-    done: number;
-    all: number;
-  };
+  categoryCounts: TaskCategoryCounts;
+  hasUnavailableTasks?: true;
 };

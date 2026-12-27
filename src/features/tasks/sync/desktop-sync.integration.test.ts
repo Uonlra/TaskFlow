@@ -23,6 +23,7 @@ vi.mock("@/shared/lib/appwrite/env", () => ({
   appwriteDatabaseId: "db",
   appwriteTasksTableId: "tasks",
   appwriteEndpoint: "https://appwrite.invalid",
+  appwriteApiKey: "test-rows-write",
 }));
 vi.mock("@/shared/lib/appwrite/session", () => ({ getAppwriteSessionSecret: async () => "test" }));
 
@@ -143,6 +144,37 @@ async function sharedTask() {
   return id;
 }
 
+it("桌面本地还原后连接云端，回执丢失可重试且另一台设备能增量收到原始 ID 和时间", async () => {
+  const original = {
+    ...input,
+    id: "restored-offline",
+    status: "done",
+    createdAt: "2020-01-01T00:00:00.000Z",
+    completedAt: "2020-01-23T00:00:00.000Z",
+  };
+  expect(tasks.restoreLocalTaskBackups(a.db, "local:device", [original])).toMatchObject({ restored: 1 });
+  expect(tasks.listPendingSyncOperations(a.db, "local:device")).toHaveLength(0);
+  connectWorkspace(a.db, accountId);
+  expect(await a.pending()).toMatchObject([{ taskId: original.id, restoredFromBackup: true }]);
+  // Give the other device an existing checkpoint newer than the backed-up task.
+  b.create();
+  await b.sync();
+  expect(await b.checkpoint()).toBeTruthy();
+  dropReply = true;
+  await expect(a.sync()).rejects.toThrow("响应丢失");
+  expect(await a.pending()).toHaveLength(1);
+  expect(cloud.rows.get(original.id)).toMatchObject({
+    $createdAt: original.createdAt,
+    completedAt: original.completedAt,
+  });
+  const writes = cloud.writes;
+  await a.sync();
+  expect(await a.pending()).toHaveLength(0);
+  expect(cloud.writes).toBe(writes);
+  await b.sync();
+  expect(b.get(original.id)).toMatchObject(original);
+});
+
 async function editFromWeb(id: string, fields: Record<string, unknown>) {
   const initial = { ...input, tags: "", dueDate: "" };
   const request = new NextRequest("http://taskflow.invalid/api/tasks/" + id, {
@@ -165,6 +197,9 @@ function cloudRow(id: string, changes: Partial<AppwriteTaskRow> = {}): AppwriteT
     ...changes,
   };
 }
+
+// These tests replay 7,000 events through the real sync routes and SQLite.
+const longHistoryTestTimeout = 20_000;
 
 function seedLongTasks() {
   const fixture = longHistoryFixture(1000, 30);
@@ -269,7 +304,7 @@ it("一次上传中的异常快照不会阻止同一批次的正常操作", asyn
   expect(cloud.rows.has(id)).toBe(true);
 });
 
-it("下载按 JSON 字节切页，完整同步原始响应超过网关限制的七条长历史", async () => {
+it("下载按 JSON 字节切页，完整同步原始响应超过网关限制的七条长历史", { timeout: longHistoryTestTimeout }, async () => {
   const ids = seedLongTasks();
   const total = [...cloud.rows.values()].reduce((bytes, row) => bytes + Buffer.byteLength(row.evolutionJson!), 0);
   expect(total).toBeGreaterThan(4_500_000);
@@ -294,7 +329,7 @@ it("单条记录超出字节上限时仍返回后续正常行，旧读端会收�
   expect(await a.issues()).toEqual([{ taskId: tooLarge.$id, reason: "too_large" }]);
 });
 
-it("上传回执分离超出字节预算的快照，重读后每项冲突仍可核对", async () => {
+it("上传回执分离超出字节预算的快照，重读后每项冲突仍可核对", { timeout: longHistoryTestTimeout }, async () => {
   const ids = seedLongTasks();
   for (const id of ids) tasks.createLocalTask(a.db, accountId, input, undefined, id);
   await expect(a.sync()).rejects.toThrow("7 项同步冲突");

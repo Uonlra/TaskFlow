@@ -1,6 +1,6 @@
 .stats-shell {
   display: grid;
-  gap: 12px;
+  gap: var(--visual-panel-gap);
   min-width: 0;
 }
 
@@ -48,7 +48,7 @@ html[data-theme="dark"] .stats-toolbar__range {
 .stats-panel {
   min-width: 0;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--visual-panel-radius);
   background: var(--surface-strong);
 }
 
@@ -59,7 +59,7 @@ html[data-theme="dark"] .stats-toolbar__range {
 }
 
 .stats-overview .stats-panel__head {
-  padding: 12px 16px 0;
+  padding: 12px var(--visual-panel-padding) 0;
 }
 
 .stats-overview dl > div {
@@ -67,7 +67,7 @@ html[data-theme="dark"] .stats-toolbar__range {
   display: grid;
   align-content: start;
   gap: 4px;
-  padding: 8px 16px 12px;
+  padding: 8px var(--visual-panel-padding) 12px;
 }
 
 .stats-overview dt,
@@ -93,19 +93,19 @@ html[data-theme="dark"] .stats-toolbar__range {
   font-weight: 400;
 }
 
-.stats-overview dl > div:first-child dd {
-  color: color-mix(in srgb, var(--success) 60%, var(--foreground));
+.stats-overview dl > div:nth-child(-n + 2) dd {
+  color: var(--visual-completed);
 }
 
 .stats-overview .is-attention dd {
-  color: color-mix(in srgb, var(--danger) 74%, var(--foreground));
+  color: var(--visual-urgent);
 }
 
 .stats-panel {
   display: grid;
   align-content: start;
   gap: 8px;
-  padding: 16px;
+  padding: var(--visual-panel-padding);
 }
 
 .stats-panel__head {
@@ -119,16 +119,8 @@ html[data-theme="dark"] .stats-toolbar__range {
 .stats-panel__head h2 {
   margin: 0;
   color: var(--foreground);
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.stats-panel--trend {
-  padding: 16px;
-}
-
-.stats-panel--trend .stats-panel__head h2 {
-  font-size: 18px;
+  font-size: var(--visual-heading-size);
+  font-weight: var(--visual-heading-weight);
 }
 
 .stats-echart {
@@ -171,7 +163,7 @@ html[data-theme="dark"] .stats-toolbar__range {
 .stats-risk-list {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--visual-panel-gap);
 }
 
 .stats-risk-list,
@@ -206,8 +198,9 @@ html[data-theme="dark"] .stats-toolbar__range {
 }
 
 .stats-status-legend__dot {
-  width: 7px;
-  height: 7px;
+  width: var(--visual-marker-size);
+  height: var(--visual-marker-size);
+  flex: 0 0 var(--visual-marker-size);
   border-radius: 50%;
 }
 
@@ -244,14 +237,6 @@ html[data-theme="dark"] .stats-toolbar__range {
 }
 
 @media (max-width: 640px) {
-  .stats-shell {
-    gap: 12px;
-  }
-
-  .stats-panel--trend {
-    padding: 12px;
-  }
-
   .stats-overview dl > div {
     padding: 10px 8px;
   }

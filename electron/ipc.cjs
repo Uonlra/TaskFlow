@@ -14,6 +14,7 @@ const { getWorkspace, connectWorkspace, pauseWorkspace } = require("./workspace.
 const {
   acknowledgeSyncOperations,
   createLocalTask,
+  restoreLocalTaskBackups,
   executeLocalTaskEvolution,
   transferLocalTaskBranch,
   settleSyncOperations,
@@ -161,6 +162,11 @@ function registerIpcHandlers({ updates } = {}) {
   ipcMain.handle("taskflow:local-tasks:create", (event, input) => {
     assertTrustedSender(event);
     return createLocalTask(getActiveDatabase(input), input?.accountId, input?.task);
+  });
+
+  ipcMain.handle("taskflow:local-tasks:restore-backups", (event, input) => {
+    assertTrustedSender(event);
+    return restoreLocalTaskBackups(getActiveDatabase(input), input?.accountId, input?.tasks);
   });
 
   ipcMain.handle("taskflow:local-tasks:update", (event, input) => {

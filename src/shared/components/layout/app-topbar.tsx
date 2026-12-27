@@ -1,22 +1,21 @@
 "use client";
 
 import { ChevronDown, LogOut } from "lucide-react";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { useDesktopRuntime } from "@/shared/hooks/use-desktop-runtime";
+import { WorkspaceLoginLink } from "@/features/auth/components/auth-workspace-links";
 import { useAuth } from "@/features/auth/providers/auth-provider";
+import { useDesktopRuntime } from "@/shared/hooks/use-desktop-runtime";
 
 export function AppTopbar() {
   const isDesktop = useDesktopRuntime();
   const router = useRouter();
-  const pathname = usePathname();
   const { user, profile, isAuthenticated, signOut } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const accountRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
-  const loginHref = `/login?next=${encodeURIComponent(pathname)}`;
 
   const handleSignOut = async () => {
     await signOut();
@@ -84,9 +83,9 @@ export function AppTopbar() {
               退出登录
             </button>
           ) : (
-            <a href={loginHref} role="menuitem" data-auth-gate-bypass>
+            <WorkspaceLoginLink role="menuitem" data-auth-gate-bypass>
               登录
-            </a>
+            </WorkspaceLoginLink>
           )}
         </div>
       ) : null}

@@ -71,6 +71,7 @@ export function DashboardDistributionPanel({
                 items={priorityDistribution.map((item) => ({
                   label: item.label,
                   count: item.count,
+                  color: item.color,
                   ratio: totalCount > 1 ? item.ratio : undefined,
                   href: buildTasksHref({ priority: item.value }),
                 }))}
@@ -109,12 +110,14 @@ function DistributionRows({ items }: { items: DistributionRow[] }) {
         const content = (
           <>
             <span className="dashboard-v2-distribution__label" title={item.label}>
-              {item.color ? <i style={{ backgroundColor: item.color }} aria-hidden="true" /> : null}
+              {item.color && item.ratio === undefined ? (
+                <i style={{ backgroundColor: item.color }} aria-hidden="true" />
+              ) : null}
               {item.label}
             </span>
             {item.ratio === undefined ? null : (
               <span className="dashboard-v2-distribution__track" aria-hidden="true">
-                <span style={{ width: `${item.ratio}%` }} />
+                <span style={{ width: `${item.ratio}%`, backgroundColor: item.color }} />
               </span>
             )}
             <strong className="dashboard-v2-distribution__count">{item.count}</strong>

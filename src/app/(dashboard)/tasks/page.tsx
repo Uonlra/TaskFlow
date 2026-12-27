@@ -14,13 +14,11 @@ export default async function TasksPage({ searchParams }: TasksPageProps) {
   const resolvedSearchParams = await (searchParams ?? Promise.resolve(undefined));
   const params = new URLSearchParams();
   Object.entries(resolvedSearchParams ?? {}).forEach(([key, value]) => {
-    if (typeof value === "string") params.set(key, value);
+    const first = Array.isArray(value) ? value[0] : value;
+    if (typeof first === "string") params.set(key, first);
   });
   const initialFilters = parseTaskFiltersFromParams(params);
-  const initialData = await getTaskPageInitialData(
-    initialFilters,
-    typeof resolvedSearchParams?.page === "string" ? resolvedSearchParams.page : undefined,
-  );
+  const initialData = await getTaskPageInitialData(initialFilters, params.get("page") ?? undefined);
 
   return (
     <PageContainer>
