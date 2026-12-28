@@ -131,7 +131,8 @@ describe("task exploration workflow", () => {
     await user.click(node);
     await user.click(screen.getByRole("button", { name: "比较方案" }));
     expect(screen.getByRole("button", { name: "开始对比 · 1" })).toBeDisabled();
-    await user.click(screen.getByRole("checkbox", { name: "对比 Markdown 方案" }));
+    expect(screen.getByRole("checkbox", { name: "对比 Markdown 方案" })).toBeChecked();
+    await user.click(screen.getByRole("checkbox", { name: "对比 新方案" }));
     await user.click(screen.getByRole("checkbox", { name: "对比 搜索工具方案" }));
     expect(screen.getByRole("checkbox", { name: "对比 自动分类方案" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "开始对比 · 3" }));
@@ -139,6 +140,7 @@ describe("task exploration workflow", () => {
     expect(screen.queryByRole("region", { name: "演进记录" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "分支：新方案" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "返回演进" }));
+    expect(screen.getByRole("region", { name: "分支：Markdown 方案" })).toBeVisible();
     expect(screen.getByRole("combobox", { name: "突出分支" })).toHaveValue("a");
     expect(node).toHaveAttribute("aria-expanded", "true");
     await waitFor(() => expect(screen.getByRole("button", { name: "比较方案" })).toHaveFocus());

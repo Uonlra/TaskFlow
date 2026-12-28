@@ -9,6 +9,86 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
 describe("TaskEvolutionGraph", () => {
+  it("shows the step name and historical completion state when jumping from a search result", async () => {
+    const user = userEvent.setup();
+    const added = graphCommand(graphFixture(), "step-a", { type: "add_step", branchId: "a", title: "校对索引" });
+    const done = graphCommand(added, "step-done", {
+      type: "set_step_done",
+      branchId: "a",
+      stepId: "step-a",
+      done: true,
+    });
+    const state = graphCommand(done, "step-undone", {
+      type: "set_step_done",
+      branchId: "a",
+      stepId: "step-a",
+      done: false,
+    });
+    const { container } = render(<TaskEvolutionGraph evolution={state} />);
+    await user.click(screen.getByRole("button", { name: "查找演进记录" }));
+    const input = screen.getByRole("searchbox");
+    fireEvent.change(input, { target: { value: "校对索引" } });
+    expect(screen.getByRole("status")).toHaveTextContent("1 / 3");
+    expect(container.querySelector("[data-found]")).toHaveTextContent("恢复为待办 · 校对索引");
+    await user.keyboard("{Enter}");
+    await user.click(screen.getByRole("button", { name: "查看节点详情" }));
+    expect(screen.getByRole("region", { name: "节点详情" })).toHaveTextContent("已完成 · 校对索引");
+  });
+
+  it("finds folded progress and result points in context, then returns to the inspected adoption", async () => {
+    const user = userEvent.setup();
+    const state = graphFixture();
+    const { container } = render(<TaskEvolutionGraph evolution={state} />);
+    const adoption = screen.getByRole("button", { name: /纳入主线 主线.*先确定组织方式/ });
+    await user.click(adoption);
+    expect(screen.queryByText("准备 80 篇资料")).toBeNull();
+    const trigger = screen.getByRole("button", { name: "查找演进记录" });
+    await user.click(trigger);
+    const input = screen.getByRole("searchbox", { name: "查找演进记录" });
+    expect(input).toHaveFocus();
+    await user.type(input, "80 篇资料");
+    const active = () => container.querySelector(".task-evolution-graph-row[data-found]");
+    expect(active()).toHaveTextContent("准备 80 篇资料");
+    expect(screen.queryByRole("region", { name: "节点详情" })).toBeNull();
+    await user.clear(input);
+    await user.type(input, "双向链接");
+    expect(screen.getByRole("status")).toHaveTextContent("1 / 3");
+    expect(active()?.querySelector("mark")).toHaveTextContent("双向链接");
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(screen.getByRole("status")).toHaveTextContent("1 / 3");
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("status")).toHaveTextContent("2 / 3");
+    expect(active()?.querySelector("button")).toHaveAccessibleName(/纳入主线/);
+    await user.keyboard("{Shift>}{Enter}{/Shift}{ArrowUp}");
+    expect(screen.getByRole("status")).toHaveTextContent("3 / 3");
+    expect(active()?.querySelector("button")).toHaveAccessibleName(/提交结论/);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.getByRole("button", { name: "查找演进记录" })).toHaveFocus());
+    expect(adoption).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("region", { name: "节点详情" })).toHaveTextContent("先确定组织方式");
+    expect(screen.queryByText("准备 80 篇资料")).toBeNull();
+  });
+
+  it("treats search punctuation literally, supports slash from the graph and opens a hidden match", async () => {
+    const state = graphCommand(graphFixture(), "search-extra", { type: "record_progress", note: "[demo].* 搜索" });
+    const user = userEvent.setup();
+    render(<TaskEvolutionGraph evolution={state} />);
+    screen.getByRole("group", { name: "任务演进图与记录" }).focus();
+    await user.keyboard("/");
+    const input = screen.getByRole("searchbox");
+    fireEvent.change(input, { target: { value: "  [DEMO].*  " } });
+    expect(screen.getByRole("status")).toHaveTextContent("1 / 1");
+    expect(screen.getByText("[demo].*")).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "no-match" } });
+    expect(screen.getByRole("status")).toHaveTextContent("无结果");
+    expect(screen.getByRole("button", { name: "下一个匹配" })).toBeDisabled();
+    fireEvent.change(input, { target: { value: "准备 80" } });
+    await user.click(screen.getByRole("button", { name: "查看节点详情" }));
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.getByRole("region", { name: "节点详情" })).toHaveTextContent("准备 80 篇资料");
+    expect(screen.getByRole("button", { name: /记录进展.*准备 80/ })).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("restores the inspected record after replay and only marks a withdrawal from its own frame", async () => {
     const user = userEvent.setup();
     const state = graphFixture();

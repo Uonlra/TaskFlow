@@ -6,6 +6,22 @@ export const EVOLUTION_ROW_HEIGHT = 56;
 export const EVOLUTION_PAGE_SIZE = 30;
 export const EVOLUTION_HEADER_HEIGHT = 44;
 
+/** Reserve a readable record column, then fit as many complete tracks as possible. */
+export function evolutionLaneLayout(containerWidth: number, lanes: number, featured = false) {
+  if (!featured || lanes <= 4) return { laneWidth: evolutionLaneWidth(containerWidth, lanes, featured) };
+  const budget = Math.max(
+    84,
+    Math.min(containerWidth - 138, Math.max(156, containerWidth * (lanes <= 10 ? 0.49 : 0.34))),
+  );
+  if (budget >= lanes * 42) {
+    return { laneWidth: Math.min(90, Math.floor(budget / lanes)) };
+  }
+  // One slot is always reserved for the mainline. Use whole slots, even on phones.
+  const slots = Math.max(2, Math.floor(budget / (containerWidth < 480 ? 46 : 54)));
+  const laneWidth = Math.min(70, Math.floor(budget / slots));
+  return { laneWidth, panWidth: slots * laneWidth };
+}
+
 // Keep the first four lanes together in a narrow workbench. Wider histories pan
 // independently of the records, so their lanes can retain legible labels.
 export function evolutionLaneWidth(containerWidth: number, lanes: number, featured = false) {
@@ -242,6 +258,7 @@ export function projectEvolutionGraph(
   rowHeight = EVOLUTION_ROW_HEIGHT,
   headY = -12,
   firstRow = 0,
+  viewport?: { left: number; width: number },
 ) {
   const rows = allRows.slice(firstRow, firstRow + limit);
   const height = rows.length * rowHeight;
@@ -256,10 +273,18 @@ export function projectEvolutionGraph(
   });
   const byId = new Map(topology.nodes.map((node) => [node.event.id, node]));
   const curve = line<[number, number]>().curve(curveBumpY);
-  const x = (lane: number) => (lane + 0.5) * laneWidth;
+  const x = (lane: number) => (lane + 0.5) * laneWidth + (lane === 0 ? (viewport?.left ?? 0) : 0);
+  // The mainline stays pinned. Clip whole offscreen branches instead of drawing
+  // a new fork or merge on top of the pinned column while panning.
+  const outside = (lane: number) => {
+    if (!viewport || !lane) return 0;
+    const center = x(lane) - viewport.left;
+    return center < laneWidth + 12 ? -1 : center > viewport.width - 12 ? 1 : 0;
+  };
   const paths: EvolutionGraphPath[] = [];
   const mergeTracks = new Map<number, number[]>();
   for (const edge of topology.edges) {
+    if (outside(edge.lane)) continue;
     const source = position.get(edge.from);
     const target = edge.to ? position.get(edge.to) : undefined;
     if (!source || (edge.to && !target)) continue;
@@ -304,5 +329,15 @@ export function projectEvolutionGraph(
       openTip: !target && edge.branchId && targetY >= 0 ? { x: targetX, y: targetY } : undefined,
     });
   }
-  return { rows, paths, width, height, rowHeight, remaining: Math.max(0, allRows.length - firstRow - rows.length) };
+  return {
+    rows,
+    paths,
+    width,
+    height,
+    rowHeight,
+    viewport,
+    x,
+    outside,
+    remaining: Math.max(0, allRows.length - firstRow - rows.length),
+  };
 }

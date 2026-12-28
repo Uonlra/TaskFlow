@@ -21,7 +21,8 @@ export function useTaskEvolutionCamera(graph: Size, latestX: number, focusPoint?
     Math.max(1, size.height - 100) / graph.height,
     maxInitialScale,
   );
-  const readingScale = wide
+  const cropped = wide && graph.width * 0.8 > availableWidth;
+  const readingScale = cropped
     ? Math.min(1, availableWidth / Math.min(480, graph.width))
     : Math.min(maxInitialScale, availableWidth / graph.width);
   const minScale = Math.max(0.001, Math.min(0.15, fitScale));
@@ -56,7 +57,8 @@ export function useTaskEvolutionCamera(graph: Size, latestX: number, focusPoint?
 
   // Keep the entire rail group together when it fits. On very wide histories
   // start on the active lane, leaving the overview a single Fit action away.
-  const homeX = wide ? latestX : graph.width / 2;
+  const half = availableWidth / readingScale / 2;
+  const homeX = cropped ? Math.max(half, Math.min(graph.width - half, latestX)) : graph.width / 2;
   const homeY = Math.min(graph.height / 2, Math.max(0, (size.height / 2 - 56) / readingScale));
   const latest = () => center({ x: homeX, y: homeY }, readingScale);
   useLayoutEffect(() => {
@@ -66,11 +68,11 @@ export function useTaskEvolutionCamera(graph: Size, latestX: number, focusPoint?
     const first = !lastLayout.current;
     lastLayout.current = layout;
     const scale = clampScale(readingScale);
-    const x = wide && focusPoint ? focusPoint.x : homeX;
+    const x = cropped && focusPoint ? Math.max(half, Math.min(graph.width - half, focusPoint.x)) : homeX;
     const y = focusPoint && graph.height * scale > size.height - 100 ? focusPoint.y : homeY;
     setMoving(!first);
     setCamera({ x: size.width / 2 - x * scale, y: size.height / 2 - y * scale, scale });
-  }, [graph.width, graph.height, focusPoint, homeX, homeY, clampScale, readingScale, wide, size]);
+  }, [graph.width, graph.height, focusPoint, homeX, homeY, clampScale, readingScale, cropped, half, size]);
 
   const fit = () => center({ x: graph.width / 2, y: graph.height / 2 }, fitScale);
 

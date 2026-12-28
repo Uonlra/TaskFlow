@@ -21,14 +21,14 @@ import { branchNeedsReview, getTaskExplorationSummary } from "@/features/tasks/d
 import type { TaskEvolutionCommand } from "@/features/tasks/schemas/task-evolution-schema";
 import type { Task } from "@/features/tasks/types/task.types";
 import { formatDateTime, TaskDetailActivity } from "./task-detail-sections";
-import { TaskEvolutionGraph } from "./task-evolution-graph";
+import { TaskEvolutionGraph, type TaskEvolutionGraphHandle } from "./task-evolution-graph";
 import { TaskEvolutionActionForm, type EvolutionFormIntent } from "./task-evolution-action-form";
 import type { TaskEvolutionTarget } from "@/features/tasks/utils/task-evolution-navigation";
 import { TaskExplorationComparison } from "./task-exploration-comparison";
 import { TaskOriginLink } from "./task-origin-link";
 import { transferredTaskHref } from "@/features/tasks/utils/task-transfer-navigation";
 import { TaskRelationLink } from "./task-relation-link";
-import { explorationStatusLabel } from "@/features/tasks/utils/task-evolution-presentation";
+import { evolutionBranchColor, explorationStatusLabel } from "@/features/tasks/utils/task-evolution-presentation";
 
 export function TaskExplorationWorkspace({
   task,
@@ -48,6 +48,7 @@ export function TaskExplorationWorkspace({
     return intent ? { key: "initial", intent } : null;
   });
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const graphRef = useRef<TaskEvolutionGraphHandle>(null);
   const branchList = useRef<HTMLElement>(null);
   const comparisonButtonRef = useRef<HTMLButtonElement>(null);
   const formReturnRef = useRef<HTMLElement | null>(null);
@@ -87,8 +88,7 @@ export function TaskExplorationWorkspace({
     : summary?.activeBranches
       ? "请先结束或搁置仍在进行的探索"
       : undefined;
-  const branchStyle = (index: number) =>
-    ({ "--branch-color": `var(--evolution-branch-${index % 5})` }) as CSSProperties;
+  const branchStyle = (index: number) => ({ "--branch-color": evolutionBranchColor(index) }) as CSSProperties;
   const closeForm = () => {
     setForm(null);
     requestAnimationFrame(() => {
@@ -116,6 +116,8 @@ export function TaskExplorationWorkspace({
         <div hidden={Boolean(comparedIds)}>
           {state ? (
             <TaskEvolutionGraph
+              ref={graphRef}
+              onFocusBranch={comparisonSelection ? undefined : setSelectedId}
               evolution={state}
               previewBranchId={form || comparedIds ? undefined : previewBranch}
               hidden={Boolean(comparedIds)}
@@ -207,7 +209,10 @@ export function TaskExplorationWorkspace({
             onReload={onReload}
             onCancel={closeForm}
             onSuccess={(saved) => {
-              if (form.intent.type === "create_branch") setSelectedId(saved.evolution?.branches.at(-1)?.id ?? null);
+              if (form.intent.type === "create_branch") {
+                setSelectedId(saved.evolution?.branches.at(-1)?.id ?? null);
+                graphRef.current?.focusBranch(null);
+              }
               closeForm();
             }}
           />
@@ -266,7 +271,7 @@ export function TaskExplorationWorkspace({
                       )}
                       onClick={() => {
                         if (comparisonSelection) selectForComparison(item.id, !comparisonSelection.includes(item.id));
-                        else setSelectedId(item.id);
+                        else graphRef.current?.focusBranch(item.id);
                       }}
                     >
                       <strong>{item.title}</strong>

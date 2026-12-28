@@ -1,4 +1,5 @@
 @import "./task-evolution-canvas.css";
+@import "./task-evolution-search.css";
 
 .task-evolution-workspace,
 .task-detail-page,
@@ -8,6 +9,11 @@
   --evolution-branch-2: #b57418;
   --evolution-branch-3: #1385ac;
   --evolution-branch-4: #bc537d;
+  --evolution-branch-5: #658525;
+  --evolution-branch-6: #b95c33;
+  --evolution-branch-7: #9964a2;
+  --evolution-branch-8: #007d95;
+  --evolution-branch-9: #605ace;
   --evolution-rail-surface: color-mix(in srgb, var(--primary) 4.5%, var(--surface-strong));
 }
 .task-evolution-graph {
@@ -26,6 +32,11 @@
   --evolution-branch-2: #d5ae59;
   --evolution-branch-3: #79b5ce;
   --evolution-branch-4: #f59bbd;
+  --evolution-branch-5: #abcd6b;
+  --evolution-branch-6: #ff9b6d;
+  --evolution-branch-7: #d49ede;
+  --evolution-branch-8: #66cedc;
+  --evolution-branch-9: #989bff;
   --evolution-rail-surface: color-mix(in srgb, #739af8 7%, var(--surface-strong));
 }
 .task-evolution-graph-heading,
@@ -298,6 +309,68 @@
 }
 .is-spacious-rail .task-tree-lanes :is(button, .task-tree-shared) {
   font-size: 13px;
+}
+.is-dense-rail .task-tree-lanes :is(button, .task-tree-shared) {
+  padding-inline: 2px;
+  font-size: 11px;
+  gap: 2px;
+  color: color-mix(in srgb, var(--node-color) 72%, var(--foreground));
+}
+.is-dense-rail .task-tree-lanes button::before {
+  display: none;
+}
+.is-pannable-rail .task-tree-lanes button:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--rail-heading);
+  box-shadow:
+    inset -1px 0 var(--detail-line),
+    inset 0 -1px var(--detail-line),
+    inset 0 1px var(--detail-line);
+}
+.is-pannable-rail .task-tree-lanes button:first-child:is(:hover, [data-highlighted], [aria-pressed="true"]) {
+  background: color-mix(in srgb, var(--node-color) 10%, var(--rail-heading));
+  box-shadow: inset 0 -2px var(--node-color);
+}
+.task-tree-pan {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.task-tree-pan output {
+  text-align: center;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.task-evolution-graph .task-tree-pan button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  color: var(--detail-ink);
+  background: transparent;
+}
+.task-tree-pan button:hover:not(:disabled) {
+  background-color: var(--surface-strong);
+  box-shadow: inset 0 0 0 1px var(--detail-line);
+}
+@container tree-panel (max-width: 520px) {
+  .is-pannable-rail .task-tree-record-label strong {
+    display: none;
+  }
+  .is-pannable-rail .task-tree-pan {
+    margin-inline: auto;
+    width: 100%;
+    justify-content: space-between;
+    gap: 1px;
+  }
 }
 .is-featured-rail .task-tree-guide {
   stroke: var(--primary);
@@ -877,6 +950,14 @@
   }
   .task-evolution-graph-meta {
     gap: 0 3px;
+  }
+}
+/* Even a fractional transition can defer a geometry update by one frame.
+   Keep SVG, sticky columns and the camera on the same frame. */
+@media (prefers-reduced-motion: reduce) {
+  .task-evolution-graph,
+  .task-evolution-graph * {
+    transition-property: none;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
