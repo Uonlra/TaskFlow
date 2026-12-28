@@ -1,7 +1,8 @@
 dialog.task-tree-canvas {
   --canvas-paper: var(--surface-strong);
-  --canvas-ground: color-mix(in srgb, var(--primary) 5%, var(--canvas-paper));
-  --canvas-border: color-mix(in srgb, var(--primary) 11%, var(--border));
+  --canvas-ground: var(--evolution-rail-surface);
+  --canvas-border: var(--border-soft);
+  --canvas-grid-color: color-mix(in srgb, var(--primary) 15%, transparent);
   position: fixed;
   inset: 0;
   padding: 0;
@@ -17,14 +18,22 @@ dialog.task-tree-canvas {
   overflow: hidden;
 }
 
+:root[data-theme="dark"] dialog.task-tree-canvas {
+  color-scheme: dark;
+  --canvas-ground: #111c32;
+  --evolution-rail-surface: #111c32;
+}
+
 dialog.task-tree-canvas[open] {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr) auto;
 }
 
 .task-tree-canvas-bar,
 .task-tree-canvas-controls,
 .task-tree-canvas-footer {
+  min-width: 0;
   padding-inline: clamp(14px, 2.6vw, 40px);
   display: flex;
   align-items: center;
@@ -37,7 +46,7 @@ dialog.task-tree-canvas[open] {
 }
 
 .task-tree-canvas-bar {
-  min-height: 75px;
+  min-height: 72px;
   padding-block: 12px;
   border-bottom: 1px solid var(--canvas-border);
 }
@@ -57,8 +66,35 @@ dialog.task-tree-canvas[open] {
 .task-tree-canvas-heading > div {
   min-width: 0;
 }
+.task-tree-canvas-bar .task-tree-find-trigger {
+  margin-left: auto;
+  width: 34px;
+  justify-content: center;
+  padding: 0;
+  flex: none;
+  background: transparent;
+}
+.task-tree-canvas-bar .task-tree-find {
+  margin-left: auto;
+  flex: 0 0 min(440px, 44vw);
+}
+@media (max-width: 700px) {
+  .task-tree-canvas-bar:has(.task-tree-find) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .task-tree-canvas-bar:has(.task-tree-find) .task-tree-canvas-heading {
+    grid-area: 1/1;
+    pointer-events: none;
+    clip-path: inset(50%);
+  }
+  .task-tree-canvas-bar .task-tree-find {
+    grid-area: 1/1;
+  }
+}
 .task-tree-canvas-heading h2 {
-  font-size: 19px;
+  font-size: 18px;
+  font-weight: 600;
   line-height: 1.3;
   margin: 0;
 }
@@ -112,14 +148,18 @@ dialog.task-tree-canvas[open] {
   padding: 0;
 }
 
-.task-tree-canvas button:hover {
-  background-color: var(--surface-soft);
+dialog.task-tree-canvas :is(button, select) {
+  border-radius: var(--radius-panel);
+  color: var(--foreground);
+}
+dialog.task-tree-canvas button:hover {
+  background-color: var(--primary-surface);
 }
 .task-tree-zoom {
   display: flex;
   align-items: center;
   border: 1px solid var(--canvas-border);
-  border-radius: 5px;
+  border-radius: var(--radius-panel);
   background: var(--canvas-paper);
 }
 .task-tree-zoom button {
@@ -155,8 +195,9 @@ dialog.task-tree-canvas[open] {
   user-select: none;
   cursor: grab;
   background:
-    radial-gradient(color-mix(in srgb, var(--primary) 23%, transparent) 0.8px, transparent 0.95px) var(--canvas-grid-x)
-      var(--canvas-grid-y) / var(--canvas-grid) var(--canvas-grid),
+    radial-gradient(var(--canvas-grid-color) 0.8px, transparent 1px) var(--canvas-grid-x) var(--canvas-grid-y) /
+      var(--canvas-grid) var(--canvas-grid),
+    radial-gradient(ellipse at top left, color-mix(in srgb, var(--primary) 8%, transparent), transparent 75%),
     var(--canvas-ground);
 }
 .task-tree-viewport[data-dragging="true"],
@@ -173,6 +214,20 @@ dialog.task-tree-canvas[open] {
   top: 0;
   overflow: visible;
 }
+.task-tree-canvas-world .task-tree-guide {
+  stroke: var(--primary);
+  stroke-opacity: 0.2;
+}
+.task-tree-canvas-world .task-tree-mark {
+  transform: scale(1.14);
+}
+.task-tree-canvas-world .task-tree-node:is([data-hovered], [data-latest], :has(.task-tree-ring)) .task-tree-mark {
+  transform: scale(1.4);
+  filter: drop-shadow(0 2px 5px color-mix(in srgb, currentColor 36%, transparent));
+}
+.task-tree-canvas-world .task-tree-ring {
+  r: 17px;
+}
 .task-tree-canvas-lane-labels {
   position: absolute;
   z-index: 3;
@@ -183,13 +238,13 @@ dialog.task-tree-canvas[open] {
   pointer-events: none;
 }
 .task-tree-canvas-lane-labels span {
-  justify-self: center;
+  place-self: center;
   max-width: calc(100% - 4px);
-  padding: 2px 6px;
-  color: color-mix(in srgb, var(--node-color) 80%, var(--foreground));
+  padding: 3px 9px;
+  color: color-mix(in srgb, var(--node-color) 68%, var(--foreground));
   background: var(--canvas-paper);
   border: 1px solid color-mix(in srgb, var(--node-color) 22%, var(--canvas-border));
-  border-radius: 5px;
+  border-radius: var(--radius-panel);
   text-overflow: ellipsis;
   overflow: hidden;
   white-space: nowrap;
@@ -214,13 +269,14 @@ dialog.task-tree-canvas[open] {
   min-width: 0;
   display: grid;
   text-align: left;
-  padding: 7px 11px;
-  gap: 2px;
+  padding: 11px 15px;
+  gap: 6px;
   line-height: 1.35;
   background: var(--canvas-paper);
   border: 1px solid var(--canvas-border);
   border-left: 3px solid var(--node-color);
-  border-radius: 7px;
+  border-radius: var(--detail-radius, 8px);
+  box-shadow: 0 2px 6px rgb(20 42 78 / 5%);
 }
 .task-tree-canvas-records :is(strong, small) {
   min-width: 0;
@@ -228,32 +284,216 @@ dialog.task-tree-canvas[open] {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.task-tree-canvas-records button:hover {
+  border-color: var(--node-color);
+}
 .task-tree-canvas-records strong {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
 }
 .task-tree-canvas-records small {
+  display: flex;
+  gap: 7px;
+  align-items: baseline;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
+}
+.task-tree-canvas-records small span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.task-tree-canvas-records small time {
+  flex: none;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
 }
 .task-tree-canvas .task-tree-canvas-records button[data-dimmed="true"] {
-  opacity: 0.42;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--canvas-paper) 70%, var(--canvas-ground));
+  border-left-color: var(--border-strong);
 }
 .task-tree-canvas .task-tree-canvas-records button[aria-pressed="true"] {
   background: color-mix(in srgb, var(--node-color) 12%, var(--canvas-paper));
   border-color: var(--node-color);
   opacity: 1;
 }
-.task-tree-viewport[data-overview="true"] .task-tree-canvas-records button:not([aria-pressed="true"], :focus-visible) {
-  opacity: 0;
+.task-tree-overview {
+  position: absolute;
+  top: 0;
+  left: 0;
+  container-type: inline-size;
+}
+.task-tree-overview > svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
   pointer-events: none;
 }
-.task-tree-viewport[data-overview="true"] .task-tree-edge > path[data-edge-kind] {
-  vector-effect: non-scaling-stroke;
-  stroke-width: 1px;
+.task-tree-overview > .task-tree-overview-points {
+  pointer-events: auto;
 }
-.task-tree-viewport[data-overview="true"] .task-tree-edge > path[data-traced] {
-  stroke-width: 1.8px;
+.task-tree-viewport[data-dragging="false"] .task-tree-overview-points[data-aiming] {
+  cursor: pointer;
+}
+.task-tree-overview-target {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  width: 20px;
+  height: 20px;
+  translate: -50% -50%;
+  border: 2px solid var(--node-color);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--node-color) 10%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--node-color) 15%, transparent);
+}
+.task-tree-overview-target span {
+  position: absolute;
+  bottom: 24px;
+  left: 4px;
+  width: max-content;
+  max-width: min(288px, 53cqi);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--canvas-paper);
+  color: var(--foreground);
+  box-shadow: 0 3px 14px rgb(20 42 78 / 12%);
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 550;
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--canvas-border);
+  border-left: 3px solid var(--node-color);
+}
+.task-tree-overview-target span[data-below="true"] {
+  top: 24px;
+  bottom: auto;
+}
+.task-tree-overview-lanes {
+  position: absolute;
+  top: -36px;
+  left: 0;
+  display: grid;
+  text-align: center;
+  color: var(--muted-strong);
+  font-size: 12px;
+}
+.task-tree-overview-lanes span {
+  padding-inline: 2px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.24;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  align-self: center;
+  font-size: 11px;
+  font-weight: 550;
+}
+.task-tree-overview-label {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+}
+.task-tree-overview-label::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  width: var(--distance);
+  pointer-events: none;
+  border-top: 1px dashed color-mix(in srgb, var(--node-color) 48%, transparent);
+}
+.task-tree-canvas .task-tree-overview-label button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 36px;
+  border: 1px solid var(--canvas-border);
+  border-left: 3px solid var(--node-color);
+  border-radius: var(--radius-panel);
+  background-color: var(--canvas-paper);
+  text-align: left;
+  box-shadow: 0 2px 5px rgb(20 42 78 / 4%);
+}
+.task-tree-overview-label span {
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--node-color) 78%, var(--foreground));
+  font-size: 11px;
+  font-weight: 600;
+  flex: none;
+}
+.task-tree-overview-label strong {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.task-tree-overview-label button svg {
+  flex: none;
+  color: var(--muted);
+}
+.task-tree-overview-label[data-preview]::before {
+  border-top: 2px solid var(--node-color);
+}
+.task-tree-canvas .task-tree-overview-label[data-preview] button,
+.task-tree-canvas .task-tree-overview-label button:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  border-color: var(--node-color);
+  background-color: color-mix(in srgb, var(--node-color) 9%, var(--canvas-paper));
+}
+@container (max-width: 575px) {
+  .task-tree-canvas .task-tree-overview-label button {
+    gap: 6px;
+    padding-inline: 7px;
+  }
+  .task-tree-overview-label strong {
+    font-size: 12px;
+  }
+  .task-tree-overview-label button svg {
+    display: none;
+  }
+  .task-tree-overview-lanes {
+    font-size: 10px;
+  }
+  .task-tree-overview-lanes span {
+    padding-inline: 0;
+    font-size: 10px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .task-tree-overview-target {
+    animation: task-overview-focus 160ms ease-out;
+  }
+  @keyframes task-overview-focus {
+    from {
+      scale: 0.62;
+      opacity: 0.25;
+    }
+  }
+  .task-tree-overview-label button {
+    transition:
+      background-color 140ms,
+      border-color 140ms,
+      translate 180ms ease-out;
+  }
+  .task-tree-overview-label button:hover {
+    translate: 3px 0;
+  }
+  .task-tree-overview {
+    animation: task-overview-in 210ms ease-out backwards;
+  }
+  @keyframes task-overview-in {
+    from {
+      opacity: 0;
+      scale: 0.99;
+    }
+  }
 }
 
 .task-tree-canvas-inspector {
@@ -261,7 +501,7 @@ dialog.task-tree-canvas[open] {
   min-width: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 18px;
+  padding: 24px;
   border-left: 1px solid var(--canvas-border);
   background: var(--canvas-paper);
   overflow-wrap: anywhere;
@@ -278,9 +518,16 @@ dialog.task-tree-canvas[open] {
   font-size: 16px;
   margin: 3px 0;
 }
+.task-tree-canvas-inspector header > div {
+  min-width: 0;
+  flex: 1;
+}
 .task-tree-canvas-inspector :is(small, time) {
   color: var(--muted);
   font-size: 11px;
+}
+.task-tree-canvas-inspector .task-evolution-event-content p {
+  margin: 10px 0;
 }
 .task-tree-canvas-inspector .task-evolution-event-content {
   font-size: 13px;
@@ -299,17 +546,20 @@ dialog.task-tree-canvas[open] {
   overflow-wrap: anywhere;
 }
 
+.task-tree-minimap[hidden] {
+  display: none;
+}
 .task-tree-minimap {
   position: absolute;
   bottom: 14px;
   left: 14px;
   display: grid;
   gap: 4px;
-  width: 126px;
-  padding: 7px;
+  width: 132px;
+  padding: 10px;
   border: 1px solid var(--canvas-border);
   background: var(--canvas-paper);
-  border-radius: 8px;
+  border-radius: var(--detail-radius, 8px);
   color: var(--muted);
   font-size: 11px;
 }
@@ -329,11 +579,29 @@ dialog.task-tree-canvas[open] {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  dialog.task-tree-canvas[open] {
+    animation: task-canvas-open 310ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+  @keyframes task-canvas-open {
+    from {
+      opacity: 0;
+      transform: scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  .task-tree-canvas-world .task-tree-signal {
+    animation: task-tree-glint 780ms ease-in-out;
+  }
   .task-tree-viewport[data-moving="true"] .task-tree-canvas-world {
     transition: transform 220ms cubic-bezier(0.2, 0.75, 0.3, 1);
   }
   .task-tree-canvas-records button {
     transition:
+      border-color 160ms,
+      color 160ms,
       opacity 150ms,
       background-color 150ms;
   }
@@ -345,6 +613,57 @@ dialog.task-tree-canvas[open] {
 }
 
 @media (max-width: 700px) {
+  .task-tree-canvas .task-tree-canvas-records button {
+    padding: 7px 9px;
+    gap: 4px;
+    line-height: 1.25;
+  }
+  .task-tree-canvas-lane-labels span,
+  .task-tree-canvas-records strong {
+    display: -webkit-box;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .task-tree-canvas-lane-labels span {
+    text-wrap: balance;
+    text-align: center;
+    padding: 2px 1px;
+    font-size: 10px;
+  }
+  .task-tree-canvas-lane-labels span:first-child {
+    max-width: 100%;
+    white-space: nowrap;
+  }
+  .task-tree-canvas-records strong {
+    font-size: 14px;
+  }
+  .task-tree-canvas-records small {
+    font-size: 11px;
+  }
+  .task-tree-canvas-footer button {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    background: transparent;
+    border-color: transparent;
+  }
+  .task-tree-canvas-footer button[aria-expanded="true"] {
+    background: var(--surface-soft);
+  }
+  .task-tree-canvas-controls .task-tree-canvas-tools {
+    margin-inline: 0;
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+  .task-tree-canvas .task-tree-canvas-tools > button {
+    padding-inline: 7px;
+    gap: 4px;
+    white-space: nowrap;
+  }
   .task-tree-canvas-bar {
     min-height: 60px;
   }
@@ -381,6 +700,19 @@ dialog.task-tree-canvas[open] {
   }
 }
 
+@media (max-width: 355px) {
+  .task-tree-canvas-tools > button svg,
+  .task-tree-canvas-plot .task-tree-minimap span {
+    display: none;
+  }
+  .task-tree-canvas-controls {
+    padding-inline: 8px;
+  }
+  .task-tree-canvas .task-tree-canvas-icon {
+    min-width: 31px;
+    width: 31px;
+  }
+}
 @media (pointer: coarse) {
   .task-tree-canvas-footer span + span {
     display: none;

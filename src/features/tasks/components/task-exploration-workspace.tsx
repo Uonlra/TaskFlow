@@ -1,19 +1,34 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { Columns3, GitBranch, GitMerge, X } from "lucide-react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import {
+  CheckCheck,
+  CircleCheck,
+  CircleDashed,
+  Columns3,
+  GitBranch,
+  GitBranchPlus,
+  GitCommitHorizontal,
+  GitMerge,
+  NotebookPen,
+  PencilLine,
+  RefreshCcw,
+  Send,
+  Target,
+  X,
+} from "lucide-react";
 import { branchNeedsReview, getTaskExplorationSummary } from "@/features/tasks/domain/task-evolution";
 import type { TaskEvolutionCommand } from "@/features/tasks/schemas/task-evolution-schema";
 import type { Task } from "@/features/tasks/types/task.types";
 import { formatDateTime, TaskDetailActivity } from "./task-detail-sections";
-import { TaskEvolutionGraph } from "./task-evolution-graph";
+import { TaskEvolutionGraph, type TaskEvolutionGraphHandle } from "./task-evolution-graph";
 import { TaskEvolutionActionForm, type EvolutionFormIntent } from "./task-evolution-action-form";
 import type { TaskEvolutionTarget } from "@/features/tasks/utils/task-evolution-navigation";
 import { TaskExplorationComparison } from "./task-exploration-comparison";
 import { TaskOriginLink } from "./task-origin-link";
 import { transferredTaskHref } from "@/features/tasks/utils/task-transfer-navigation";
 import { TaskRelationLink } from "./task-relation-link";
-import { explorationStatusLabel } from "@/features/tasks/utils/task-evolution-presentation";
+import { evolutionBranchColor, explorationStatusLabel } from "@/features/tasks/utils/task-evolution-presentation";
 
 export function TaskExplorationWorkspace({
   task,
@@ -27,11 +42,14 @@ export function TaskExplorationWorkspace({
   initialTarget?: TaskEvolutionTarget;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(initialTarget?.branchId ?? null);
+  const [previewBranch, setPreviewBranch] = useState<string>();
   const [form, setForm] = useState<{ key: string; intent: EvolutionFormIntent } | null>(() => {
     const intent = targetIntent(task, initialTarget);
     return intent ? { key: "initial", intent } : null;
   });
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const graphRef = useRef<TaskEvolutionGraphHandle>(null);
+  const branchList = useRef<HTMLElement>(null);
   const comparisonButtonRef = useRef<HTMLButtonElement>(null);
   const formReturnRef = useRef<HTMLElement | null>(null);
   const [comparisonSelection, setComparisonSelection] = useState<string[] | null>(null);
@@ -39,6 +57,18 @@ export function TaskExplorationWorkspace({
   const state = task.evolution;
   const branches = state?.branches ?? [];
   const branch = branches.find((item) => item.id === selectedId) ?? branches.at(-1);
+  // Pan only the chooser. Focusing a branch must not pull the whole page away from the graph.
+  useLayoutEffect(() => {
+    const list = branchList.current;
+    const selected = list?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!list || !selected || comparisonSelection) return;
+    const viewport = list.getBoundingClientRect();
+    const item = selected.getBoundingClientRect();
+    if (item.top < viewport.top) list.scrollTop += item.top - viewport.top;
+    else if (item.bottom > viewport.bottom) list.scrollTop += item.bottom - viewport.bottom;
+    if (item.left < viewport.left) list.scrollLeft += item.left - viewport.left;
+    else if (item.right > viewport.right) list.scrollLeft += item.right - viewport.right;
+  }, [branch?.id, form, comparisonSelection]);
   const summary = state ? getTaskExplorationSummary(state) : null;
   const needsReview = Boolean(state && branch && !branch.transferredTaskId && branchNeedsReview(state, branch));
   const done = task.status === "done";
@@ -49,10 +79,16 @@ export function TaskExplorationWorkspace({
       .slice()
       .reverse() ?? [];
   const open = (intent: EvolutionFormIntent) => {
+    setPreviewBranch(undefined);
     formReturnRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setForm({ key: crypto.randomUUID(), intent });
   };
-  const canComplete = Boolean(state?.goal.successCriteria.trim() && summary?.activeBranches === 0);
+  const completionBlock = !state?.goal.successCriteria.trim()
+    ? "请先设置完成标准"
+    : summary?.activeBranches
+      ? "请先结束或搁置仍在进行的探索"
+      : undefined;
+  const branchStyle = (index: number) => ({ "--branch-color": evolutionBranchColor(index) }) as CSSProperties;
   const closeForm = () => {
     setForm(null);
     requestAnimationFrame(() => {
@@ -80,7 +116,11 @@ export function TaskExplorationWorkspace({
         <div hidden={Boolean(comparedIds)}>
           {state ? (
             <TaskEvolutionGraph
+              ref={graphRef}
+              onFocusBranch={comparisonSelection ? undefined : setSelectedId}
               evolution={state}
+              previewBranchId={form || comparedIds ? undefined : previewBranch}
+              hidden={Boolean(comparedIds)}
               initialEventId={!initialTarget?.action ? initialTarget?.eventId : undefined}
               actionsDisabled={Boolean(form)}
               onSelectBranch={(branchId) => {
@@ -110,82 +150,54 @@ export function TaskExplorationWorkspace({
         ) : null}
       </div>
       <section className="task-exploration" aria-label="目标与探索" data-lenis-prevent-wheel="true">
-        <header className="task-exploration-heading">
-          <h2 ref={headingRef} tabIndex={-1}>
-            目标与探索
-          </h2>
-          {summary && branches.length ? (
-            <div className="task-exploration-counts task-evolution-muted">
-              {summary.activeBranches ? (
-                <span title="探索中">
-                  <GitBranch size={14} aria-hidden="true" />
-                  {summary.activeBranches}
-                  <span className="visually-hidden"> 项探索中</span>
-                </span>
-              ) : null}
-              {summary.pendingResults ? (
-                <span title="待采纳">
-                  <GitMerge size={14} aria-hidden="true" />
-                  {summary.pendingResults}
-                  <span className="visually-hidden"> 份结论待采纳</span>
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-        </header>
-        <TaskOriginLink evolution={state} />
-        {task.description ? <p className="task-exploration-description">{task.description}</p> : null}
-        <div className="task-exploration-goal">
-          <span className="task-evolution-muted">完成标准</span>
-          <p>{state?.goal.successCriteria || "未设置"}</p>
-        </div>
-        {branches.length > 1 ? (
-          <button
-            ref={comparisonButtonRef}
-            type="button"
-            className="task-exploration-compare-toggle"
-            disabled={Boolean(form)}
-            aria-pressed={Boolean(comparisonSelection)}
-            onClick={() => {
-              if (comparisonSelection) closeComparison();
-              else setComparisonSelection(branch ? [branch.id] : []);
-            }}
-          >
-            <Columns3 size={14} aria-hidden="true" />
-            {comparisonSelection ? "结束对比" : "比较方案"}
-          </button>
-        ) : null}
-        <div className="task-evolution-actions">
-          {!done ? (
-            <>
-              <button type="button" disabled={Boolean(form)} onClick={() => open({ type: "create_branch" })}>
-                创建探索分支
-              </button>
-              <button type="button" disabled={Boolean(form)} onClick={() => open({ type: "record_progress" })}>
-                记录主线进展
-              </button>
-              <button type="button" disabled={Boolean(form)} onClick={() => open({ type: "adjust_goal" })}>
-                调整目标
-              </button>
+        <div hidden={Boolean(form)}>
+          <header className="task-exploration-heading">
+            <h2 ref={headingRef} tabIndex={-1}>
+              <Target size={18} aria-hidden="true" />
+              目标与探索
+            </h2>
+            {!done ? (
               <button
+                className="task-exploration-accept"
                 type="button"
-                disabled={Boolean(form) || !canComplete}
-                title={
-                  !state?.goal.successCriteria.trim()
-                    ? "完成标准未设置"
-                    : summary?.activeBranches
-                      ? "仍有进行中的探索"
-                      : undefined
-                }
+                disabled={Boolean(completionBlock)}
+                title={completionBlock}
                 onClick={() => open({ type: "complete" })}
               >
+                <CheckCheck size={15} aria-hidden="true" />
                 验收完成
               </button>
-            </>
-          ) : (
-            <button type="button" disabled={Boolean(form)} onClick={() => open({ type: "reopen" })}>
-              重新打开任务
-            </button>
+            ) : (
+              <button type="button" onClick={() => open({ type: "reopen" })}>
+                <RefreshCcw size={14} aria-hidden="true" /> 重新打开任务
+              </button>
+            )}
+          </header>
+          <TaskOriginLink evolution={state} />
+          {task.description ? <p className="task-exploration-description">{task.description}</p> : null}
+          <div className="task-exploration-goal">
+            <div>
+              <span>完成标准{!state?.goal.successCriteria && <small> · 未设置</small>}</span>
+              {!done && (
+                <button type="button" onClick={() => open({ type: "adjust_goal" })}>
+                  <PencilLine size={13} aria-hidden="true" />
+                  调整目标
+                </button>
+              )}
+            </div>
+            {state?.goal.successCriteria ? <p>{state.goal.successCriteria}</p> : null}
+          </div>
+          {!done && (
+            <div className="task-evolution-actions task-exploration-actions">
+              <button type="button" className="task-evolution-primary" onClick={() => open({ type: "create_branch" })}>
+                <GitBranchPlus size={16} aria-hidden="true" />
+                创建探索分支
+              </button>
+              <button type="button" onClick={() => open({ type: "record_progress" })}>
+                <GitCommitHorizontal size={16} aria-hidden="true" />
+                记录主线进展
+              </button>
+            </div>
           )}
         </div>
         {form ? (
@@ -197,46 +209,81 @@ export function TaskExplorationWorkspace({
             onReload={onReload}
             onCancel={closeForm}
             onSuccess={(saved) => {
-              if (form.intent.type === "create_branch") setSelectedId(saved.evolution?.branches.at(-1)?.id ?? null);
+              if (form.intent.type === "create_branch") {
+                setSelectedId(saved.evolution?.branches.at(-1)?.id ?? null);
+                graphRef.current?.focusBranch(null);
+              }
               closeForm();
             }}
           />
-        ) : branches.length && branch ? (
-          <div className="task-exploration-layout">
-            <nav aria-label="探索分支" className="task-exploration-branches">
-              {branches.map((item) => (
-                <div className="task-exploration-branch-choice" key={item.id}>
-                  {comparisonSelection ? (
-                    <input
-                      type="checkbox"
-                      aria-label={`对比 ${item.title}`}
-                      checked={comparisonSelection.includes(item.id)}
-                      disabled={comparisonSelection.length >= 3 && !comparisonSelection.includes(item.id)}
-                      onChange={(event) => selectForComparison(item.id, event.target.checked)}
-                    />
-                  ) : null}
-                  <button
-                    type="button"
-                    key={item.id}
-                    data-status={item.status}
-                    aria-pressed={comparisonSelection ? comparisonSelection.includes(item.id) : item.id === branch.id}
-                    disabled={Boolean(
-                      comparisonSelection && comparisonSelection.length >= 3 && !comparisonSelection.includes(item.id),
-                    )}
-                    onClick={() => {
-                      if (comparisonSelection) selectForComparison(item.id, !comparisonSelection.includes(item.id));
-                      else setSelectedId(item.id);
-                    }}
-                  >
-                    <strong>{item.title}</strong>
-                    <span>
-                      {explorationStatusLabel(item)}
-                      {state && !item.transferredTaskId && branchNeedsReview(state, item) ? " · 待检查" : ""}
-                    </span>
-                  </button>
-                </div>
-              ))}
-            </nav>
+        ) : null}
+        {branches.length && branch ? (
+          <div hidden={Boolean(form)} className="task-exploration-layout">
+            <div className="task-exploration-branch-head">
+              <h3>
+                <GitBranch size={16} aria-hidden="true" />
+                探索分支 <span>{branches.length}</span>
+                {!done && summary?.pendingResults ? <small>待采纳 {summary.pendingResults}</small> : null}
+              </h3>
+              {branches.length > 1 ? (
+                <button
+                  ref={comparisonButtonRef}
+                  type="button"
+                  className="task-exploration-compare-toggle"
+                  aria-pressed={Boolean(comparisonSelection)}
+                  onClick={() => {
+                    if (comparisonSelection) closeComparison();
+                    else setComparisonSelection([branch.id]);
+                  }}
+                >
+                  <Columns3 size={14} aria-hidden="true" />
+                  {comparisonSelection ? "结束对比" : "比较方案"}
+                </button>
+              ) : null}
+            </div>
+            {branches.length > 1 && (
+              <nav ref={branchList} aria-label="探索分支" className="task-exploration-branches">
+                {branches.map((item, index) => (
+                  <div className="task-exploration-branch-choice" key={item.id}>
+                    {comparisonSelection ? (
+                      <input
+                        type="checkbox"
+                        aria-label={`对比 ${item.title}`}
+                        checked={comparisonSelection.includes(item.id)}
+                        disabled={comparisonSelection.length >= 3 && !comparisonSelection.includes(item.id)}
+                        onChange={(event) => selectForComparison(item.id, event.target.checked)}
+                      />
+                    ) : null}
+                    <button
+                      type="button"
+                      title={item.title}
+                      style={branchStyle(index)}
+                      onMouseEnter={() => setPreviewBranch(item.id)}
+                      onMouseLeave={() => setPreviewBranch(undefined)}
+                      onFocus={() => setPreviewBranch(item.id)}
+                      onBlur={() => setPreviewBranch(undefined)}
+                      data-status={item.status}
+                      aria-pressed={comparisonSelection ? comparisonSelection.includes(item.id) : item.id === branch.id}
+                      disabled={Boolean(
+                        comparisonSelection &&
+                        comparisonSelection.length >= 3 &&
+                        !comparisonSelection.includes(item.id),
+                      )}
+                      onClick={() => {
+                        if (comparisonSelection) selectForComparison(item.id, !comparisonSelection.includes(item.id));
+                        else graphRef.current?.focusBranch(item.id);
+                      }}
+                    >
+                      <strong>{item.title}</strong>
+                      <span>
+                        {explorationStatusLabel(item)}
+                        {state && !item.transferredTaskId && branchNeedsReview(state, item) ? " · 待检查" : ""}
+                      </span>
+                    </button>
+                  </div>
+                ))}
+              </nav>
+            )}
             {comparisonSelection ? (
               <div className="task-exploration-compare-actions">
                 <button
@@ -252,12 +299,19 @@ export function TaskExplorationWorkspace({
               </div>
             ) : null}
             {!comparedIds ? (
-              <section className="task-exploration-branch" aria-label={`分支：${branch.title}`}>
+              <section
+                key={branch.id}
+                className="task-exploration-branch"
+                style={branchStyle(branches.indexOf(branch))}
+                aria-label={`分支：${branch.title}`}
+              >
                 <header>
                   <h3>{branch.title}</h3>
-                  <span className="task-evolution-muted">{explorationStatusLabel(branch)}</span>
+                  <span className="task-exploration-status" data-status={branch.status}>
+                    {explorationStatusLabel(branch)}
+                  </span>
                 </header>
-                <p className="task-evolution-muted">验证问题：{branch.question}</p>
+                <p className="task-exploration-question">{branch.question}</p>
                 {needsReview ? (
                   <div className="task-evolution-notice task-exploration-review">
                     <span>目标已更新</span>
@@ -273,41 +327,54 @@ export function TaskExplorationWorkspace({
                     <>
                       <button
                         type="button"
-                        className="task-evolution-primary"
+                        className="task-exploration-submit"
                         onClick={() => open({ type: "submit_result", branchId: branch.id })}
                       >
-                        提交结论
+                        <Send size={14} aria-hidden="true" /> 提交结论
                       </button>
                       <button type="button" onClick={() => open({ type: "record_progress", branchId: branch.id })}>
-                        记录分支进展
-                      </button>
-                      <button type="button" onClick={() => open({ type: "add_step", branchId: branch.id })}>
-                        添加步骤
+                        <NotebookPen size={14} aria-hidden="true" /> 记录分支进展
                       </button>
                     </>
                   ) : null}
-                  {!done && !branch.transferredTaskId ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        open({
-                          type: "set_branch_status",
-                          branchId: branch.id,
-                          status:
-                            branch.status === "planned" || branch.status === "paused" || branch.status === "ended"
-                              ? "exploring"
-                              : "ended",
-                        })
-                      }
-                    >
-                      调整探索状态
-                    </button>
-                  ) : null}
-                  {!done && !needsReview && !branch.transferredTaskId ? (
-                    <button type="button" onClick={() => open({ type: "transfer_branch", branchId: branch.id })}>
-                      转为独立任务
-                    </button>
-                  ) : null}
+                  <div className="task-exploration-tools">
+                    {editable && (
+                      <button
+                        className="task-exploration-minor"
+                        type="button"
+                        onClick={() => open({ type: "add_step", branchId: branch.id })}
+                      >
+                        添加步骤
+                      </button>
+                    )}
+                    {!done && !branch.transferredTaskId ? (
+                      <button
+                        className="task-exploration-minor"
+                        type="button"
+                        onClick={() =>
+                          open({
+                            type: "set_branch_status",
+                            branchId: branch.id,
+                            status:
+                              branch.status === "planned" || branch.status === "paused" || branch.status === "ended"
+                                ? "exploring"
+                                : "ended",
+                          })
+                        }
+                      >
+                        调整探索状态
+                      </button>
+                    ) : null}
+                    {!done && !needsReview && !branch.transferredTaskId ? (
+                      <button
+                        className="task-exploration-minor"
+                        type="button"
+                        onClick={() => open({ type: "transfer_branch", branchId: branch.id })}
+                      >
+                        转为独立任务
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
                 {branch.transferredTaskId ? (
                   transferredTaskHref(state!, branch) ? (
@@ -327,7 +394,11 @@ export function TaskExplorationWorkspace({
                     {branch.steps.map((step) => (
                       <li key={step.id}>
                         <span>
-                          {step.done ? "✓ " : "○ "}
+                          {step.done ? (
+                            <CircleCheck size={14} aria-hidden="true" />
+                          ) : (
+                            <CircleDashed size={14} aria-hidden="true" />
+                          )}
                           {step.title}
                         </span>
                         {editable ? (
@@ -345,7 +416,11 @@ export function TaskExplorationWorkspace({
                     ))}
                   </ul>
                 ) : null}
-                <h4>成果结论 · {results.length}</h4>
+                {results.length > 0 && (
+                  <h4>
+                    <GitMerge size={14} aria-hidden="true" /> 成果结论 · {results.length}
+                  </h4>
+                )}
                 {results.length
                   ? results.map((result, index) => {
                       const adopted = new Set(

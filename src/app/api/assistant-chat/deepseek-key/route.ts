@@ -3,6 +3,7 @@ import { assistantErrorPayload, deepSeekErrorCode } from "@/features/assistant-c
 import { checkDeepSeekKey } from "@/features/assistant-chat/deepseek";
 import { hasDeepSeekKey, removeDeepSeekKey, saveDeepSeekKey } from "@/features/assistant-chat/deepseek-key-repository";
 import { reportDeepSeekStorageError } from "@/features/assistant-chat/deepseek-storage-error";
+import { readAssistantBody } from "@/features/assistant-chat/request-body";
 import { getCurrentAuthEnvelope } from "@/shared/lib/appwrite/server";
 
 const inputSchema = z.strictObject({
@@ -41,7 +42,9 @@ export function GET(request: Request) {
 
 export function PUT(request: Request) {
   return withAccount(request, "write", async (id) => {
-    const input = inputSchema.safeParse(await request.json().catch(() => null));
+    const body = await readAssistantBody(request, 2048);
+    if (!body.ok) return response(assistantErrorPayload("key_input_invalid"), body.status);
+    const input = inputSchema.safeParse(body.value);
     if (!input.success) return response(assistantErrorPayload("key_input_invalid"), 400);
     const status = await checkDeepSeekKey(input.data.apiKey, request.signal);
     if (status !== 200) {

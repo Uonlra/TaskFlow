@@ -1,9 +1,13 @@
 /* Dashboard desktop layout, charts, workspace, and toolbar. Breakpoint and theme rules retain cascade order. */
 
+.page-stack:has(> .dashboard-desktop-only),
+.dashboard-v2-shell {
+  gap: var(--visual-panel-gap);
+}
+
 .dashboard-v2-shell {
   display: grid;
-  gap: var(--visual-panel-gap);
-  padding: 2px 0 10px;
+  padding-top: 2px;
 }
 
 .dashboard-v2-panel__head span,

@@ -58,8 +58,124 @@ describe("cross-device assistant sessions", () => {
     });
   });
   afterEach(() => {
+    vi.useRealTimers();
     vi.resetAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it("observes another tab's pending draft even at startup, without a second PUT or reload", async () => {
+    vi.useFakeTimers();
+    const signal = new AbortController().signal;
+    const writer = createAssistantSession("account", true, vi.fn());
+    await writer.connect();
+    const reader = createAssistantSession("account", true, vi.fn());
+    await reader.connect();
+    writer.saveMessages(proposal);
+    writer.saveDraft(id, { fields, state: { status: "editing" } });
+    expect(await reader.refresh({ signal, storageOnly: true })).toBe("updated");
+    expect(reader.readDraft(id)?.fields).toEqual(fields);
+    expect(reader.messageVersion).toBe(1);
+    const newTab = createAssistantSession("account", true, vi.fn());
+    await newTab.connect();
+    await reader.refresh({ signal });
+    await vi.advanceTimersByTimeAsync(500);
+    for (const tab of [reader, newTab]) {
+      await tab.refresh({ signal, storageOnly: true });
+      expect(tab.readSnapshot()).toEqual(writer.readSnapshot());
+    }
+    expect(reader.messageVersion).toBe(1);
+    expect(reader.draftVersion).toBe(1);
+    expect(vi.mocked(requestJson).mock.calls.filter(([, options]) => options?.method === "PUT")).toHaveLength(1);
+  });
+
+  it("keeps a newer same-browser snapshot if an initial cloud request finishes late", async () => {
+    const writer = createAssistantSession("account", true, vi.fn());
+    await writer.connect();
+    const reader = createAssistantSession("account", true, vi.fn());
+    const loading = reader.connect();
+    writer.saveMessages(proposal);
+    await loading;
+    expect(reader.initialMessages).toEqual(proposal);
+    await writer.flush();
+    await reader.refresh({ signal: new AbortController().signal });
+    expect(reader.readSnapshot()).toEqual(writer.readSnapshot());
+  });
+
+  it("ignores an outdated GET after a local edit, even after its PUT has completed", async () => {
+    const session = createAssistantSession("account", true, vi.fn());
+    await session.connect();
+    session.saveMessages(proposal);
+    await session.flush();
+    const stale = cloud;
+    let release!: () => void;
+    vi.mocked(requestJson).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ session: stale });
+        }),
+    );
+    const loading = session.refresh({ signal: new AbortController().signal });
+    session.saveDraft(id, { fields, state: { status: "editing" } });
+    await session.flush();
+    release();
+    expect(await loading).toBeUndefined();
+    expect(session.readDraft(id)?.fields.title).toBe(fields.title);
+    expect(session.readSnapshot()).toEqual(cloud?.snapshot);
+  });
+
+  it("queues a pull during task creation and abandons an unmounted view's response", async () => {
+    const session = createAssistantSession("account", true, vi.fn());
+    await session.connect();
+    session.saveMessages(proposal);
+    session.saveDraft(id, { fields, state: { status: "saving" } });
+    await session.flush();
+    const controller = new AbortController();
+    const signal = controller.signal;
+    expect(await session.refresh({ signal })).toBe("deferred");
+    session.saveDraft(id, { fields, state: { status: "saved", title: fields.title, taskId: "done" } });
+    await session.flush();
+    vi.mocked(requestJson).mockResolvedValueOnce({ session: null });
+    const pull = session.refresh({ signal });
+    controller.abort();
+    await pull;
+    expect(session.readDraft(id)?.state.status).toBe("saved");
+  });
+
+  it("automatically recovers offline edits but never overwrites a newer remote version", async () => {
+    const signal = new AbortController().signal;
+    const status = vi.fn();
+    const session = createAssistantSession("account", true, status);
+    await session.connect();
+    session.saveMessages(proposal);
+    vi.mocked(requestJson).mockRejectedValueOnce(new TypeError("offline"));
+    expect(await session.flush()).toBe("offline");
+    await session.refresh({ signal });
+    expect(await session.flush()).toBe("synced");
+    expect(cloud?.snapshot.messages).toEqual(proposal);
+    session.saveDraft(id, { fields, state: { status: "editing" } });
+    vi.mocked(requestJson).mockRejectedValueOnce(new TypeError("offline"));
+    await session.flush();
+    cloud = { revision: crypto.randomUUID(), snapshot: { messages: [], drafts: {} } };
+    await session.refresh({ signal });
+    expect(status).toHaveBeenLastCalledWith("conflict");
+    await session.refresh({ signal });
+    expect(session.readDraft(id)?.fields).toEqual(fields);
+    expect(cloud.snapshot.drafts).toEqual({});
+  });
+
+  it("keeps a tab-specific thread selected without writing back the new navigation", async () => {
+    const reader = createAssistantSession("account", false, vi.fn());
+    const writer = createAssistantSession("account", false, vi.fn());
+    writer.saveMessages(proposal);
+    writer.changeThread({ type: "new" });
+    writer.saveMessages([{ id: "next", role: "user", parts: [{ type: "text", text: "新对话" }] }]);
+    const signal = new AbortController().signal;
+    expect(await reader.refresh({ signal, canApply: () => "keep-thread" })).toBe("updated");
+    expect(reader.threadId).toBe("main");
+    expect(reader.initialMessages).toEqual(proposal);
+    expect(reader.readSnapshot().history?.[0].id).toBe(writer.threadId);
+    expect(openLocalAssistantSession("account").threadId).toBe(writer.threadId);
+    expect(requestJson).not.toHaveBeenCalled();
   });
 
   it("migrates local drafts once and restores edits on another device using the same confirmation ID", async () => {
@@ -113,6 +229,45 @@ describe("cross-device assistant sessions", () => {
     expect(await restored.flush()).toBe("synced");
     expect(cloud?.revision).not.toBe(committedRevision);
     expect(restored.initialMessages).toEqual(proposal);
+  });
+
+  it("keeps threads and their edits separate, including a delayed task confirmation after switching", async () => {
+    const session = createAssistantSession("account", true, vi.fn());
+    await session.connect();
+    const firstId = session.threadId;
+    session.saveMessages(proposal, firstId);
+    session.saveDraft(id, { fields, state: { status: "saving" } }, firstId);
+    expect(session.changeThread({ type: "new" })).toBe("available");
+    const secondId = session.threadId;
+    expect(secondId).not.toBe(firstId);
+    session.saveMessages([{ id: "question", role: "user", parts: [{ type: "text", text: "第二次讨论" }] }], secondId);
+    session.saveDraft(id, { fields, state: { status: "saved", taskId: "saved", title: fields.title } }, firstId);
+    expect(session.readDraft(id)).toBeUndefined();
+    session.changeThread({ type: "rename", id: firstId, title: "草稿讨论" });
+    expect(await session.flush()).toBe("synced");
+    const anotherDevice = createAssistantSession("account", true, vi.fn());
+    await anotherDevice.connect();
+    expect(anotherDevice.readSnapshot().history?.[0].title).toBe("草稿讨论");
+    anotherDevice.changeThread({ type: "open", id: firstId });
+    expect(anotherDevice.initialMessages).toEqual(proposal);
+    expect(anotherDevice.readDraft(id)?.state.status).toBe("saved");
+    anotherDevice.changeThread({ type: "delete", id: firstId });
+    anotherDevice.saveMessages(proposal, firstId);
+    anotherDevice.saveDraft(id, { fields, state: { status: "editing" } }, firstId);
+    expect(anotherDevice.initialMessages).toEqual([]);
+    expect(anotherDevice.readDraft(id)).toBeUndefined();
+    expect(await anotherDevice.flush()).toBe("synced");
+    expect(cloud?.snapshot.history?.map(({ id }) => id)).toEqual([secondId]);
+  });
+
+  it("does not lose a rename made while the cloud write is pending", async () => {
+    const session = createAssistantSession("account", true, vi.fn());
+    await session.connect();
+    session.saveMessages(proposal);
+    const syncing = session.flush();
+    session.changeThread({ type: "rename", id: session.threadId, title: "修订后的标题" });
+    await syncing;
+    expect(cloud?.snapshot.title).toBe("修订后的标题");
   });
 
   it("keeps a cloud revision after clearing so an old local copy cannot republish the conversation", async () => {

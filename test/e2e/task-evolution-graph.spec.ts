@@ -4,6 +4,279 @@ import { graphFixture, graphFixtureTime } from "../fixtures/task-evolution";
 
 test.use({ viewport: { width: 1440, height: 1000 } });
 
+test("长历史的画布概览保留关键记录，点选放大且查找后恢复视图", async ({ page }) => {
+  const task = longHistoryFixture(310, 6);
+  await page.addInitScript((sample) => sessionStorage.setItem("u-task-guest-tasks", JSON.stringify([sample])), task);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`/tasks/${task.id}`);
+  await page.getByRole("button", { name: "展开演进图" }).click();
+  const canvas = page.getByRole("dialog", { name: "全屏演进画布" });
+  const overview = canvas.getByRole("group", { name: "演进概览" });
+  const inspector = canvas.getByRole("complementary", { name: "画布节点详情" });
+  const zoom = canvas.getByLabel("缩放比例");
+  const cards = canvas.locator(".task-tree-canvas-records button");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+    await canvas.getByRole("button", { name: "回到最新" }).click();
+    await expect(cards.first()).toBeInViewport();
+    expect(await cards.count()).toBeLessThan(90);
+    await canvas.getByRole("button", { name: "适应画布" }).click();
+    await expect(overview).toBeVisible();
+    const initialZoom = await zoom.innerText();
+    expect(parseFloat(initialZoom)).toBeLessThan(5);
+    await expect(overview.getByRole("button", { name: /第 310 条记录/ })).toBeInViewport();
+    await expect(overview.getByRole("button", { name: /建立演进起点/ })).toBeInViewport();
+    const rects = await overview.getByRole("button").evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const b = button.getBoundingClientRect();
+        return [b.top, b.bottom];
+      }),
+    );
+    expect(rects.length).toBeGreaterThan(4);
+    expect(rects.slice(1).every(([y], i) => y > rects[i][1])).toBe(true);
+    await canvas.getByRole("button", { name: "查找演进记录" }).click();
+    const input = canvas.getByRole("searchbox");
+    await input.fill("第 20 次");
+    const selected = canvas.locator('.task-tree-canvas-records [aria-pressed="true"]');
+    await expect(selected.locator("mark")).toHaveText("第 20 次");
+    await expect(selected).toBeInViewport({ ratio: 0.95 });
+    await expect(canvas.locator('[data-event-node="event-20"]')).toBeInViewport();
+    await input.press("Escape");
+    await expect(overview).toBeVisible();
+    await expect(zoom).toHaveText(initialZoom);
+    await overview
+      .getByRole("button", { name: /纳入主线/ })
+      .first()
+      .click();
+    await expect(inspector).toContainText("采纳理由");
+    await expect(selected).toBeInViewport({ ratio: 0.92 });
+    await page.keyboard.press("Shift+1");
+    await expect(overview).toBeVisible();
+    await page.keyboard.press("Shift+2");
+    await expect(selected).toBeInViewport({ ratio: 0.92 });
+    await canvas.getByRole("button", { name: "关闭画布节点详情" }).click();
+    await expect(inspector).toHaveCount(0);
+    await canvas.getByRole("button", { name: "适应画布" }).click();
+    const latest = overview.getByRole("button", { name: /第 310 条记录/ });
+    await latest.hover();
+    await expect(overview.locator("[data-preview] button")).toContainText("最新");
+    // #309 is too close to the latest label, but its dot remains actionable.
+    const dot = overview.locator('[data-overview-node="event-308"]');
+    await dot.hover();
+    await expect(overview.locator(".task-tree-overview-target")).toContainText("第 308 次验证");
+    await dot.click();
+    await expect(inspector).toContainText("第 309 条记录");
+    await expect(inspector.getByText(/第 308 次验证/)).toHaveCount(1);
+    await canvas.getByRole("button", { name: "关闭画布节点详情" }).click();
+  }
+});
+
+test("主线固定，轨道分组切换与探索面板的分支选择双向联动", async ({ page }) => {
+  const task = longHistoryFixture(90, 9);
+  await page.setViewportSize({ width: 1540, height: 968 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript((sample) => sessionStorage.setItem("u-task-guest-tasks", JSON.stringify([sample])), task);
+  await page.goto(`/tasks/${task.id}`);
+  const graph = page.getByRole("region", { name: "演进记录", exact: true });
+  const scroll = graph.getByRole("group", { name: "任务演进图与记录" });
+  await expect(graph.getByRole("button", { name: "聚焦主线" })).toBeVisible();
+  await expect.poll(() => scroll.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  const chooser = page.getByRole("navigation", { name: "探索分支" }).getByRole("button");
+  await graph.getByRole("button", { name: /聚焦方案 1：/ }).click();
+  await expect(chooser.first()).toHaveAttribute("aria-pressed", "true");
+  await chooser.last().click();
+  await graph.getByRole("heading", { name: "演进记录" }).hover();
+  await expect(graph.getByRole("combobox", { name: "突出分支" })).toHaveValue(task.evolution!.branches.at(-1)!.id);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(graph.getByLabel("当前分支轨道")).toHaveText("8–9 / 9");
+  await expect
+    .poll(() =>
+      scroll.evaluate((el) => {
+        const last = el.querySelector(".task-tree-lanes button:last-child")!.getBoundingClientRect();
+        const copy = el.querySelector(".task-evolution-graph-record")!.getBoundingClientRect();
+        return Math.abs(last.right - copy.left);
+      }),
+    )
+    .toBeLessThan(1);
+  await graph.getByRole("combobox", { name: "突出分支" }).selectOption(task.evolution!.branches.at(-2)!.id);
+  const previous = graph.getByRole("button", { name: "上一组轨道" });
+  await expect(previous).toBeEnabled();
+  const origin = await graphBounds(scroll);
+  await previous.click();
+  await expect.poll(async () => (await graphBounds(scroll)).pan).toBeLessThan(origin.pan);
+  await expect
+    .poll(() =>
+      scroll.evaluate((el) => {
+        const main = el.querySelector('[data-edge-kind="main"]')!.getBoundingClientRect();
+        const label = el.querySelector(".task-tree-lanes button")!.getBoundingClientRect();
+        // SVG path bounds can include the stroke. Compare the two centers.
+        return Math.abs(main.x + main.width / 2 - label.x - label.width / 2);
+      }),
+    )
+    .toBeLessThan(1);
+  await expect(graph.getByRole("button", { name: "聚焦主线" })).toBeInViewport({ ratio: 1 });
+  expect((await graphBounds(scroll)).copyLeft).toEqual(origin.copyLeft);
+  await page.setViewportSize({ width: 1540, height: 968 });
+  await graph.getByRole("button", { name: "展开演进图" }).click();
+  const canvas = page.getByRole("dialog", { name: "全屏演进画布" });
+  await canvas.getByRole("combobox", { name: "画布分支" }).selectOption(task.evolution!.branches[0].id);
+  await expect(canvas.locator('[data-event-node="event-81"]')).toBeInViewport();
+  await expect(canvas.locator(".task-tree-canvas-records button").filter({ hasText: "第 81 次验证" })).toBeInViewport({
+    ratio: 0.99,
+  });
+});
+
+test("查找覆盖折叠和未加载的历史，关闭后恢复原位置，打开后能检查命中节点", async ({ page }) => {
+  const task = longHistoryFixture(310, 6);
+  await page.addInitScript((sample) => sessionStorage.setItem("u-task-guest-tasks", JSON.stringify([sample])), task);
+  await page.goto(`/tasks/${task.id}`);
+  const graph = page.getByRole("region", { name: "演进记录", exact: true });
+  const scroll = graph.getByRole("group", { name: "任务演进图与记录" });
+  const search = graph.getByRole("button", { name: "查找演进记录" });
+  const input = graph.getByRole("searchbox", { name: "查找演进记录" });
+  const target = graph.locator('[data-event-node="event-20"]');
+  await search.click();
+  await input.fill("第 20 次");
+  await expect(target).toBeInViewport();
+  await expect(graph.locator("[data-found] mark")).toHaveText("第 20 次");
+  expect(await graph.locator("[data-event-node]").count()).toBeLessThanOrEqual(30);
+  await graph.getByRole("button", { name: "查看节点详情" }).click();
+  await expect(graph.getByRole("region", { name: "节点详情" })).toContainText("第 20 次验证");
+  await graph.getByRole("button", { name: "关闭节点详情" }).click();
+  await graph.getByRole("button", { name: "查看全部 310 条记录" }).click();
+  await graph.getByRole("button", { name: /加载更早记录/ }).click();
+  const coordinates = (el: Element) => [el.scrollLeft, el.scrollTop];
+  const before = await scroll.evaluate((el) => {
+    el.scrollTop = 2250;
+    el.scrollLeft = 68;
+    return [el.scrollLeft, el.scrollTop];
+  });
+  expect(before[1]).toBeGreaterThan(1700);
+  await search.click();
+  await input.fill("第 90 次");
+  await expect(graph.locator('[data-event-node="event-90"]')).toBeInViewport();
+  await input.press("Escape");
+  await expect(search).toBeFocused();
+  await expect.poll(() => scroll.evaluate(coordinates)).toEqual(before);
+  await page.setViewportSize({ width: 320, height: 740 });
+  await search.click();
+  await input.fill("第 20 次");
+  await expect(graph.locator("[data-found] mark")).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("两条演进记录在宽屏保持独立图区，窄屏仍可阅读", async ({ page }) => {
+  const task = longHistoryFixture(2, 1);
+  await page.addInitScript((sample) => sessionStorage.setItem("u-task-guest-tasks", JSON.stringify([sample])), task);
+  await page.goto(`/tasks/${task.id}`);
+  const scroll = page.getByRole("group", { name: "任务演进图与记录" });
+  await expect
+    .poll(async () => {
+      const bounds = await graphBounds(scroll);
+      return bounds.copyLeft / bounds.width;
+    })
+    .toBeGreaterThan(0.42);
+  const svg = scroll.locator(".task-evolution-graph-svg");
+  await expect.poll(() => svg.evaluate((element) => element.clientHeight)).toBeGreaterThanOrEqual(300);
+  await expect(svg.locator(".task-tree-node-label")).toHaveCount(2);
+  await expect(svg.locator(".task-tree-open-tip")).toHaveCount(1);
+  await page.getByLabel("任务信息与操作").click();
+  await expect(page.getByRole("complementary", { name: "任务属性与操作" })).toBeVisible();
+  await page.getByLabel("任务信息与操作").click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => svg.evaluate((element) => element.clientHeight)).toBeGreaterThanOrEqual(190);
+  await expect(svg.locator(".task-tree-node-label")).toHaveCount(0);
+  await expect(svg.locator(".task-tree-open-tip")).toHaveCount(1);
+  await expect(page.getByRole("region", { name: "目标与探索" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("回放逐条展示演进，支持拖动、定位、退出并保留查看位置", async ({ page }) => {
+  const task = longHistoryFixture(90, 3);
+  await page.addInitScript((sample) => sessionStorage.setItem("u-task-guest-tasks", JSON.stringify([sample])), task);
+  await page.goto(`/tasks/${task.id}`);
+  const graph = page.getByRole("region", { name: "演进记录", exact: true });
+  const scroll = graph.getByRole("group", { name: "任务演进图与记录" });
+  const player = graph.getByRole("group", { name: "演进回放" });
+  const seek = player.getByRole("slider");
+  await expect(seek).toHaveValue("89");
+  const rows = graph.locator(".task-evolution-graph-row");
+  const initial = await rows.count();
+  await scroll.evaluate((el) => {
+    el.scrollTop = 117;
+  });
+  const top = await scroll.evaluate((el) => el.scrollTop);
+  await player.getByRole("button", { name: "回放演进" }).click();
+  await expect(seek).toHaveValue("0");
+  await expect(graph.locator(".task-tree-node[data-current]")).toHaveAttribute("data-marker", "start");
+  await expect(seek).toHaveValue("1");
+  await player.getByRole("button", { name: "暂停回放" }).click();
+  await player.getByRole("button", { name: "下一帧" }).click();
+  await expect(seek).toHaveValue("2");
+  await expect(graph.locator(".task-tree-node[data-current]")).toHaveAttribute("data-event-node", "event-2");
+  await seek.fill("47");
+  const current = graph.locator(".task-tree-node[data-current]");
+  await expect(current).toHaveAttribute("data-event-node", "event-47");
+  await expect(current).toBeInViewport();
+  expect(await rows.count()).toBeLessThanOrEqual(30);
+  await seek.press("End");
+  await expect(seek).toHaveValue("89");
+  await expect(player.getByRole("button", { name: "重新播放" })).toBeVisible();
+  await seek.press("Escape");
+  await expect(player.getByRole("button", { name: "回放演进" })).toBeFocused();
+  await expect(rows).toHaveCount(initial);
+  await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBe(top);
+  expect(
+    await page.evaluate(() => JSON.parse(sessionStorage.getItem("u-task-guest-tasks")!)[0].evolution.events.length),
+  ).toBe(90);
+});
+
+test("窄屏全屏初次进入同时看见主线和分支，切换导航图不遮挡原图", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  const task = longHistoryFixture(4, 3);
+  task.title = "阅读论文《Memory-Guided Restoration for Infrared–Visible Video Fusion under Infrared Unavailability》";
+  await page.addInitScript((sample) => sessionStorage.setItem("u-task-guest-tasks", JSON.stringify([sample])), task);
+  await page.goto(`/tasks/${task.id}`);
+  await page.getByRole("button", { name: "展开演进图" }).click();
+  const canvas = page.getByRole("dialog", { name: "全屏演进画布" });
+  await expect(canvas).toBeVisible();
+  await expect(canvas.locator(".task-tree-minimap")).toBeHidden();
+  expect(await canvas.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollLeft === 0)).toBe(true);
+  for (const lane of await canvas.locator(".task-tree-canvas-lane-labels span").all()) {
+    await expect(lane).toBeInViewport({ ratio: 1 });
+  }
+  await expect(canvas.locator('[data-marker="start"]')).toBeInViewport();
+  const map = canvas.getByRole("button", { name: "导航图" });
+  await map.click();
+  await expect(canvas.locator(".task-tree-minimap")).toBeVisible();
+  await map.click();
+  await expect(canvas.locator(".task-tree-minimap")).toBeHidden();
+});
+
+test("手机选择节点时显示详情且不被底部导航遮挡，关闭后焦点回到原记录", async ({ page }) => {
+  const task = longHistoryFixture(12, 3);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript((sample) => sessionStorage.setItem("u-task-guest-tasks", JSON.stringify([sample])), task);
+  await page.goto(`/tasks/${task.id}`);
+  const graph = page.getByRole("region", { name: "演进记录", exact: true });
+  const latest = graph.locator(".task-evolution-graph-row[data-latest] button");
+  await graph.locator("[data-latest] .task-tree-node-hit").click();
+  const close = graph.getByRole("button", { name: "关闭节点详情" });
+  await expect(close).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(() =>
+      close.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+      }),
+    )
+    .toBe(true);
+  await close.click();
+  await expect(latest).toBeFocused();
+  await expect(graph.locator(".task-tree-ripple").first()).toHaveCSS("animation-name", "none");
+});
+
 test("全屏画布支持拖动、缩放、导航和精确结论回溯", async ({ page }) => {
   const evolution = graphFixture();
   const task = {
@@ -180,6 +453,15 @@ test("多分支横向浏览保持正文位置，分支聚焦定位最新活动",
   await expect(graph.getByRole("heading", { name: "演进记录" })).toBeVisible();
   const before = await graphBounds(scroll);
   expect(before.copyWidth).toBeGreaterThan(before.width * 0.65);
+  await expect.poll(async () => (await graphBounds(scroll)).pan).toBeGreaterThan(0);
+  const initialPan = (await graphBounds(scroll)).pan;
+  const choices = page.getByRole("navigation", { name: "探索分支" });
+  const last = choices.getByRole("button").last();
+  await expect(last).toBeInViewport();
+  await choices.getByRole("button").first().hover();
+  await expect.poll(async () => (await graphBounds(scroll)).pan).toBeLessThan(initialPan);
+  await graph.getByRole("heading", { name: "演进记录" }).hover();
+  await expect.poll(async () => (await graphBounds(scroll)).pan).toBe(initialPan);
   await scroll.evaluate((element) => {
     element.scrollLeft = element.scrollWidth;
   });
@@ -221,11 +503,21 @@ test("多分支横向浏览保持正文位置，分支聚焦定位最新活动",
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(graph.locator(".task-evolution-graph-svg")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  const row = graph.locator(".task-evolution-graph-row:not(.is-gap)").first();
-  const rowBox = await row.boundingBox();
-  const timeBox = await row.locator("time").boundingBox();
-  expect(timeBox!.y + timeBox!.height).toBeLessThanOrEqual(rowBox!.y + rowBox!.height);
-  const nodeBox = await graph.locator("[data-event-node]").first().boundingBox();
-  expect(nodeBox!.y + nodeBox!.height / 2).toBeCloseTo(rowBox!.y + rowBox!.height / 2, 0);
+  // Read a single layout after the container's ResizeObserver has had a
+  // chance to replace desktop rows with the two-line phone layout.
+  await expect
+    .poll(() =>
+      scroll.evaluate((el) => {
+        const row = el.querySelector(".task-evolution-graph-row:not(.is-gap)")!;
+        const bounds = row.getBoundingClientRect();
+        const time = row.querySelector("time")!.getBoundingClientRect();
+        const node = el.querySelector("[data-event-node]")!.getBoundingClientRect();
+        return {
+          timestampFits: time.top >= bounds.top && time.bottom <= bounds.bottom,
+          nodeAligned: Math.abs(node.y + node.height / 2 - bounds.y - bounds.height / 2) < 0.5,
+        };
+      }),
+    )
+    .toEqual({ timestampFits: true, nodeAligned: true });
   await page.screenshot({ path: testInfo.outputPath("mobile.png") });
 });

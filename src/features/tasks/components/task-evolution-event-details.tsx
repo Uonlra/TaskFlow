@@ -13,7 +13,7 @@ export function TaskEvolutionEventDetails({
   event: TaskEvolutionEvent;
   hasDecisionSummary?: boolean;
 }) {
-  const { branch, adoption } = describeEvolutionEvent(evolution, event);
+  const { branch, adoption, detail } = describeEvolutionEvent(evolution, event);
   const action = event.command?.action;
   const result = evolution.results.find((item) => item.id === event.id);
   const withdrawn =
@@ -22,7 +22,8 @@ export function TaskEvolutionEventDetails({
       : undefined;
   return (
     <div className="task-evolution-event-content">
-      {branch && !hasDecisionSummary ? <p>来源分支：{branch.title}</p> : null}
+      {branch && !hasDecisionSummary && action?.type !== "create_branch" ? <p>来源分支：{branch.title}</p> : null}
+      {action?.type === "set_step_done" && <p>{detail}</p>}
       {action && "note" in action ? <p>{action.note}</p> : null}
       {action && "reason" in action && !(hasDecisionSummary && adoption) ? <p>原因：{action.reason}</p> : null}
       {action && "summary" in action ? <p>{action.summary}</p> : null}

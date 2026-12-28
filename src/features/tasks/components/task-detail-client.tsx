@@ -5,7 +5,6 @@ import { TaskEditConflictError } from "@/features/tasks/domain/task-edit";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { motion } from "motion/react";
 import { ArrowLeft, ChevronDown, MessageSquare, SlidersHorizontal } from "lucide-react";
 
 import { ConfirmDialog } from "@/shared/components/common/confirm-dialog";
@@ -142,8 +141,13 @@ export function TaskDetailClient({
   if ((isAuthLoading || (isConfigured && (isDetailLoading || isLoading))) && !task) {
     return (
       <PageContainer>
-        <section className="task-detail-state">
-          <p>正在读取任务详情…</p>
+        <section className="task-detail-state" role="status" aria-busy="true">
+          <p className="visually-hidden">正在读取任务详情…</p>
+          <div className="task-detail-placeholder" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </div>
         </section>
       </PageContainer>
     );
@@ -241,20 +245,81 @@ export function TaskDetailClient({
             <ArrowLeft size={15} aria-hidden="true" />
             返回任务列表
           </Link>
-          {showAssistantDiscussion && user && (
-            <Link href={buildTaskDiscussionHref(task.id)} className="task-detail-page__discuss" prefetch={false}>
-              <MessageSquare size={15} aria-hidden="true" />
-              与助手讨论
-            </Link>
-          )}
+          <div className="task-detail-page__toolbar-actions">
+            {showAssistantDiscussion && user && (
+              <Link href={buildTaskDiscussionHref(task.id)} className="task-detail-page__discuss" prefetch={false}>
+                <MessageSquare size={15} aria-hidden="true" />
+                与助手讨论
+              </Link>
+            )}
+            <details ref={metadataRef} className="task-detail-metadata">
+              <summary aria-label="任务信息与操作" title="任务信息与操作">
+                <SlidersHorizontal size={16} aria-hidden="true" />
+                <span>任务信息</span>
+                <ChevronDown size={14} aria-hidden="true" />
+              </summary>
+              <aside className="task-detail-sidebar" aria-label="任务属性与操作" data-lenis-prevent-wheel="true">
+                <section className="task-detail-sidebar__section">
+                  <div className="task-detail-sidebar__heading">
+                    <h2>任务信息</h2>
+                  </div>
+                  <TaskDetailPropertyList task={task} includeOwner statusAnimationKey={statusAnimationKey} />
+                </section>
+                <TaskDetailTags task={task} />
+                <section className="task-detail-sidebar__section task-detail-actions">
+                  <div className="task-detail-actions__grid">
+                    {!task.evolution ? (
+                      <button type="button" className="task-detail-action" onClick={() => void handleStatusChange()}>
+                        切换状态
+                      </button>
+                    ) : null}
+                    <TaskFormDialog
+                      lockGoalAndStatus={Boolean(task.evolution)}
+                      initiallyOpen={initiallyEditing}
+                      onSubmitTask={async (values) => {
+                        try {
+                          ++mutationEpoch.current;
+                          await updateTask(task.id, values, user?.id);
+                          const updated = useTaskStore.getState().tasks.find((item) => item.id === task.id);
+                          if (updated) setFetchedTask(updated);
+                          showToast({
+                            title: "任务已更新",
+                            description: `“${values.title}” 的修改已经保存。`,
+                            tone: "success",
+                          });
+                        } catch (error) {
+                          if (error instanceof TaskEditConflictError) throw error;
+                          showToast({
+                            title: "更新失败",
+                            description: error instanceof Error ? error.message : "请稍后再试。",
+                            tone: "error",
+                          });
+                          throw error;
+                        }
+                      }}
+                      initialValues={taskEditValues(task)}
+                      triggerLabel="编辑任务"
+                      dialogEyebrow="编辑任务"
+                      dialogTitle="调整这条任务"
+                      submitLabel="保存修改"
+                    />
+                    <ConfirmDialog
+                      triggerLabel="删除任务"
+                      title="确认删除这条任务？"
+                      description="删除后它会从当前任务本中移除，并跳回任务列表。"
+                      confirmLabel="确认删除"
+                      confirmTone="danger"
+                      onConfirm={handleDelete}
+                      triggerClassName="task-detail-action task-detail-action--danger"
+                    />
+                  </div>
+                </section>
+              </aside>
+            </details>
+          </div>
         </div>
 
-        <motion.div
-          className="task-detail-layout"
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.28, ease: "easeOut" }}
-        >
+        <div className="task-detail-layout">
           <div className="task-detail-main">
             <TaskDetailHero task={task} statusAnimationKey={statusAnimationKey} />
             {loadError ? (
@@ -270,72 +335,7 @@ export function TaskDetailClient({
               onReload={reloadTask}
             />
           </div>
-
-          <details ref={metadataRef} className="task-detail-metadata">
-            <summary aria-label="任务信息与操作" title="任务信息与操作">
-              <SlidersHorizontal size={16} aria-hidden="true" />
-              <span>任务信息</span>
-              <ChevronDown size={14} aria-hidden="true" />
-            </summary>
-            <aside className="task-detail-sidebar" aria-label="任务属性与操作" data-lenis-prevent-wheel="true">
-              <section className="task-detail-sidebar__section">
-                <div className="task-detail-sidebar__heading">
-                  <h2>任务信息</h2>
-                </div>
-                <TaskDetailPropertyList task={task} includeOwner statusAnimationKey={statusAnimationKey} />
-              </section>
-              <TaskDetailTags task={task} />
-              <section className="task-detail-sidebar__section task-detail-actions">
-                <div className="task-detail-actions__grid">
-                  {!task.evolution ? (
-                    <button type="button" className="task-detail-action" onClick={() => void handleStatusChange()}>
-                      切换状态
-                    </button>
-                  ) : null}
-                  <TaskFormDialog
-                    lockGoalAndStatus={Boolean(task.evolution)}
-                    initiallyOpen={initiallyEditing}
-                    onSubmitTask={async (values) => {
-                      try {
-                        ++mutationEpoch.current;
-                        await updateTask(task.id, values, user?.id);
-                        const updated = useTaskStore.getState().tasks.find((item) => item.id === task.id);
-                        if (updated) setFetchedTask(updated);
-                        showToast({
-                          title: "任务已更新",
-                          description: `“${values.title}” 的修改已经保存。`,
-                          tone: "success",
-                        });
-                      } catch (error) {
-                        if (error instanceof TaskEditConflictError) throw error;
-                        showToast({
-                          title: "更新失败",
-                          description: error instanceof Error ? error.message : "请稍后再试。",
-                          tone: "error",
-                        });
-                        throw error;
-                      }
-                    }}
-                    initialValues={taskEditValues(task)}
-                    triggerLabel="编辑任务"
-                    dialogEyebrow="编辑任务"
-                    dialogTitle="调整这条任务"
-                    submitLabel="保存修改"
-                  />
-                  <ConfirmDialog
-                    triggerLabel="删除任务"
-                    title="确认删除这条任务？"
-                    description="删除后它会从当前任务本中移除，并跳回任务列表。"
-                    confirmLabel="确认删除"
-                    confirmTone="danger"
-                    onConfirm={handleDelete}
-                    triggerClassName="task-detail-action task-detail-action--danger"
-                  />
-                </div>
-              </section>
-            </aside>
-          </details>
-        </motion.div>
+        </div>
       </div>
     </PageContainer>
   );

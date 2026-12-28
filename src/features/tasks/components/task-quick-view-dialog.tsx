@@ -5,7 +5,16 @@ import "@/styles/task-detail.css";
 import Link from "next/link";
 import { CheckCircle2, ExternalLink, Plus, RotateCcw, X } from "lucide-react";
 import { createPortal } from "react-dom";
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type Ref,
+} from "react";
 import { useKeyedQuery } from "@/shared/hooks/use-keyed-query";
 import type { TaskEvolutionCommand } from "@/features/tasks/schemas/task-evolution-schema";
 import { latestTask } from "@/features/tasks/utils/task-evolution-navigation";
@@ -20,6 +29,7 @@ import { getTaskDueMeta } from "@/features/tasks/utils/task-deadline";
 
 type TaskQuickViewDialogProps = {
   task: Task | null;
+  overlayRef?: Ref<HTMLDivElement>;
   onClose: () => void;
   onToggleComplete: (task: Task) => void | Promise<void>;
   onDelete: (task: Task) => void | Promise<void>;
@@ -54,6 +64,7 @@ export function TaskQuickViewDialog(props: TaskQuickViewDialogProps) {
 
 function TaskQuickViewContent({
   task: previewTask,
+  overlayRef,
   onClose,
   onUpdateTask,
   onEdit,
@@ -141,6 +152,7 @@ function TaskQuickViewContent({
 
   return createPortal(
     <div
+      ref={overlayRef}
       className="dialog-overlay"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !isUpdatingStatus) onClose();

@@ -3,12 +3,75 @@ import {
   buildEvolutionGraph,
   buildEvolutionGraphRows,
   compactEvolutionRows,
+  evolutionLaneLayout,
+  evolutionPlaybackTopology,
   projectEvolutionGraph,
   EVOLUTION_ROW_HEIGHT,
 } from "./task-evolution-graph";
 import { graphFixture, graphCommand } from "../../../../test/fixtures/task-evolution";
+import { canvasRowWindow, overviewLabels, overviewPointAt } from "./task-evolution-overview";
+
+describe("evolution canvas reading levels", () => {
+  it("picks the closest point on densely packed lanes and ignores empty space", () => {
+    const records = buildEvolutionGraph(graphFixture())
+      .nodes.slice()
+      .reverse()
+      .map((node) => ({ node }));
+    records.forEach(({ node }, index) => {
+      expect(overviewPointAt(records, 2, 18, (node.lane + 0.5) * 18 + 1, (index + 0.5) * 2 + 0.2, 16)).toBe(index);
+    });
+    expect(overviewPointAt(records, 2, 18, 200, 4, 16)).toBeUndefined();
+    expect(overviewPointAt(records, 2, 18, 9, -50, 16)).toBeUndefined();
+  });
+  it("retains the selected milestone and separates overview links at every magnification", () => {
+    const records = buildEvolutionGraph(graphFixture())
+      .nodes.slice()
+      .reverse()
+      .map((node) => ({ node }));
+    const picked = records.findIndex(({ node }) => node.event.id === "ra");
+    for (const pitch of [2, 15, 28, 60]) {
+      const labels = overviewLabels(records, pitch, 32, 64 + records.length * pitch, "ra", "b");
+      expect(labels).toContain(picked);
+      expect(labels.slice(1).every((index, n) => (index - labels[n]) * pitch >= 48)).toBe(true);
+      if (pitch >= 48) expect(labels).toHaveLength(records.length);
+    }
+    expect(overviewLabels(records, 24, -3000, 640, null, null)).toEqual([]);
+  });
+
+  it("covers every visible row when panning through a large history, including both ends", () => {
+    const count = 5000;
+    for (const pitch of [44, 84, 136]) {
+      for (const offset of [-32, 0, 5678, count * pitch - 801, count * pitch + 50]) {
+        const { start, length } = canvasRowWindow(count, -offset, pitch, 801);
+        expect(start).toBeGreaterThanOrEqual(0);
+        expect(start + length).toBeLessThanOrEqual(count);
+        expect(length).toBeLessThan(70);
+        expect(start * pitch).toBeLessThanOrEqual(Math.max(offset, 0));
+        expect((start + length) * pitch).toBeGreaterThanOrEqual(Math.min(offset + 801, count * pitch));
+      }
+    }
+  });
+});
 
 describe("evolution graph topology", () => {
+  it("fits ten tracks on a desktop and keeps the mainline fixed when browsing a narrow window", () => {
+    const desktop = evolutionLaneLayout(915, 10, true);
+    expect(desktop.panWidth).toBeUndefined();
+    expect(desktop.laneWidth).toBeGreaterThanOrEqual(42);
+    const narrow = evolutionLaneLayout(356, 10, true);
+    expect(narrow.panWidth).toBe(narrow.laneWidth * 3);
+
+    const graph = buildEvolutionGraph(graphFixture());
+    const rows = buildEvolutionGraphRows(graph, true, new Set());
+    const view = projectEvolutionGraph(graph, rows, 30, 60, 56, -12, 0, { left: 60, width: 120 });
+    expect(view.x(0)).toBe(90);
+    expect(view.outside(0)).toBe(0);
+    expect(view.outside(1)).toBe(-1);
+    expect(view.outside(2)).toBe(0);
+    expect(view.paths.every((path) => path.edge.lane !== 1)).toBe(true);
+    expect(view.paths.find((path) => path.edge.id === "branch:rb")?.d).toMatch(/^M90,/);
+    expect(view.paths.find((path) => path.edge.kind === "main")?.d).toMatch(/^M90,/);
+  });
   it("compresses ordinary labels in previews while retaining every hidden joint and exact merge source", () => {
     const state = graphCommand(graphFixture(), "last-note", {
       type: "record_progress",
@@ -27,6 +90,41 @@ describe("evolution graph topology", () => {
     ]);
     expect(projected.paths.some((path) => path.edge.from === "last-note" && path.continuation)).toBe(true);
   });
+  it("plays only paths already reached without moving lanes or anticipating later withdrawals", () => {
+    const state = graphFixture();
+    const graph = buildEvolutionGraph(state);
+    const at = (id: string) =>
+      evolutionPlaybackTopology(graph, state.events.find((event) => event.id === id)!.revision, state.baselineStatus);
+    expect(at("a").lanes).toBe(graph.lanes);
+    expect(at("a").edges).toContainEqual(expect.objectContaining({ id: "head:a", kind: "fork", from: "a" }));
+    expect(at("a").edges.some((edge) => edge.branchId === "b")).toBe(false);
+    expect(at("rb").edges.some((edge) => edge.kind === "merge")).toBe(false);
+    expect(at("m2").edges.find((edge) => edge.id === "merge:m2")).toMatchObject({ from: "ra", withdrawn: false });
+    expect(at("m2").edges.some((edge) => edge.id === "head:b")).toBe(true);
+    expect(at("pause-b").edges.some((edge) => edge.id === "head:b")).toBe(false);
+    expect(at("c").edges.some((edge) => edge.id === "head:c")).toBe(true);
+    expect(at("w2")).toBe(graph);
+    expect(at("w2").edges.find((edge) => edge.id === "merge:m2")?.withdrawn).toBe(true);
+  });
+
+  it("removes the open mainline tip while a task was complete", () => {
+    const stopped = graphCommand(graphFixture(), "stop-a", {
+      type: "set_branch_status",
+      branchId: "a",
+      status: "ended",
+      reason: "验证结束",
+    });
+    const completed = graphCommand(stopped, "finish", { type: "complete", note: "可以检索文档" });
+    const state = graphCommand(completed, "again", { type: "reopen", reason: "改进检索速度" });
+    const graph = buildEvolutionGraph(state);
+    expect(
+      evolutionPlaybackTopology(graph, completed.revision, state.baselineStatus).edges.some(
+        (edge) => edge.id === "main:head",
+      ),
+    ).toBe(false);
+    expect(graph.edges.find((edge) => edge.id === "main:head")?.from).toBe("again");
+  });
+
   it("keeps main events on lane zero and parallel explorations on distinct lanes", () => {
     const graph = buildEvolutionGraph(graphFixture());
     expect(graph.nodes.filter((node) => node.main).every((node) => node.lane === 0)).toBe(true);
@@ -147,6 +245,16 @@ describe("collapsed and paged graph projection", () => {
     const expanded = buildEvolutionGraphRows(graph, false, new Set(["note-a"]));
     expect(expanded.find((row) => row.id === "note-a")?.type).toBe("event");
     expect(projectEvolutionGraph(graph, expanded, 30).width).toBe(view.width);
+  });
+
+  it("checks gaps in the original row range after scrolling the graph", () => {
+    const graph = buildEvolutionGraph(graphFixture());
+    const rows = buildEvolutionGraphRows(graph, false, new Set());
+    const first = rows.findIndex((row) => row.id === "m2");
+    const view = projectEvolutionGraph(graph, rows, 10, 60, EVOLUTION_ROW_HEIGHT, -12, first);
+    // Both merges start at ra. Only the second one crosses the collapsed mainline note.
+    expect(view.paths.find(({ edge }) => edge.id === "merge:m1")?.continuation).toBe(false);
+    expect(view.paths.find(({ edge }) => edge.id === "merge:m2")?.continuation).toBe(true);
   });
 
   it("clips old endpoints with a continuation rather than fabricating visible origins", () => {

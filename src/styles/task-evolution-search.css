@@ -1,0 +1,166 @@
+.task-evolution-graph[data-searching] > .task-evolution-graph-heading .task-evolution-graph-toolbar {
+  width: min(440px, 100%);
+}
+.task-evolution-graph[data-searching]
+  > .task-evolution-graph-heading
+  .task-evolution-graph-toolbar
+  > :not(.task-tree-find) {
+  display: none;
+}
+.is-featured-tree .task-evolution-graph-toolbar .task-tree-find-trigger {
+  justify-content: center;
+  width: 34px;
+  padding: 0;
+}
+.is-featured-tree .task-evolution-graph-toolbar .task-tree-mode > svg {
+  flex: none;
+}
+.task-tree-find {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  width: 100%;
+  height: 34px;
+  padding: 0 2px 0 10px;
+  gap: 2px;
+  border-radius: var(--radius-panel);
+  color: var(--detail-muted, var(--muted));
+  background: var(--surface-strong);
+  border: 1px solid var(--border-strong);
+}
+.task-tree-find:focus-within {
+  border-color: color-mix(in srgb, var(--primary) 68%, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 9%, transparent);
+}
+.task-tree-find > svg {
+  flex: none;
+  color: var(--detail-ink, var(--primary));
+}
+.task-tree-find input[type="search"] {
+  border: 0;
+  box-shadow: none;
+  outline: none;
+  min-width: 0;
+  flex: 1;
+  height: 100%;
+  padding: 0 6px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--foreground);
+  background: transparent;
+}
+.task-tree-find-count {
+  min-width: 0;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--detail-muted, var(--muted-strong));
+  font-variant-numeric: tabular-nums;
+  padding-right: 5px;
+}
+.task-evolution-graph .task-tree-find button,
+.task-tree-canvas .task-tree-find button {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+  width: 28px;
+  min-height: 28px;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  color: var(--muted-strong);
+}
+.task-tree-find button:hover:not(:disabled) {
+  background: var(--primary-surface);
+  color: var(--primary);
+}
+.task-tree-find-footer {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 52px;
+  border-top: 1px solid var(--detail-line);
+  padding: 6px clamp(12px, 2cqi, 20px);
+  font-size: 12px;
+  color: var(--detail-muted);
+}
+.task-tree-find-footer > span {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.task-evolution-graph .task-tree-find-footer button {
+  color: var(--detail-ink);
+  border: 0;
+  background: var(--primary-surface);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.task-tree-match {
+  background-color: color-mix(in srgb, #ffc23f 36%, transparent);
+  border-radius: 3px;
+  color: inherit;
+}
+.is-featured-rail .task-evolution-graph-row[data-found] > button {
+  --row-surface: color-mix(in srgb, var(--node-color) 9%, var(--surface-strong));
+  --rail-surface: color-mix(in srgb, var(--node-color) 10%, transparent);
+}
+.is-featured-rail .task-evolution-graph-row[data-found] .task-evolution-graph-record {
+  box-shadow: inset 3px 0 var(--node-color);
+}
+@container tree-panel (max-width: 640px) {
+  .task-evolution-graph[data-searching] > .task-evolution-graph-heading .task-evolution-graph-toolbar {
+    width: 100%;
+  }
+  .task-evolution-graph[data-searching] > .task-evolution-graph-heading .task-evolution-graph-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@container tree-panel (max-width: 364px) {
+  .is-featured-tree .task-tree-heading-icon {
+    display: none;
+  }
+  .is-featured-tree > .task-evolution-graph-heading {
+    padding-inline: 9px;
+  }
+  .task-evolution-graph.is-featured-tree .task-evolution-graph-toolbar .task-tree-mode {
+    padding-inline: 6px;
+    width: 30px;
+  }
+  .is-featured-tree .task-tree-select select {
+    max-width: 78px;
+    padding-left: 3px;
+  }
+}
+@container tree-panel (max-width: 312px) {
+  .is-featured-tree .task-evolution-graph-count {
+    display: none;
+  }
+  .task-tree-find > svg {
+    display: none;
+  }
+  .task-tree-find {
+    padding-left: 2px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .task-tree-find {
+    animation: task-tree-find-in 160ms ease-out both;
+    transition:
+      box-shadow 160ms,
+      border-color 160ms;
+  }
+  @keyframes task-tree-find-in {
+    from {
+      opacity: 0;
+      transform: translateX(6px);
+    }
+  }
+}

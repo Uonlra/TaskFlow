@@ -2,15 +2,24 @@
 
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
+import {
+  CalendarDays,
+  Check,
+  Circle,
+  CircleCheck,
+  CircleDashed,
+  Clock3,
+  Flag,
+  GitCommitHorizontal,
+  PencilLine,
+  Tag,
+} from "lucide-react";
 import { gsap } from "gsap";
 import { AnimatePresence, motion } from "motion/react";
 
 import type { Task } from "@/features/tasks/types/task.types";
 import { parseTaskDueDateValue } from "@/features/tasks/utils/task-date-filters";
 import { getTaskDueMeta } from "@/features/tasks/utils/task-deadline";
-import { TaskPriorityBadge } from "@/features/tasks/components/task-priority-badge";
-import { TaskStatusBadge } from "@/features/tasks/components/task-status-badge";
-
 const priorityLabel: Record<Task["priority"], string> = {
   high: "高",
   medium: "中",
@@ -25,17 +34,39 @@ const statusLabel: Record<Task["status"], string> = {
 
 export function TaskDetailHero({ task, statusAnimationKey }: { task: Task; statusAnimationKey?: number }) {
   const statusRef = useStatusPulse(statusAnimationKey);
+  const StatusIcon = { todo: CircleDashed, in_progress: Circle, done: CircleCheck }[task.status];
+  const timestamp = task.updatedAt ?? task.createdAt;
+  const updated = Boolean(task.updatedAt && !isSameTimestamp(task.createdAt, task.updatedAt));
 
   return (
     <section className="task-detail-hero">
-      <div className="task-detail-hero__copy">
-        <h1>{task.title}</h1>
-      </div>
+      <h1>{task.title}</h1>
       <div className="task-detail-hero__badges" role="group" aria-label="任务状态和优先级">
-        <span ref={statusRef} className="task-detail-status-pulse">
-          <TaskStatusBadge status={task.status} />
+        <span ref={statusRef} className="task-detail-status-pulse" data-status={task.status}>
+          <StatusIcon size={14} aria-hidden="true" />
+          {statusLabel[task.status]}
         </span>
-        <TaskPriorityBadge priority={task.priority} />
+        <span data-priority={task.priority}>
+          <Flag size={14} aria-hidden="true" />
+          {priorityLabel[task.priority]}优先级
+        </span>
+        {task.dueDate ? (
+          <span className="task-detail-hero__due" data-tone={getTaskDueMeta(task).tone}>
+            <CalendarDays size={14} aria-hidden="true" />
+            {formatDate(task.dueDate)} 截止
+          </span>
+        ) : null}
+        {task.tags.length > 0 && (
+          <span className="task-detail-hero__tags" title={task.tags.join(" · ")}>
+            <Tag size={13} aria-hidden="true" />
+            <span>{task.tags.slice(0, 2).join(" · ")}</span>
+            {task.tags.length > 2 && <small>+{task.tags.length - 2}</small>}
+          </span>
+        )}
+        <time dateTime={timestamp} title={formatDateTime(timestamp)}>
+          <Clock3 size={13} aria-hidden="true" />
+          {updated ? "更新于" : "创建于"} {formatDateTime(timestamp)}
+        </time>
       </div>
     </section>
   );
@@ -118,7 +149,7 @@ function useStatusPulse(animationKey?: number) {
   const statusRef = useRef<HTMLSpanElement | null>(null);
 
   useEffect(() => {
-    if (!animationKey || !statusRef.current) {
+    if (!animationKey || !statusRef.current || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
       return;
     }
 
@@ -192,48 +223,35 @@ type TaskActivityItem = {
 
 export function TaskDetailActivity({ task }: { task: Task }) {
   const activityItems = buildTaskActivity(task);
-  const activityRef = useRef<HTMLElement | null>(null);
-
-  useEffect(() => {
-    if (!activityRef.current) {
-      return;
-    }
-
-    const context = gsap.context(() => {
-      gsap.from(".task-detail-timeline__item", {
-        autoAlpha: 0,
-        y: 12,
-        duration: 0.34,
-        stagger: 0.07,
-        ease: "power2.out",
-        clearProps: "all",
-      });
-    }, activityRef);
-
-    return () => context.revert();
-  }, [activityItems.length]);
+  const icons = { created: GitCommitHorizontal, updated: PencilLine, completed: Check };
 
   return (
-    <section ref={activityRef} className="task-detail-activity" aria-labelledby="task-detail-activity-title">
-      <div className="task-detail-activity__head">
-        <div>
-          <h2 id="task-detail-activity-title">任务活动</h2>
-        </div>
-      </div>
+    <section className="task-detail-activity" aria-labelledby="task-detail-activity-title">
+      <header className="task-detail-activity__head">
+        <GitCommitHorizontal size={20} aria-hidden="true" />
+        <h2 id="task-detail-activity-title">任务活动</h2>
+      </header>
       <ol className="task-detail-timeline">
-        {activityItems.map((item) => (
-          <li key={item.id} className={`task-detail-timeline__item task-detail-timeline__item--${item.id}`}>
-            <span className="task-detail-timeline__marker" aria-hidden="true" />
-            <div>
+        {activityItems.map((item) => {
+          const Icon = icons[item.id];
+          return (
+            <li key={item.id} className={`task-detail-timeline__item task-detail-timeline__item--${item.id}`}>
+              <div className="task-detail-timeline__rail" aria-hidden="true">
+                <span className="task-detail-timeline__marker">
+                  <Icon size={20} />
+                </span>
+              </div>
               <div className="task-detail-timeline__meta">
                 <strong>{item.label}</strong>
                 <time dateTime={item.occurredAt}>{formatDateTime(item.occurredAt)}</time>
               </div>
-              <p>{item.description}</p>
-            </div>
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ol>
+      {!task.completedAt && (
+        <p className="task-detail-activity__hint">记录主线进展或创建探索分支后，这里会显示任务演进图。</p>
+      )}
     </section>
   );
 }
