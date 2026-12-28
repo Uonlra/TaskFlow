@@ -1,3 +1,4 @@
+import { ExternalLink } from "lucide-react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -62,6 +63,7 @@ const components: Components = {
       aria-label={typeof node?.properties.ariaLabel === "string" ? node.properties.ariaLabel : undefined}
     >
       {children}
+      {node?.properties.dataAssistantReference && <ExternalLink aria-hidden size={12} />}
     </a>
   ),
   table: ({ children }) => (

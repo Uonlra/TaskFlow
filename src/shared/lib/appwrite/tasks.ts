@@ -313,6 +313,46 @@ export function buildTaskPageQueries(filters: TaskFilters) {
   return queries;
 }
 
+const planningRowSchema = appwriteTaskRowSchema.pick({
+  $id: true,
+  title: true,
+  taskName: true,
+  status: true,
+  priority: true,
+  dueDate: true,
+  plannedDate: true,
+});
+
+// The assistant's picker and planning prompt need neither category counts nor task history.
+export async function listPlanningTasks(
+  sessionSecret: string,
+  options: { activeOnly: boolean; search?: string; offset: number; limit: number },
+) {
+  const queries = [querySelect(Object.keys(planningRowSchema.shape))];
+  if (options.activeOnly) queries.push(queryNotEqual("status", "done"));
+  if (options.search) queries.push(buildQuery("contains", "title", options.search));
+  queries.push(
+    options.activeOnly ? queryOrderAsc("dueDate") : queryOrderDesc("$updatedAt"),
+    queryOrderAsc("$id"),
+    queryOffset(options.offset),
+    queryLimit(options.limit),
+  );
+  const result = await appwriteTaskRequest(
+    "",
+    { sessionSecret, searchParams: { queries } },
+    appwriteRowsListSchema.extend({ rows: z.array(planningRowSchema) }),
+  );
+  const tasks = result.rows.map((row) => ({
+    id: row.$id,
+    title: row.title || row.taskName || "",
+    status: row.status,
+    priority: row.priority,
+    dueDate: normalizeDateOnly(row.dueDate),
+    plannedDate: normalizeDateOnly(row.plannedDate),
+  }));
+  return { tasks, total: result.total ?? tasks.length };
+}
+
 async function fetchTaskPage(
   sessionSecret: string,
   baseQueries: string[],

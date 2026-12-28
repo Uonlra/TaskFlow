@@ -3,6 +3,7 @@ import { branchComparisonSchema } from "./branch-comparison-data";
 
 import { evolutionSummaryCardSchema } from "./evolution-summary-card-data";
 import { taskDraftFieldsSchema, taskDraftResultSchema, taskDraftTitleLimit, taskDraftToolName } from "./task-draft";
+import { focusedTaskIdSchema } from "./task-focus";
 import { assistantTaskReferenceSchema } from "./task-references";
 
 export const draftToolPart = `tool-${taskDraftToolName}` as const;
@@ -46,10 +47,28 @@ const draftStateSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("discarded") }),
 ]);
 export const draftRecordSchema = z.object({ fields: draftEditsSchema, state: draftStateSchema });
-export const sessionSnapshotSchema = z.object({
+// Version-one snapshots are the first conversation. Keep their original composer key.
+export const originalThreadId = "main";
+const threadIdSchema = z.union([z.literal(originalThreadId), z.uuid()]);
+const threadSchema = z.object({
+  id: threadIdSchema,
+  topicTaskId: focusedTaskIdSchema.optional(),
+  title: z.string().trim().min(1).max(80).optional(),
+  updatedAt: z.iso.datetime().optional(),
   messages: z.array(messageSchema),
   drafts: z.record(z.uuid(), draftRecordSchema),
 });
+export type AssistantThread = z.infer<typeof threadSchema>;
+export const sessionSnapshotSchema = threadSchema
+  .partial({ id: true })
+  .extend({
+    history: z.array(threadSchema).optional(),
+  })
+  .refine(
+    ({ id, history = [] }) =>
+      new Set([id ?? originalThreadId, ...history.map((entry) => entry.id)]).size === history.length + 1,
+  );
+export const sessionByteLimit = 1_048_576;
 
 export type DraftSaveState = z.infer<typeof draftStateSchema>;
 export type AssistantSessionSnapshot = z.infer<typeof sessionSnapshotSchema>;

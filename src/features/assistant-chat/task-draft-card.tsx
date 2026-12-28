@@ -1,6 +1,7 @@
 "use client";
 
 import { useAuiState, type ToolCallMessagePartProps } from "@assistant-ui/react";
+import { Check, CircleCheck, ClipboardList } from "lucide-react";
 import Link from "next/link";
 import { createContext, useContext, useRef, useState, type FormEvent } from "react";
 
@@ -40,7 +41,11 @@ export function TaskDraftCards({ result, isError }: ToolCallMessagePartProps) {
   return (
     <div className={styles.taskDrafts}>
       {proposal.data.drafts.map((draft) => (
-        <TaskDraftCard key={draft.id} draft={draft} draftSession={draftSession} />
+        <TaskDraftCard
+          key={draft.id + ":" + draftSession.session.draftVersion}
+          draft={draft}
+          draftSession={draftSession}
+        />
       ))}
     </div>
   );
@@ -49,7 +54,8 @@ export function TaskDraftCards({ result, isError }: ToolCallMessagePartProps) {
 function TaskDraftCard({ draft, draftSession }: { draft: TaskDraft; draftSession: TaskDraftSession }) {
   const { accountId, session, setStorageStatus } = draftSession;
   const [restored] = useState(() => session.readDraft(draft.id));
-  const initialFields = restored?.fields ?? draft;
+  const [threadId] = useState(() => session.threadId);
+  const initialFields = session.readDraft(draft.id)?.fields ?? restored?.fields ?? draft;
   const [state, setState] = useState<DraftSaveState>(() => {
     if (restored?.state.status === "saving") {
       return { status: "failed", message: "上次保存结果待确认，请重试。" };
@@ -60,7 +66,8 @@ function TaskDraftCard({ draft, draftSession }: { draft: TaskDraft; draftSession
 
   function updateDraft(nextState: DraftSaveState, form: HTMLFormElement) {
     const fields = draftEditsSchema.safeParse(Object.fromEntries(new FormData(form)));
-    if (fields.success) setStorageStatus(session.saveDraft(draft.id, { fields: fields.data, state: nextState }));
+    if (fields.success)
+      setStorageStatus(session.saveDraft(draft.id, { fields: fields.data, state: nextState }, threadId));
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -77,7 +84,7 @@ function TaskDraftCard({ draft, draftSession }: { draft: TaskDraft; draftSession
 
     const input = fields.data;
     function report(nextState: DraftSaveState) {
-      setStorageStatus(session.saveDraft(draft.id, { fields: input, state: nextState }));
+      setStorageStatus(session.saveDraft(draft.id, { fields: input, state: nextState }, threadId));
       setState(nextState);
     }
     saving.current = true;
@@ -104,12 +111,30 @@ function TaskDraftCard({ draft, draftSession }: { draft: TaskDraft; draftSession
   }
 
   if (state.status === "discarded") {
-    return <p role="status">已丢弃草稿：{draft.title}</p>;
+    return (
+      <div className={styles.draftStatus} role="status">
+        <span>已丢弃草稿：{initialFields.title || draft.title}</span>
+        <button
+          className={styles.textButton}
+          type="button"
+          onClick={() => {
+            const edit = { status: "editing" } as const;
+            setStorageStatus(session.saveDraft(draft.id, { fields: initialFields, state: edit }, threadId));
+            setState(edit);
+          }}
+        >
+          撤销
+        </button>
+      </div>
+    );
   }
   if (state.status === "saved") {
     return (
-      <div className={styles.taskDraft} role="status">
-        <strong>已保存：{state.title}</strong>
+      <div className={styles.draftStatus} role="status">
+        <strong>
+          <CircleCheck size={17} aria-hidden />
+          已保存：{state.title}
+        </strong>
         <OpenSavedTask taskId={state.taskId} />
       </div>
     );
@@ -123,7 +148,12 @@ function TaskDraftCard({ draft, draftSession }: { draft: TaskDraft; draftSession
       onChange={(event) => updateDraft(state, event.currentTarget)}
     >
       <fieldset disabled={state.status === "saving"}>
-        <legend>任务草稿</legend>
+        <legend>
+          <span className={styles.draftHeading}>
+            <ClipboardList aria-hidden size={18} />
+            任务草稿
+          </span>
+        </legend>
         <label>
           标题
           <input name="title" defaultValue={initialFields.title} maxLength={taskDraftTitleLimit} required />
@@ -153,6 +183,7 @@ function TaskDraftCard({ draft, draftSession }: { draft: TaskDraft; draftSession
         </div>
         <div className={styles.draftActions}>
           <button type="submit">
+            <Check size={16} aria-hidden />
             {state.status === "saving" ? "保存中…" : state.status === "failed" ? "重试保存" : "保存任务"}
           </button>
           <button

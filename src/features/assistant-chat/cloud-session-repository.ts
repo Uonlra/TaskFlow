@@ -18,6 +18,20 @@ function sessionPath(accountId: string) {
   return { id, rows, row: `${rows}/${id}` };
 }
 
+export async function readCloudSessionRevision(accountId: string) {
+  try {
+    const row = await appwriteFetch<Pick<SessionRow, "revision">>({
+      path: sessionPath(accountId).row,
+      ...admin,
+      searchParams: { queries: [JSON.stringify({ method: "select", values: ["revision"] })] },
+    });
+    return cloudSessionSchema.shape.revision.parse(row.revision);
+  } catch (error) {
+    if (error instanceof AppwriteRequestError && error.type === "row_not_found") return null;
+    throw error;
+  }
+}
+
 export async function readCloudSession(accountId: string) {
   try {
     const row = await appwriteFetch<SessionRow>({ path: sessionPath(accountId).row, ...admin });

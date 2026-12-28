@@ -10,7 +10,7 @@ import { POST } from "./route";
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   getTask: vi.fn(),
-  listTasksPage: vi.fn(),
+  listPlanningTasks: vi.fn(),
   streamText: vi.fn(),
   toUIMessageStream: vi.fn(),
   readDeepSeekKey: vi.fn(),
@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("server-only", () => ({}));
 vi.mock("@/shared/lib/appwrite/server", () => ({ getCurrentAuthEnvelope: mocks.auth }));
 vi.mock("@/shared/lib/appwrite/session", () => ({ getAppwriteSessionSecret: async () => "session" }));
-vi.mock("@/shared/lib/appwrite/tasks", () => ({ getTask: mocks.getTask, listTasksPage: mocks.listTasksPage }));
+vi.mock("@/shared/lib/appwrite/tasks", () => ({ getTask: mocks.getTask, listPlanningTasks: mocks.listPlanningTasks }));
 vi.mock("@/features/assistant-chat/deepseek-key-repository", () => ({ readDeepSeekKey: mocks.readDeepSeekKey }));
 vi.mock("@ai-sdk/openai", () => ({ createOpenAI: mocks.createOpenAI }));
 vi.mock("ai", () => ({
@@ -106,7 +106,7 @@ describe("assistant task context", () => {
 
   it("does not read tasks without opt-in", async () => {
     expect((await sendMessage(false)).status).toBe(200);
-    expect(mocks.listTasksPage).not.toHaveBeenCalled();
+    expect(mocks.listPlanningTasks).not.toHaveBeenCalled();
     expect(mocks.getTask).not.toHaveBeenCalled();
     const { messageMetadata } = mocks.toUIMessageStream.mock.calls[0]![0];
     expect(messageMetadata({ part: { type: "start" } })).toBeUndefined();
@@ -182,7 +182,7 @@ describe("assistant task context", () => {
 
     expect((await sendMessage(false, "account", undefined, "source-task")).status).toBe(200);
     expect(mocks.getTask).toHaveBeenCalledWith("session", "source-task");
-    expect(mocks.listTasksPage).not.toHaveBeenCalled();
+    expect(mocks.listPlanningTasks).not.toHaveBeenCalled();
     const { instructions } = mocks.streamText.mock.calls[0]![0];
     expect(instructions).toContain(description);
     expect(instructions).toContain("准备蓝色海报");
@@ -197,7 +197,7 @@ describe("assistant task context", () => {
     const source = { id: "source-task", title: "当前任务", description: "当前任务描述" };
     const other = { id: "another-task", title: "其他待办", description: "其他任务描述" };
     mocks.getTask.mockResolvedValue(source);
-    mocks.listTasksPage.mockResolvedValue({ tasks: [other, source], total: 2 });
+    mocks.listPlanningTasks.mockResolvedValue({ tasks: [other, source], total: 2 });
     expect((await sendMessage(true, "account", undefined, source.id)).status).toBe(200);
     const { instructions } = mocks.streamText.mock.calls[0]![0];
     expect(instructions).toContain('"reference":"[[task:1]]","title":"当前任务"');
@@ -230,7 +230,7 @@ describe("assistant task context", () => {
 
     expect((await sendMessage(false, "account", undefined, undefined, "source-task")).status).toBe(200);
     expect(mocks.getTask).toHaveBeenCalledExactlyOnceWith("session", "source-task");
-    expect(mocks.listTasksPage).not.toHaveBeenCalled();
+    expect(mocks.listPlanningTasks).not.toHaveBeenCalled();
     const { instructions } = mocks.streamText.mock.calls[0]![0];
     expect(instructions).toContain("继续比较检索效果");
     expect(instructions).toContain("双向链接");
@@ -335,7 +335,7 @@ describe("assistant task context", () => {
   });
 
   it("sends only the planning fields from a bounded page of active tasks", async () => {
-    mocks.listTasksPage.mockResolvedValue({
+    mocks.listPlanningTasks.mockResolvedValue({
       total: 1,
       tasks: [
         {
@@ -350,12 +350,7 @@ describe("assistant task context", () => {
     });
 
     expect((await sendMessage(true)).status).toBe(200);
-    expect(mocks.listTasksPage).toHaveBeenCalledWith(
-      "session",
-      expect.objectContaining({ status: "active", sort: "due_asc" }),
-      1,
-      30,
-    );
+    expect(mocks.listPlanningTasks).toHaveBeenCalledWith("session", { activeOnly: true, offset: 0, limit: 30 });
     const { instructions } = mocks.streamText.mock.calls[0]![0];
     expect(instructions).toContain("提交报告");
     expect(instructions).toContain("2026-12-09");
@@ -383,7 +378,7 @@ describe("assistant task context", () => {
     const output = tools[taskDraftToolName].execute({ drafts: [fields, fields] });
     expect(output.drafts[0]).toMatchObject({ ...fields, id: expect.any(String) });
     expect(output.drafts[0].id).not.toEqual(output.drafts[1].id);
-    expect(mocks.listTasksPage).not.toHaveBeenCalled();
+    expect(mocks.listPlanningTasks).not.toHaveBeenCalled();
 
     expect((await sendMessage(false, "account", [{ type: `tool-${taskDraftToolName}`, output }])).status).toBe(200);
     const { messages } = mocks.streamText.mock.calls[1]![0];
@@ -394,7 +389,7 @@ describe("assistant task context", () => {
 
   it("rejects a chat left open under a different account before reading or sending data", async () => {
     expect((await sendMessage(true, "previous-account")).status).toBe(403);
-    expect(mocks.listTasksPage).not.toHaveBeenCalled();
+    expect(mocks.listPlanningTasks).not.toHaveBeenCalled();
     expect(mocks.streamText).not.toHaveBeenCalled();
   });
 });

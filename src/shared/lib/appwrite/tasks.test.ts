@@ -25,6 +25,7 @@ vi.mock("@/shared/lib/appwrite/request", () => ({
 import {
   buildTaskPageQueries,
   buildTaskSearchText,
+  listPlanningTasks,
   listTasksByDueRange,
   listTasksForDashboard,
   updateTask,
@@ -45,6 +46,62 @@ const syncRow = (id: string, deletedAt?: string) => ({
   priority: "medium",
   deletedAt,
 });
+describe("助手任务查询", () => {
+  beforeEach(() => mocks.appwriteFetch.mockReset());
+  it("只查询一次排期字段，并排除已完成或已删除的记录", async () => {
+    mocks.appwriteFetch.mockResolvedValue({
+      rows: [
+        {
+          ...syncRow("review"),
+          dueDate: "2026-12-30T00:00:00Z",
+          plannedDate: "2026-12-29T00:00:00Z",
+          description: "不应读取的字段",
+          evolutionJson: "不应解析的历史",
+        },
+      ],
+      total: 32,
+    });
+    expect(await listPlanningTasks("secret", { activeOnly: true, limit: 30, offset: 0 })).toEqual({
+      tasks: [
+        {
+          id: "review",
+          title: "任务",
+          status: "todo",
+          priority: "medium",
+          dueDate: "2026-12-30",
+          plannedDate: "2026-12-29",
+        },
+      ],
+      total: 32,
+    });
+    expect(mocks.appwriteFetch).toHaveBeenCalledOnce();
+    const [{ sessionSecret, searchParams }] = mocks.appwriteFetch.mock.calls[0];
+    expect(sessionSecret).toBe("secret");
+    expect(searchParams.queries).toEqual(
+      expect.arrayContaining([
+        '{"method":"isNull","attribute":"deletedAt"}',
+        '{"method":"notEqual","attribute":"status","values":["done"]}',
+        '{"method":"orderAsc","attribute":"dueDate"}',
+        '{"method":"limit","values":[30]}',
+      ]),
+    );
+    expect(JSON.parse(searchParams.queries[0])).toEqual({
+      method: "select",
+      values: ["$id", "title", "taskName", "status", "priority", "dueDate", "plannedDate"],
+    });
+  });
+
+  it("任务选择器按标题子串搜索并稳定分页", async () => {
+    mocks.appwriteFetch.mockResolvedValue({ rows: [], total: 0 });
+    await listPlanningTasks("secret", { activeOnly: false, search: "周报", offset: 12, limit: 12 });
+    const { queries } = mocks.appwriteFetch.mock.calls[0][0].searchParams;
+    expect(queries).toContain('{"method":"contains","attribute":"title","values":["周报"]}');
+    expect(queries).toContain('{"method":"orderDesc","attribute":"$updatedAt"}');
+    expect(queries).toContain('{"method":"orderAsc","attribute":"$id"}');
+    expect(queries).toContain('{"method":"offset","values":[12]}');
+  });
+});
+
 describe("同步删除和完整分页", () => {
   beforeEach(() => mocks.appwriteFetch.mockReset());
   it("普通列表跨游标读取全部页，且每页隐藏软删除记录", async () => {

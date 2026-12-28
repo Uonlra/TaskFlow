@@ -1,7 +1,10 @@
+import { originalThreadId } from "./session-snapshot";
+
 type ComposerValue = "draft" | "failed-message";
 
-export function assistantComposerStorage(accountId: string) {
-  const prefix = `taskflow.assistant-composer.v1.${encodeURIComponent(accountId)}.`;
+export function assistantComposerStorage(accountId: string, threadId = originalThreadId) {
+  const scope = threadId === originalThreadId ? "" : `${threadId}.`;
+  const prefix = `taskflow.assistant-composer.v1.${encodeURIComponent(accountId)}.${scope}`;
   return {
     read(value: ComposerValue) {
       try {

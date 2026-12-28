@@ -9,6 +9,9 @@ export type FocusedAssistantTask = {
   branches: { id: string; title: string }[];
 };
 
+export type PlanningTask = Pick<Task, "id" | "title" | "status" | "priority" | "dueDate" | "plannedDate">;
+export const taskContextLimit = 30;
+
 export const focusedTaskQuery = "task";
 export const focusedTaskIdSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,35}$/);
 
