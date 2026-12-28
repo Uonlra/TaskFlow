@@ -129,17 +129,17 @@ export function sortTasks(tasks: Task[], sort: TaskSort) {
   const nextTasks = [...tasks];
 
   nextTasks.sort((left, right) => {
+    const tie = left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
     if (sort === "created_asc") {
-      const createdDiff = compareDateAsc(left.createdAt, right.createdAt);
-      return createdDiff || left.id.localeCompare(right.id);
+      return compareDateAsc(left.createdAt, right.createdAt) || tie;
     }
 
     if (sort === "created_desc") {
-      return compareDateDesc(left.createdAt, right.createdAt);
+      return compareDateDesc(left.createdAt, right.createdAt) || tie;
     }
 
     if (sort === "updated_desc") {
-      return compareDateDesc(left.updatedAt ?? left.createdAt, right.updatedAt ?? right.createdAt);
+      return compareDateDesc(left.updatedAt ?? left.createdAt, right.updatedAt ?? right.createdAt) || tie;
     }
 
     if (sort === "priority_desc") {
@@ -149,19 +149,20 @@ export function sortTasks(tasks: Task[], sort: TaskSort) {
         return priorityDiff;
       }
 
-      return compareDateDesc(left.createdAt, right.createdAt);
+      return compareDateDesc(left.createdAt, right.createdAt) || tie;
     }
 
-    const dueDiff = getTaskDueMeta(left).sortWeight - getTaskDueMeta(right).sortWeight;
-
-    if (dueDiff !== 0) {
-      return dueDiff;
-    }
-
-    return compareDateDesc(left.createdAt, right.createdAt);
+    const leftDue = sortDeadline(left);
+    const rightDue = sortDeadline(right);
+    if (leftDue !== rightDue) return leftDue < rightDue ? -1 : 1;
+    return compareDateDesc(left.createdAt, right.createdAt) || tie;
   });
 
   return nextTasks;
+}
+
+function sortDeadline(task: Task) {
+  return (task.status !== "done" && task.dueDate?.slice(0, 10)) || "\uffff";
 }
 
 function compareDateDesc(left: string, right: string) {

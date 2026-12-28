@@ -383,6 +383,10 @@ test("采纳回溯同时展示来源与目标，减少动态效果时保留路�
   await expect(graph.getByRole("combobox", { name: "突出分支" })).toHaveValue("a");
   await graph.getByRole("button", { name: "聚焦Markdown 方案" }).click();
   await graph.locator('[data-event-node="m1"] .task-tree-node-hit').click();
+  const provenance = graph.getByRole("group", { name: "来源结论" });
+  await expect(provenance).toContainText("Markdown 方案");
+  await expect(provenance).toContainText("目录与链接验证有效");
+  await expect(provenance).not.toContainText("继续验证目录层级");
   await expect(graph.locator("[data-traced]")).toHaveAttribute("data-target-event", "m1");
   await expect
     .poll(() =>
@@ -398,7 +402,10 @@ test("采纳回溯同时展示来源与目标，减少动态效果时保留路�
     .toBe(true);
   await expect(graph.locator(".task-tree-trace")).toHaveCSS("animation-name", "task-tree-flow");
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await graph.getByRole("button", { name: "定位来源结论" }).click();
+  await provenance.getByRole("button", { name: "定位来源结论" }).click();
+  const source = graph.getByRole("button", { name: /提交结论 Markdown 方案.*目录与链接验证有效/ });
+  await expect(source).toBeFocused();
+  await expect(source).toHaveAttribute("aria-expanded", "true");
   await expect(graph.locator(".task-tree-trace")).toHaveCSS("animation-name", "none");
   await expect(graph.locator("[data-traced]")).toHaveAttribute("data-source-event", "ra");
   await graph.getByRole("button", { name: "返回采纳记录" }).click();

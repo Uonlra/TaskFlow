@@ -234,9 +234,10 @@ describe("pullDesktopSyncRecords", () => {
     await expect(pullDesktopSyncRecords(null, "alice")).rejects.toThrow("账户");
   });
   it("读取所有页并保留删除记录", async () => {
-    mocks.requestJson
-      .mockResolvedValueOnce({ tasks: [task], nextCursor: "page 2" })
-      .mockResolvedValueOnce({ tasks: [{ ...task, deletedAt: "2026-11-05T00:00:00Z" }], nextCursor: null });
+    mocks.requestJson.mockResolvedValueOnce({ tasks: [task], nextCursor: "page 2" }).mockResolvedValueOnce({
+      tasks: [{ ...task, id: "another", deletedAt: "2026-11-05T00:00:00Z" }],
+      nextCursor: null,
+    });
     const { tasks: records } = await pullDesktopSyncRecords();
     expect(records).toHaveLength(2);
     expect(records[1].deletedAt).toBeTruthy();

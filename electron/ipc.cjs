@@ -14,6 +14,7 @@ const { getWorkspace, connectWorkspace, pauseWorkspace } = require("./workspace.
 const {
   acknowledgeSyncOperations,
   createLocalTask,
+  restoreLocalTaskBackups,
   executeLocalTaskEvolution,
   transferLocalTaskBranch,
   settleSyncOperations,
@@ -23,6 +24,8 @@ const {
   listLocalTasks,
   recordSyncOperationFailures,
   readSyncCheckpoint,
+  readSyncDownloadIssues,
+  applySyncDownload,
   upsertLocalTasks,
   updateLocalTask,
   updateLocalTaskStatus,
@@ -76,6 +79,8 @@ function getActiveDatabase(input) {
 function registerIpcHandlers({ updates } = {}) {
   for (const [name, handler] of [
     ["checkpoint", (database, input) => readSyncCheckpoint(database, input.accountId)],
+    ["download-issues", readSyncDownloadIssues],
+    ["apply-download", applySyncDownload],
     ["history", readSyncHistory],
     ["restore-history", restoreSyncHistory],
     ["conflicts", (database, input) => readSyncConflicts(database, input.accountId)],
@@ -157,6 +162,11 @@ function registerIpcHandlers({ updates } = {}) {
   ipcMain.handle("taskflow:local-tasks:create", (event, input) => {
     assertTrustedSender(event);
     return createLocalTask(getActiveDatabase(input), input?.accountId, input?.task);
+  });
+
+  ipcMain.handle("taskflow:local-tasks:restore-backups", (event, input) => {
+    assertTrustedSender(event);
+    return restoreLocalTaskBackups(getActiveDatabase(input), input?.accountId, input?.tasks);
   });
 
   ipcMain.handle("taskflow:local-tasks:update", (event, input) => {

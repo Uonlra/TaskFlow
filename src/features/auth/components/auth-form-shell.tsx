@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 type AuthFormShellProps = {
   title: string;
-  description: string;
+  description: ReactNode;
   footer: ReactNode;
   children: ReactNode;
 };

@@ -2,7 +2,11 @@ import { build } from "esbuild";
 import { fileURLToPath } from "node:url";
 
 await build({
-  entryPoints: [fileURLToPath(new URL("../src/features/tasks/domain/task-evolution-storage.ts", import.meta.url))],
+  stdin: {
+    contents: `export * from "./domain/task-evolution-storage";
+      export { parseTaskBackupRecords, sameTaskBackupContent, createTaskRestoreSummary } from "./utils/task-backup";`,
+    resolveDir: fileURLToPath(new URL("../src/features/tasks/", import.meta.url)),
+  },
   outfile: fileURLToPath(new URL("../electron/generated/task-evolution.cjs", import.meta.url)),
   bundle: true,
   platform: "node",

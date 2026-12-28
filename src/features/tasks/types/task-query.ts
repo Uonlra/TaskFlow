@@ -4,6 +4,11 @@ export type TaskRequestOptions = {
   signal?: AbortSignal;
 };
 
+export type TaskPageRequestOptions = TaskRequestOptions & {
+  asOf?: string;
+  pageSize?: number;
+};
+
 export type TaskCreateOptions = TaskRequestOptions & {
   confirmation?: { idempotencyKey: string; accountId: string };
 };

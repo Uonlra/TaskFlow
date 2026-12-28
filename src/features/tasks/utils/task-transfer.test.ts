@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { createTaskExportPayload, parseTaskImportPayload } from "@/features/tasks/utils/task-transfer";
+import {
+  createTaskExportPayload,
+  parseTaskImportPayload,
+  parseTaskRestorePayload,
+} from "@/features/tasks/utils/task-transfer";
 import type { Task } from "@/features/tasks/types/task.types";
 import { executeTaskEvolution, restoreTaskEvolution } from "@/features/tasks/domain/task-evolution-storage";
 
@@ -19,35 +23,43 @@ const tasks: Task[] = [
 ];
 
 describe("task transfer", () => {
-  it("新版备份保留演进记录，恢复时关联新任务，篡改历史的文件无法导入", () => {
+  it("还原保留演进记录的任务标识，导入副本可重绑定到新任务", () => {
     const task = executeTaskEvolution(
       tasks[0],
       { operationId: "b", expectedRevision: 0, action: { type: "create_branch", title: "A", question: "有效吗？" } },
       "2026-11-10T00:00:00.000Z",
     );
     const payload = createTaskExportPayload([task]);
-    expect(payload.version).toBe(2);
-    const restored = parseTaskImportPayload(JSON.parse(JSON.stringify(payload)))[0];
-    expect(restoreTaskEvolution(restored.evolution, "new").events[1]).toEqual(task.evolution!.events[1]);
-    restored.evolution!.goal.objective = "伪造目标";
-    expect(() => parseTaskImportPayload({ ...payload, tasks: [restored] })).toThrow("不一致");
+    const [restored] = parseTaskRestorePayload(payload);
+    const [copy] = parseTaskImportPayload(payload);
+    expect(restored.evolution).toEqual(task.evolution);
+    expect(restoreTaskEvolution(copy.evolution, "new").events[1]).toEqual(task.evolution!.events[1]);
+    const corrupt = structuredClone(payload);
+    corrupt.tasks[0].evolution!.goal.objective = "伪造目标";
+    expect(() => parseTaskRestorePayload(corrupt)).toThrow("不一致");
   });
-  it("导出可移植的任务字段，并能重新导入", () => {
-    const payload = createTaskExportPayload(tasks);
-
-    expect(payload).toMatchObject({
-      format: "taskflow-task-export",
-      version: 1,
-      tasks: [
-        {
-          title: "整理任务备份",
-          tags: "工作, 重要",
-          dueDate: "2026-08-20",
-        },
-      ],
-    });
-    expect(payload.tasks[0]).not.toHaveProperty("id");
-    expect(parseTaskImportPayload(JSON.parse(JSON.stringify(payload)))).toEqual(payload.tasks);
+  it("序列化备份保留原 ID、创建和完成时间，导入副本只提取表单字段", () => {
+    const done: Task = { ...tasks[0], status: "done", completedAt: "2026-08-18T09:00:00.123+08:00" };
+    const payload = JSON.parse(JSON.stringify(createTaskExportPayload([done])));
+    expect(payload).toMatchObject({ format: "taskflow-task-export", version: 3 });
+    const { updatedAt, ...original } = done;
+    expect(parseTaskRestorePayload(payload)).toEqual([original]);
+    expect(parseTaskImportPayload(payload)).toEqual([
+      {
+        title: done.title,
+        description: done.description,
+        status: done.status,
+        priority: done.priority,
+        tags: "工作, 重要",
+        dueDate: done.dueDate,
+      },
+    ]);
+    expect(() => parseTaskRestorePayload({ ...payload, tasks: [payload.tasks[0], payload.tasks[0]] })).toThrow(
+      "重复的任务 ID",
+    );
+    expect(() =>
+      parseTaskRestorePayload({ ...payload, tasks: [{ ...payload.tasks[0], createdAt: "broken" }] }),
+    ).toThrow("时间");
   });
 
   it("仍能导入旧版列表页生成的任务备份", () => {
@@ -59,7 +71,13 @@ describe("task transfer", () => {
         tasks,
       }),
     );
-    expect(parseTaskImportPayload(legacy)).toEqual(createTaskExportPayload(tasks).tasks);
+    expect(parseTaskImportPayload(legacy)).toEqual(parseTaskImportPayload(createTaskExportPayload(tasks)));
+    expect(() => parseTaskRestorePayload(legacy)).toThrow("导入副本");
+    for (const version of [1, 2]) {
+      const payload = { ...createTaskExportPayload(tasks), version, tasks: parseTaskImportPayload(legacy) };
+      expect(parseTaskImportPayload(payload)).toEqual(parseTaskImportPayload(legacy));
+      expect(() => parseTaskRestorePayload(payload)).toThrow("导入副本");
+    }
   });
 
   it("旧版手机设置导出的原始任务可恢复标签、计划日期和演进历史", () => {
@@ -73,7 +91,15 @@ describe("task transfer", () => {
       "2026-11-10T00:00:00.000Z",
     );
     const backup = { exportedAt: "2026-11-11T00:00:00.000Z", tasks: [task] };
-    expect(parseTaskImportPayload(JSON.parse(JSON.stringify(backup)))).toEqual(createTaskExportPayload([task]).tasks);
+    expect(parseTaskImportPayload(JSON.parse(JSON.stringify(backup)))).toEqual(
+      parseTaskImportPayload(createTaskExportPayload([task])),
+    );
+    expect(parseTaskRestorePayload(backup)[0]).toMatchObject({
+      id: task.id,
+      createdAt: task.createdAt,
+      evolution: task.evolution,
+    });
+    expect(parseTaskRestorePayload(backup)[0].completedAt).toBeUndefined();
     expect(() => parseTaskImportPayload({ ...backup, version: 99 })).toThrow("TaskFlow");
     expect(() => parseTaskImportPayload({ ...backup, tasks: [{ ...task, id: "another-task" }] })).toThrow("不匹配");
   });

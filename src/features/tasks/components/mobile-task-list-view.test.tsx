@@ -123,7 +123,14 @@ describe("MobileTaskListView", () => {
 
     await user.click(screen.getByRole("button", { name: "全部" }));
     expect(onFiltersChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ status: "all", due: "", sort: "created_asc", query: "", tag: "", priority: "all" }),
+      expect.objectContaining({
+        status: "all",
+        due: "",
+        sort: "created_asc",
+        query: "旧搜索",
+        tag: "",
+        priority: "all",
+      }),
     );
   });
 
@@ -143,7 +150,7 @@ describe("MobileTaskListView", () => {
     await user.keyboard("{Enter}");
 
     expect(onFiltersChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ status: "active", due: "near", query: "" }),
+      expect.objectContaining({ status: "active", due: "near", query: "task" }),
     );
   });
 

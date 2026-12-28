@@ -25,6 +25,7 @@ function TaskDetailPageContent({ fallbackId }: { fallbackId: string }) {
   return (
     <TaskDetailClient
       id={id}
+      returnQuery={searchParams.get("from")}
       initiallyEditing={searchParams.get("edit") === "true"}
       evolutionTarget={parseTaskEvolutionTarget(searchParams)}
     />

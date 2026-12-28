@@ -247,6 +247,16 @@ describe("collapsed and paged graph projection", () => {
     expect(projectEvolutionGraph(graph, expanded, 30).width).toBe(view.width);
   });
 
+  it("checks gaps in the original row range after scrolling the graph", () => {
+    const graph = buildEvolutionGraph(graphFixture());
+    const rows = buildEvolutionGraphRows(graph, false, new Set());
+    const first = rows.findIndex((row) => row.id === "m2");
+    const view = projectEvolutionGraph(graph, rows, 10, 60, EVOLUTION_ROW_HEIGHT, -12, first);
+    // Both merges start at ra. Only the second one crosses the collapsed mainline note.
+    expect(view.paths.find(({ edge }) => edge.id === "merge:m1")?.continuation).toBe(false);
+    expect(view.paths.find(({ edge }) => edge.id === "merge:m2")?.continuation).toBe(true);
+  });
+
   it("clips old endpoints with a continuation rather than fabricating visible origins", () => {
     const graph = buildEvolutionGraph(graphFixture());
     const rows = buildEvolutionGraphRows(graph, true, new Set());

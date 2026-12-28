@@ -264,8 +264,11 @@ export function projectEvolutionGraph(
   const height = rows.length * rowHeight;
   const width = topology.laneCount * laneWidth;
   const position = new Map<string, { index: number; hidden: boolean }>();
+  // Prefix counts use absolute row indices, while path coordinates are relative to the viewport.
+  const gapCounts = [0];
   allRows.forEach((row, absoluteIndex) => {
     const index = absoluteIndex - firstRow;
+    gapCounts.push(gapCounts[absoluteIndex] + Number(row.type === "gap"));
     if (row.type === "event") {
       position.set(row.id, { index, hidden: false });
       row.hiddenBefore?.forEach((id) => position.set(id, { index: index - 0.5, hidden: true }));
@@ -316,8 +319,6 @@ export function projectEvolutionGraph(
       points.push([mergeX, sourceY - bend], [mergeX, targetY + bend]);
     }
     points.push([targetX, targetY]);
-    const start = Math.max(0, (target?.index ?? 0) + firstRow);
-    const end = Math.min(firstRow + rows.length, source.index + firstRow + 1);
     paths.push({
       edge,
       d: curve(points) ?? "",
@@ -325,7 +326,9 @@ export function projectEvolutionGraph(
         source.index >= rows.length ||
         !target ||
         target.index < 0 ||
-        allRows.slice(start, end).some((row) => row.type === "gap"),
+        source.hidden ||
+        target.hidden ||
+        gapCounts[firstRow + source.index + 1] > gapCounts[firstRow + target.index],
       openTip: !target && edge.branchId && targetY >= 0 ? { x: targetX, y: targetY } : undefined,
     });
   }

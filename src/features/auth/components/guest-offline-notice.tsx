@@ -3,11 +3,12 @@
 import { CloudOff, LogIn } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Suspense } from "react";
 
+import { WorkspaceLoginLink } from "@/features/auth/components/auth-workspace-links";
 import { useAuth } from "@/features/auth/providers/auth-provider";
+import { isGuestWorkspaceRoute } from "@/features/auth/utils/get-auth-return-path";
 import { useDesktopRuntime } from "@/shared/hooks/use-desktop-runtime";
-
-const guestWorkspaceRoutes = ["/dashboard", "/tasks", "/calendar", "/stats"];
 
 export function GuestOfflineNotice() {
   const isDesktop = useDesktopRuntime();
@@ -17,8 +18,6 @@ export function GuestOfflineNotice() {
   if (isLoading || user || !isGuestWorkspaceRoute(pathname)) {
     return null;
   }
-
-  const loginHref = `/login?next=${encodeURIComponent(pathname)}`;
 
   return (
     <div className="guest-offline-notice" role="status" aria-label="访客数据保存状态">
@@ -35,16 +34,19 @@ export function GuestOfflineNotice() {
           </span>
         </p>
       </div>
-      <Link className="guest-offline-notice__action" href={isDesktop ? "/settings" : loginHref}>
-        <LogIn size={16} strokeWidth={1.8} aria-hidden="true" />
-        {isDesktop ? "云同步设置（可选）" : "登录并同步"}
-      </Link>
+      {isDesktop ? (
+        <Link className="guest-offline-notice__action" href="/settings">
+          <LogIn size={16} strokeWidth={1.8} aria-hidden="true" />
+          云同步设置（可选）
+        </Link>
+      ) : (
+        <Suspense>
+          <WorkspaceLoginLink className="guest-offline-notice__action">
+            <LogIn size={16} strokeWidth={1.8} aria-hidden="true" />
+            登录并同步
+          </WorkspaceLoginLink>
+        </Suspense>
+      )}
     </div>
-  );
-}
-
-function isGuestWorkspaceRoute(pathname: string) {
-  return guestWorkspaceRoutes.some(
-    (route) => pathname === route || (route === "/tasks" && pathname.startsWith(`${route}/`)),
   );
 }

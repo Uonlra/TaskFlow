@@ -3,11 +3,13 @@ import type { TaskEvolutionCommand } from "@/features/tasks/schemas/task-evoluti
 import type { Task } from "@/features/tasks/types/task.types";
 import type { TaskEditField } from "@/features/tasks/sync/task-sync-merge";
 import type { TaskBranchTransferResult } from "@/features/tasks/domain/task-evolution-storage";
+import type { TaskBackupRecord, TaskRestoreSummary } from "@/features/tasks/utils/task-backup";
 import type {
   TaskSyncConflict,
   TaskSyncFailureCode,
   TaskSyncResolution,
   ResolveTaskSyncConflict,
+  SyncDownloadIssue,
 } from "@/features/tasks/types/task-sync.types";
 
 export type DesktopLocalTasksBridge = {
@@ -21,6 +23,7 @@ export type DesktopLocalTasksBridge = {
   get(input: { accountId: string; taskId: string }): Promise<Task | null>;
   upsert(input: { accountId: string; tasks: Task[]; watermark?: string }): Promise<Task[]>;
   create(input: { accountId: string; task: TaskFormValues }): Promise<Task>;
+  restoreBackups?(input: { accountId: string; tasks: TaskBackupRecord[] }): Promise<TaskRestoreSummary>;
   update(input: { accountId: string; taskId: string; task: TaskFormValues }): Promise<Task>;
   updateStatus(input: { accountId: string; taskId: string; status: Task["status"] }): Promise<Task>;
   delete(input: { accountId: string; taskId: string }): Promise<void>;
@@ -34,6 +37,7 @@ export type DesktopSyncOperation = {
   payload: unknown;
   clientUpdatedAt: string;
   baseUpdatedAt?: string | null;
+  restoredFromBackup?: true;
   base?: Task;
   touchedFields?: TaskEditField[];
   attempts: number;
@@ -42,19 +46,23 @@ export type DesktopSyncOperation = {
 };
 
 export type SyncHistoryEntry = { id: number; source: "local" | "cloud"; savedAt: string; task: Task };
+export type DesktopSyncAcknowledgement = { operationId: string; submitted?: Task; restoredFromBackup?: true };
 export type DesktopSyncQueueBridge = {
   checkpoint?(input: { accountId: string }): Promise<string | null>;
+  downloadIssues?(input: { accountId: string }): Promise<SyncDownloadIssue[]>;
+  applyDownload?(input: {
+    accountId: string;
+    tasks: Task[];
+    watermark?: string;
+    issues: SyncDownloadIssue[];
+  }): Promise<number>;
   history?(input: { accountId: string }): Promise<SyncHistoryEntry[]>;
   restoreHistory?(input: { accountId: string; id: number }): Promise<Task>;
   conflicts?(input: { accountId: string }): Promise<TaskSyncConflict[]>;
   refreshConflict?(input: { accountId: string; taskId: string; operationId: string; remote: Task }): Promise<void>;
   resolution?(input: { accountId: string; resolutionId: string }): Promise<TaskSyncResolution | null>;
   resolve?(input: ResolveTaskSyncConflict): Promise<TaskSyncResolution>;
-  settle?(input: {
-    accountId: string;
-    operations: Array<{ operationId: string; submitted?: Task }>;
-    tasks: Task[];
-  }): Promise<Task[]>;
+  settle?(input: { accountId: string; operations: DesktopSyncAcknowledgement[]; tasks: Task[] }): Promise<Task[]>;
   list(input: { accountId: string; limit?: number }): Promise<DesktopSyncOperation[]>;
   acknowledge(input: { accountId: string; operations: Array<{ operationId: string }> }): Promise<void>;
   fail(input: {

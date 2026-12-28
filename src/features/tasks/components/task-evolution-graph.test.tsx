@@ -270,16 +270,21 @@ describe("TaskEvolutionGraph", () => {
     const inspector = screen.getByRole("region", { name: "节点详情" });
     expect(inspector).toHaveTextContent("目录组织");
     expect(inspector).not.toHaveTextContent("双向链接");
+    const provenance = within(inspector).getByRole("group", { name: "来源结论" });
+    expect(provenance).toHaveTextContent("Markdown 方案");
+    expect(provenance).toHaveTextContent("目录与链接验证有效");
+    expect(provenance).not.toHaveTextContent("继续验证目录层级");
     await user.click(within(inspector).getByRole("button", { name: "查看来源分支" }));
     expect(selectBranch).toHaveBeenCalledWith("a");
     await user.click(within(inspector).getByRole("button", { name: "撤回此次采纳" }));
     expect(withdraw).toHaveBeenCalledWith("m1");
     const edge = container.querySelector('path[data-edge-kind="merge"][data-target-event="m1"]');
     expect(edge).toHaveAttribute("data-source-event", "ra");
-    await user.click(within(inspector).getByRole("button", { name: "定位来源结论" }));
-    await waitFor(() =>
-      expect(screen.getByRole("region", { name: "节点详情" })).toHaveTextContent("目录与链接验证有效"),
-    );
+    await user.click(within(provenance).getByRole("button", { name: "定位来源结论" }));
+    const source = screen.getByRole("button", { name: /提交结论 Markdown 方案.*目录与链接验证有效/ });
+    await waitFor(() => expect(source).toHaveFocus());
+    expect(source).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("region", { name: "节点详情" })).toHaveTextContent("目录与链接验证有效");
   });
 
   it("expands a folded interval without adding fake merge nodes", async () => {

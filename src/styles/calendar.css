@@ -14,12 +14,12 @@
 
 .calendar-shell {
   display: grid;
-  gap: 18px;
+  gap: var(--visual-panel-gap);
 }
 
 .calendar-panel {
-  border-radius: 8px;
-  background: #ffffff;
+  border-radius: var(--visual-panel-radius);
+  background: var(--surface-strong);
 }
 
 .calendar-toolbar {
@@ -120,19 +120,19 @@
 
 .calendar-attention__item--overdue:hover,
 .calendar-attention__item--overdue:focus-visible {
-  color: var(--danger);
+  color: var(--visual-urgent);
 }
 
 .calendar-attention__dot {
-  width: 7px;
-  height: 7px;
-  flex: 0 0 7px;
+  width: var(--visual-marker-size);
+  height: var(--visual-marker-size);
+  flex: 0 0 var(--visual-marker-size);
   border-radius: 999px;
-  background: var(--warning);
+  background: var(--visual-caution);
 }
 
 .calendar-attention__item--overdue .calendar-attention__dot {
-  background: var(--danger);
+  background: var(--visual-urgent);
 }
 
 .calendar-attention__item strong {
@@ -212,19 +212,19 @@
 }
 
 .calendar-toolbar__risk-label {
-  color: var(--danger);
+  color: var(--visual-urgent);
 }
 
 .calendar-toolbar__near-label {
-  color: var(--warning);
+  color: var(--visual-caution);
 }
 
 .calendar-toolbar.is-risk .calendar-toolbar__load-meter span {
-  background: var(--danger);
+  background: var(--visual-urgent);
 }
 
 .calendar-toolbar.is-near-due .calendar-toolbar__load-meter span {
-  background: var(--warning);
+  background: var(--visual-caution);
 }
 
 @keyframes calendar-toolbar-enter {
@@ -339,8 +339,8 @@
 .calendar-panel {
   min-width: 0;
   display: grid;
-  gap: 16px;
-  padding: 20px;
+  gap: var(--visual-panel-gap);
+  padding: var(--visual-panel-padding);
 }
 
 .calendar-panel__head {
@@ -358,8 +358,8 @@
 .calendar-panel__head h2 {
   margin: 4px 0 0;
   color: var(--foreground);
-  font-size: 18px;
-  font-weight: 500;
+  font-size: var(--visual-heading-size);
+  font-weight: var(--visual-heading-weight);
   line-height: 1.2;
 }
 
@@ -517,27 +517,23 @@
 }
 
 .calendar-status-dot {
-  width: 7px;
-  height: 7px;
-  flex: 0 0 7px;
+  width: var(--visual-marker-size);
+  height: var(--visual-marker-size);
+  flex: 0 0 var(--visual-marker-size);
   border-radius: 999px;
-  background: var(--muted);
+  background: var(--visual-pending);
 }
 
 .calendar-status-dot--done {
-  background: var(--success);
+  background: var(--visual-completed);
 }
 
 .calendar-status-dot--in_progress {
-  background: var(--warning);
-}
-
-.calendar-status-dot--todo {
-  background: var(--muted-strong);
+  background: var(--visual-active);
 }
 
 .calendar-status-dot--overdue {
-  background: var(--danger);
+  background: var(--visual-urgent);
   box-shadow: 0 0 0 2px var(--danger-soft);
 }
 
@@ -548,15 +544,15 @@
 }
 
 .calendar-task-row--high > span {
-  background: var(--danger);
+  background: var(--visual-urgent);
 }
 
 .calendar-task-row--medium > span {
-  background: var(--warning);
+  background: var(--visual-caution);
 }
 
 .calendar-task-row--low > span {
-  background: var(--primary);
+  background: var(--visual-pending);
 }
 
 .calendar-task-row strong {
@@ -882,7 +878,6 @@
 }
 
 html[data-theme="dark"] .calendar-attention,
-html[data-theme="dark"] .calendar-panel,
 html[data-theme="dark"] .calendar-task-row {
   border-color: var(--border);
   background: var(--surface-strong);
@@ -934,8 +929,8 @@ html[data-theme="dark"] .calendar-attention__item strong {
 .calendar-day-agenda__head h2 {
   margin: 0;
   color: var(--foreground);
-  font-size: 18px;
-  font-weight: 650;
+  font-size: var(--visual-heading-size);
+  font-weight: var(--visual-heading-weight);
   line-height: 1.3;
 }
 
@@ -1025,6 +1020,16 @@ html[data-theme="dark"] .calendar-attention__item strong {
   font-size: 13px;
 }
 
+.calendar-day-agenda__actions .tesla-action--secondary {
+  border: 1px solid var(--border);
+  background: var(--surface-strong);
+}
+
+.calendar-day-agenda__actions .tesla-action--secondary:is(:hover, :focus-visible) {
+  border-color: var(--border-strong);
+  background: var(--surface-soft);
+}
+
 .calendar-day-agenda__actions a:hover {
   color: var(--primary);
 }
@@ -1046,12 +1051,12 @@ html[data-theme="dark"] .calendar-attention__item strong {
   container-type: inline-size;
   width: 100%;
   min-width: 0;
-  gap: 16px;
+  gap: var(--visual-panel-gap);
 }
 .calendar-plan-toolbar {
-  padding: 12px 16px;
+  padding: 12px var(--visual-panel-padding);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--visual-panel-radius);
   background: var(--surface-strong);
 }
 .calendar-plan-toolbar .page-toolbar__row,
@@ -1159,11 +1164,12 @@ html[data-theme="dark"] .calendar-attention__item strong {
 }
 .calendar-week header,
 .calendar-picker header {
-  padding: 14px 16px;
+  padding: 12px var(--visual-panel-padding);
 }
 .calendar-planner h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--visual-heading-size);
+  font-weight: var(--visual-heading-weight);
   color: var(--foreground);
   line-height: 1.35;
 }
@@ -1207,8 +1213,8 @@ html[data-theme="dark"] .calendar-attention__item strong {
 }
 .calendar-week-date[aria-pressed="true"],
 .calendar-reminder-range [aria-pressed="true"] {
-  background: var(--primary-soft);
-  color: var(--primary);
+  background: var(--primary-surface);
+  color: var(--visual-active);
 }
 .calendar-week-slot {
   min-width: 0;
@@ -1230,14 +1236,14 @@ html[data-theme="dark"] .calendar-attention__item strong {
   text-align: left;
   overflow-wrap: anywhere;
   border: 0;
-  border-inline-start: 3px solid var(--primary);
+  border-inline-start: 3px solid var(--visual-active);
   border-radius: 3px;
   background: var(--primary-surface);
   color: var(--foreground);
 }
 .calendar-week-task.is-due {
-  border-color: var(--warning);
-  background: color-mix(in srgb, var(--warning) 10%, var(--surface-strong));
+  border-color: var(--visual-caution);
+  background: var(--warning-soft);
 }
 .calendar-week-task:hover {
   filter: brightness(0.95);
@@ -1255,7 +1261,7 @@ html[data-theme="dark"] .calendar-attention__item strong {
   border: 0;
   background: transparent;
   text-align: left;
-  color: var(--primary);
+  color: var(--visual-active);
   padding: 5px;
 }
 .calendar-week-free {
@@ -1268,13 +1274,13 @@ html[data-theme="dark"] .calendar-attention__item strong {
   display: grid;
   grid-template-columns: minmax(0, 1.55fr) minmax(240px, 1fr);
   grid-template-areas: "agenda month";
-  gap: 14px;
+  gap: var(--visual-panel-gap);
   align-items: stretch;
 }
 .calendar-picker {
   grid-area: month;
   display: block;
-  padding: 12px;
+  padding: var(--visual-panel-padding);
 }
 .calendar-picker header {
   padding: 0 0 10px;
@@ -1305,8 +1311,8 @@ html[data-theme="dark"] .calendar-attention__item strong {
   box-shadow: inset 0 0 0 1px var(--primary);
 }
 .calendar-picker-grid button[aria-pressed="true"] {
-  background: var(--primary);
-  color: var(--primary-foreground);
+  background: var(--primary-surface);
+  color: var(--visual-active);
 }
 .calendar-picker-grid button span {
   display: flex;
@@ -1317,14 +1323,11 @@ html[data-theme="dark"] .calendar-attention__item strong {
   width: 5px;
   height: 5px;
   border-radius: 2px;
-  background: var(--primary);
+  background: var(--visual-active);
 }
 .calendar-picker-grid i.is-due {
-  background: var(--warning);
+  background: var(--visual-caution);
   clip-path: polygon(0 0, 100% 0, 70% 45%, 100% 75%, 26% 75%, 26% 100%, 0 100%);
-}
-.calendar-picker-grid button[aria-pressed="true"] i {
-  background: currentColor;
 }
 .calendar-planner .calendar-day-agenda {
   grid-area: agenda;
@@ -1342,7 +1345,9 @@ html[data-theme="dark"] .calendar-attention__item strong {
   scrollbar-gutter: stable;
 }
 .calendar-reminders {
-  padding: 12px 16px;
+  padding: 12px var(--visual-panel-padding);
+  border-radius: var(--visual-panel-radius);
+  background: var(--surface-strong);
 }
 .calendar-reminders summary {
   cursor: pointer;
@@ -1418,7 +1423,7 @@ html[data-theme="dark"] .calendar-attention__item strong {
   }
   .calendar-planner .calendar-day-agenda {
     block-size: 22rem;
-    padding: 14px;
+    padding: var(--visual-panel-padding);
   }
   .calendar-week-day {
     grid-template-columns: 64px minmax(0, 1fr);

@@ -1,5 +1,10 @@
 import "server-only";
 import { sameTaskContent } from "@/features/tasks/sync/task-sync-merge";
+import {
+  sameTaskBackupContent,
+  type TaskBackupRecord,
+  type TaskRestoreStatus,
+} from "@/features/tasks/utils/task-backup";
 import { TaskEvolutionError } from "@/features/tasks/domain/task-evolution";
 import {
   assertOrdinaryTaskEdit,
@@ -25,17 +30,18 @@ import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
 import type { Task } from "@/features/tasks/types/task.types";
 import type { TaskFilters } from "@/features/tasks/types/task-filters";
 import type { DashboardAnalyticsRange } from "@/features/tasks/utils/task-analytics";
+import { addTaskDays, formatTaskDateParam, startOfTaskDay } from "@/features/tasks/utils/task-date-filters";
+import { TASK_PRIORITIES } from "@/features/tasks/types/task-values";
 import {
-  addTaskDays,
-  formatTaskDateParam,
-  getTaskWeekStart,
-  parseTaskDateParam,
-  startOfTaskDay,
-} from "@/features/tasks/utils/task-date-filters";
-import { TASK_DUE_FILTERS, DASHBOARD_RANGE_VALUES } from "@/shared/lib/constants/query-params";
-import {
+  DEFAULT_TASK_FILTERS,
   DEFAULT_TASK_PAGE_SIZE,
-  MAX_TASK_PAGE_SIZE,
+  buildTaskListConditions,
+  filterTaskList,
+  getTaskListDay,
+  getTaskPageBounds,
+  normalizeTaskPageSize,
+  taskListTextMatcher,
+  type TaskListCondition,
   type TaskPageResult,
 } from "@/features/tasks/utils/task-list-query";
 import { appwriteDatabaseId, appwriteTasksTableId, hasAppwriteDatabaseEnv } from "@/shared/lib/appwrite/env";
@@ -44,8 +50,11 @@ import { appwriteFetch } from "@/shared/lib/appwrite/request";
 import {
   appwriteRowsListSchema,
   appwriteTaskRowSchema,
+  appwriteTaskSearchRowSchema,
+  appwriteTaskSummaryRowSchema,
   type AppwriteRowsList,
   type AppwriteTaskRow,
+  type AppwriteTaskSummaryRow,
 } from "@/shared/lib/appwrite/schemas/task-row.schema";
 
 const CALENDAR_QUERY_LIMIT = 5000;
@@ -103,6 +112,36 @@ export async function listSyncTasksPage(
   );
   const rows = payload.rows;
   return { tasks: rows.map(mapTaskRow), nextCursor: rows.length === 100 ? rows.at(-1)!.$id : null };
+}
+
+// Bound the number of full Appwrite snapshots read at once. The sync API further
+// limits its own response by bytes and resumes from the last row it actually sent.
+const SYNC_ROW_WINDOW = 24;
+const syncRowsSchema = z.object({ rows: z.array(z.object({ $id: z.string().min(1) }).passthrough()) });
+
+export async function readSyncTaskRows(sessionSecret: string, request: NextRequest, cursor?: string, since?: string) {
+  const { rows } = await appwriteTaskRequest(
+    "",
+    {
+      sessionSecret,
+      request,
+      includeDeleted: true,
+      searchParams: {
+        queries: [
+          queryOrderAsc("$id"),
+          ...(since ? [queryGreaterThanEqual("$updatedAt", since)] : []),
+          queryLimit(SYNC_ROW_WINDOW),
+          ...(cursor ? [buildQuery("cursorAfter", undefined, cursor)] : []),
+        ],
+      },
+    },
+    syncRowsSchema,
+  );
+  return { rows, hasMore: rows.length === SYNC_ROW_WINDOW };
+}
+
+export async function readSyncTaskRow(sessionSecret: string, request: NextRequest, taskId: string): Promise<unknown> {
+  return appwriteTaskRequest("/" + encodeURIComponent(taskId), { sessionSecret, request, includeDeleted: true });
 }
 
 const DASHBOARD_QUERY_LIMIT = 5000;
@@ -237,80 +276,86 @@ function buildDashboardPaceQueries() {
   ];
 }
 
-/**
- * Returns a page directly from Appwrite. Filters that depend on array search,
- * derived risk rules, or custom priority ranking are intentionally handled by
- * the legacy in-memory path so their existing semantics remain unchanged.
- */
+const TASK_SEARCH_FIELDS = Object.keys(appwriteTaskSearchRowSchema.shape);
+const TASK_PAGE_FIELDS = Object.keys(appwriteTaskSummaryRowSchema.shape);
+const TASK_SEARCH_BATCH = 50;
+const DIRECT_TASK_OFFSET_LIMIT = 10_000;
+const taskIdSchema = appwriteTaskRowSchema.pick({ $id: true });
+const taskListRowsSchema = z.object({
+  rows: z.array(z.unknown()),
+  total: z.number().int().nonnegative().optional(),
+});
+const taskIdRowsSchema = taskListRowsSchema.extend({ rows: z.array(taskIdSchema) });
+
+type TaskPageRead = Omit<TaskPageResult, "pageSize" | "categoryCounts">;
+
 export async function listTasksPage(
   sessionSecret: string,
   filters: TaskFilters,
   page = 1,
   pageSize = DEFAULT_TASK_PAGE_SIZE,
   request?: NextRequest,
+  asOf = getTaskListDay(),
 ): Promise<TaskPageResult> {
-  const normalizedPage = Math.max(1, Math.floor(page));
-  const normalizedPageSize = Math.min(MAX_TASK_PAGE_SIZE, Math.max(1, Math.floor(pageSize)));
-  const countsPromise = getTaskCategoryCounts(sessionSecret, request);
-  const baseQueries = buildTaskPageQueries(filters);
-
-  let payload = await fetchTaskPage(sessionSecret, baseQueries, normalizedPage, normalizedPageSize, request);
-  const total = getRowsTotal(payload);
-  const totalPages = Math.max(1, Math.ceil(total / normalizedPageSize));
-  const safePage = Math.min(normalizedPage, totalPages);
-
-  if (safePage !== normalizedPage) {
-    payload = await fetchTaskPage(sessionSecret, baseQueries, safePage, normalizedPageSize, request);
-  }
-
+  const size = normalizeTaskPageSize(pageSize);
+  const hasTextFilter = Boolean(filters.query.trim() || filters.tag.trim());
+  const [categoryCounts, result] = await Promise.all([
+    getTaskCategoryCounts(sessionSecret, asOf, request),
+    hasTextFilter
+      ? readTaskTextPage(sessionSecret, filters, asOf, page, size, request)
+      : readTaskQueryPage(sessionSecret, buildTaskPageQueryGroups(filters, asOf), page, size, request),
+  ]);
+  const evolutionIds = await getTaskListEvolutionIds(sessionSecret, result.tasks, request);
   return {
-    tasks: (payload.rows ?? []).map(mapTaskRow),
-    total,
-    page: safePage,
-    pageSize: normalizedPageSize,
-    hasNext: safePage < totalPages,
-    categoryCounts: await countsPromise,
+    ...result,
+    tasks: result.tasks.map((task) => (evolutionIds.has(task.id) ? { ...task, hasEvolution: true } : task)),
+    pageSize: size,
+    categoryCounts,
   };
 }
 
-export function canUseAppwriteTaskPage(filters: TaskFilters) {
-  return !filters.risk && filters.sort !== "priority_desc";
+function buildTaskConditionQuery(condition: TaskListCondition): string {
+  if ("status" in condition) {
+    return condition.status === "active" ? queryNotEqual("status", "done") : queryEqual("status", condition.status);
+  }
+  if ("priority" in condition) return queryEqual("priority", condition.priority);
+  if ("any" in condition) return queryOr(condition.any.map(buildTaskConditionQuery));
+  const { from, to } = condition.deadline;
+  const bounds = [];
+  if (from) bounds.push(queryGreaterThanEqual("dueDate", `${from}T00:00:00.000Z`));
+  if (to) bounds.push(queryLessThan("dueDate", `${to}T00:00:00.000Z`));
+  if (bounds.length === 2) return queryAnd(bounds);
+  return bounds[0] ?? queryIsNotNull("dueDate");
 }
 
-export function buildTaskPageQueries(filters: TaskFilters) {
-  const queries: string[] = [];
+// Groups are disjoint and already in their display order. Paging can skip whole groups.
+export function buildTaskPageQueryGroups(filters: TaskFilters, asOf = getTaskListDay()): string[][] {
+  const conditions = buildTaskListConditions(filters, asOf);
+  const base = conditions.map(buildTaskConditionQuery);
+  const newest = [queryOrderDesc("$createdAt"), queryOrderAsc("$id")];
 
-  if (filters.status === "active") {
-    queries.push(queryNotEqual("status", "done"));
-  } else if (filters.status !== "all") {
-    queries.push(queryEqual("status", filters.status));
+  switch (filters.sort) {
+    case "created_asc":
+      return [[...base, queryOrderAsc("$createdAt"), queryOrderAsc("$id")]];
+    case "created_desc":
+      return [[...base, ...newest]];
+    case "updated_desc":
+      return [[...base, queryOrderDesc("$updatedAt"), queryOrderAsc("$id")]];
+    case "priority_desc":
+      return filters.priority === "all"
+        ? [...TASK_PRIORITIES].reverse().map((priority) => [...base, queryEqual("priority", priority), ...newest])
+        : [[...base, ...newest]];
+    case "due_asc": {
+      if (filters.status === "done") return [[...base, ...newest]];
+      const active = queryNotEqual("status", "done");
+      const dated = [...base, active, queryIsNotNull("dueDate"), queryOrderAsc("dueDate"), ...newest];
+      if (filters.status !== "all" && conditions.some((condition) => "deadline" in condition)) return [dated];
+      const undated = buildQuery("isNull", "dueDate");
+      const withoutRankedDeadline =
+        filters.status === "all" ? queryOr([queryEqual("status", "done"), undated]) : undated;
+      return [dated, [...base, withoutRankedDeadline, ...newest]];
+    }
   }
-
-  if (filters.priority !== "all") {
-    queries.push(queryEqual("priority", filters.priority));
-  }
-
-  if (filters.query.trim()) {
-    queries.push(querySearch("searchText", filters.query.trim()));
-  }
-
-  if (filters.tag.trim()) {
-    queries.push(querySearch("searchText", filters.tag.trim()));
-  }
-
-  appendDateFilters(queries, filters);
-
-  if (filters.sort === "created_asc") {
-    queries.push(queryOrderAsc("$createdAt"), queryOrderAsc("$id"));
-  } else if (filters.sort === "created_desc") {
-    queries.push(queryOrderDesc("$createdAt"));
-  } else if (filters.sort === "updated_desc") {
-    queries.push(queryOrderDesc("$updatedAt"));
-  } else {
-    queries.push(queryOrderAsc("dueDate"));
-  }
-
-  return queries;
 }
 
 const planningRowSchema = appwriteTaskRowSchema.pick({
@@ -353,120 +398,206 @@ export async function listPlanningTasks(
   return { tasks, total: result.total ?? tasks.length };
 }
 
-async function fetchTaskPage(
+async function readTaskQueryPage(
   sessionSecret: string,
-  baseQueries: string[],
+  groups: string[][],
   page: number,
-  pageSize: number,
+  size: number,
   request?: NextRequest,
-) {
-  return appwriteTaskRequest<AppwriteRowsList>(
+): Promise<TaskPageRead> {
+  const offset = (page - 1) * size;
+  if (groups.length === 1 && Number.isSafeInteger(offset) && offset >= 0 && offset <= DIRECT_TASK_OFFSET_LIMIT) {
+    const queries = groups[0];
+    let payload = await fetchTaskPage(sessionSecret, [...queries, queryOffset(offset), queryLimit(size)], request);
+    const total = getRowsTotal(payload);
+    const bounds = getTaskPageBounds(total, page, size);
+    if (total && bounds.start !== offset) {
+      payload = await fetchTaskPage(
+        sessionSecret,
+        [...queries, queryOffset(bounds.start), queryLimit(size)],
+        request,
+        false,
+      );
+    }
+    return { ...readTaskSummaries(payload.rows), total, page: bounds.page, hasNext: bounds.hasNext };
+  }
+
+  const totals = await Promise.all(groups.map((queries) => countTaskRows(sessionSecret, queries, request)));
+  const total = totals.reduce((sum, count) => sum + count, 0);
+  const { page: safePage, start, hasNext } = getTaskPageBounds(total, page, size);
+  let skip = start;
+  let remaining = size;
+  const requests: ReturnType<typeof fetchTaskPage>[] = [];
+
+  for (let index = 0; index < groups.length && remaining > 0; index++) {
+    const count = totals[index];
+    if (skip >= count) {
+      skip -= count;
+      continue;
+    }
+    const limit = Math.min(remaining, count - skip);
+    requests.push(
+      fetchTaskPage(sessionSecret, [...groups[index], queryOffset(skip), queryLimit(limit)], request, false),
+    );
+    remaining -= limit;
+    skip = 0;
+  }
+
+  const pages = await Promise.all(requests);
+  return { ...readTaskSummaries(pages.flatMap((data) => data.rows)), total, page: safePage, hasNext };
+}
+
+async function readTaskTextPage(
+  sessionSecret: string,
+  filters: TaskFilters,
+  asOf: string,
+  page: number,
+  size: number,
+  request?: NextRequest,
+): Promise<TaskPageRead> {
+  // Appwrite searches whole tokens and compares arrays by element. Use the
+  // shared substring matcher on lightweight candidates to retain short/CJK queries and partial tags.
+  const base = buildTaskListConditions(filters, asOf).map(buildTaskConditionQuery);
+  const matchesText = taskListTextMatcher(filters);
+  const candidates: Task[] = [];
+  let cursor: string | undefined;
+  let hasUnavailableTasks: true | undefined;
+  do {
+    request?.signal.throwIfAborted();
+    const { rows } = await appwriteTaskRequest(
+      "",
+      {
+        sessionSecret,
+        request,
+        searchParams: {
+          total: false,
+          queries: [
+            ...base,
+            querySelect(TASK_SEARCH_FIELDS),
+            queryOrderAsc("$id"),
+            queryLimit(TASK_SEARCH_BATCH),
+            ...(cursor ? [buildQuery("cursorAfter", undefined, cursor)] : []),
+          ],
+        },
+      },
+      taskListRowsSchema,
+    );
+    const summaries = readTaskSummaries(rows, appwriteTaskSearchRowSchema);
+    hasUnavailableTasks ||= summaries.hasUnavailableTasks;
+    candidates.push(...summaries.tasks.filter(matchesText));
+    const lastId = taskIdSchema.safeParse(rows.at(-1));
+    cursor = rows.length === TASK_SEARCH_BATCH && lastId.success ? lastId.data.$id : undefined;
+  } while (cursor);
+
+  const matches = filterTaskList(candidates, filters, asOf);
+  const total = matches.length;
+  const { page: safePage, start, hasNext } = getTaskPageBounds(total, page, size);
+  const visible = matches.slice(start, start + size);
+  const hydrated = new Map<string, Task>();
+
+  for (let index = 0; index < visible.length; index += TASK_SEARCH_BATCH) {
+    const ids = visible.slice(index, index + TASK_SEARCH_BATCH).map(({ id }) => id);
+    const { rows } = await fetchTaskPage(sessionSecret, [queryTaskIds(ids), queryLimit(ids.length)], request, false);
+    const summaries = readTaskSummaries(rows);
+    hasUnavailableTasks ||= summaries.hasUnavailableTasks;
+    summaries.tasks.forEach((task) => hydrated.set(task.id, task));
+  }
+
+  return {
+    tasks: visible.flatMap(({ id }) => hydrated.get(id) ?? []),
+    total,
+    page: safePage,
+    hasNext,
+    ...(hasUnavailableTasks && { hasUnavailableTasks }),
+  };
+}
+
+function readTaskSummaries(
+  rows: unknown[],
+  schema: z.ZodType<AppwriteTaskSummaryRow> = appwriteTaskSummaryRowSchema,
+): Pick<TaskPageResult, "tasks" | "hasUnavailableTasks"> {
+  const tasks: Task[] = [];
+  for (const row of rows) {
+    const parsed = schema.safeParse(row);
+    if (parsed.success) {
+      tasks.push(mapTaskSummaryRow(parsed.data));
+    } else {
+      console.warn("[tasks] Invalid Appwrite list row", {
+        id: taskIdSchema.safeParse(row).data?.$id,
+        fields: parsed.error.issues.map(({ path }) => path.join(".")),
+      });
+    }
+  }
+  return { tasks, ...(tasks.length < rows.length && { hasUnavailableTasks: true }) };
+}
+
+function fetchTaskPage(sessionSecret: string, queries: string[], request?: NextRequest, total = true) {
+  return appwriteTaskRequest(
     "",
     {
       sessionSecret,
       request,
-      searchParams: {
-        queries: [...baseQueries, queryOffset((page - 1) * pageSize), queryLimit(pageSize)],
-      },
+      searchParams: { total, queries: [...queries, querySelect(TASK_PAGE_FIELDS)] },
     },
-    appwriteRowsListSchema,
+    taskListRowsSchema,
   );
 }
 
-async function getTaskCategoryCounts(sessionSecret: string, request?: NextRequest) {
-  const today = startOfTaskDay(new Date());
-  const nearEnd = addTaskDays(today, 4);
-  const [all, active, done, near] = await Promise.all([
+async function getTaskListEvolutionIds(sessionSecret: string, tasks: Task[], request?: NextRequest) {
+  const pages = [];
+  for (let index = 0; index < tasks.length; index += TASK_SEARCH_BATCH) {
+    const ids = tasks.slice(index, index + TASK_SEARCH_BATCH).map(({ id }) => id);
+    pages.push(
+      appwriteTaskRequest(
+        "",
+        {
+          sessionSecret,
+          request,
+          searchParams: {
+            total: false,
+            queries: [queryTaskIds(ids), queryIsNotNull("evolutionJson"), querySelect(["$id"]), queryLimit(ids.length)],
+          },
+        },
+        taskIdRowsSchema,
+      ),
+    );
+  }
+  return new Set((await Promise.all(pages)).flatMap(({ rows }) => rows.map(({ $id }) => $id)));
+}
+
+function queryTaskIds(ids: string[]) {
+  return JSON.stringify({ method: "equal", attribute: "$id", values: ids });
+}
+
+async function getTaskCategoryCounts(sessionSecret: string, asOf: string, request?: NextRequest) {
+  const nearQueries = buildTaskListConditions({ ...DEFAULT_TASK_FILTERS, due: "near" }, asOf).map(
+    buildTaskConditionQuery,
+  );
+  const [all, done, activeHigh, near] = await Promise.all([
     countTaskRows(sessionSecret, [], request),
-    countTaskRows(sessionSecret, [queryNotEqual("status", "done")], request),
     countTaskRows(sessionSecret, [queryEqual("status", "done")], request),
-    countTaskRows(
-      sessionSecret,
-      [
-        queryNotEqual("status", "done"),
-        queryGreaterThanEqual("dueDate", toAppwriteDateTime(formatTaskDateParam(today)) as string),
-        queryLessThan("dueDate", toAppwriteDateTime(formatTaskDateParam(nearEnd)) as string),
-      ],
-      request,
-    ),
+    countTaskRows(sessionSecret, [queryNotEqual("status", "done"), queryEqual("priority", "high")], request),
+    countTaskRows(sessionSecret, nearQueries, request),
   ]);
 
-  return { all, active, done, near };
+  return { all, active: Math.max(0, all - done), done, near, activeHigh };
 }
 
 async function countTaskRows(sessionSecret: string, queries: string[], request?: NextRequest) {
-  const payload = await appwriteTaskRequest<AppwriteRowsList>(
+  const payload = await appwriteTaskRequest(
     "",
     {
       sessionSecret,
       request,
-      searchParams: { queries: [...queries, queryLimit(1)] },
+      searchParams: { queries: [...queries, querySelect(["$id"]), queryLimit(1)] },
     },
-    appwriteRowsListSchema,
+    taskIdRowsSchema,
   );
-
   return getRowsTotal(payload);
 }
 
-function getRowsTotal(payload: AppwriteRowsList) {
-  return payload.total ?? payload.rows?.length ?? 0;
-}
-
-function appendDateFilters(queries: string[], filters: TaskFilters) {
-  const range = getTaskDateRange(filters);
-
-  if (range === "all") {
-    queries.push(queryIsNotNull("dueDate"));
-  } else if (range) {
-    queries.push(
-      queryGreaterThanEqual("dueDate", toAppwriteDateTime(range.from) as string),
-      queryLessThan("dueDate", toAppwriteDateTime(range.to) as string),
-    );
-  }
-
-  if (filters.due === TASK_DUE_FILTERS.overdue) {
-    queries.push(
-      queryLessThan("dueDate", toAppwriteDateTime(formatTaskDateParam(startOfTaskDay(new Date()))) as string),
-    );
-    queries.push(queryNotEqual("status", "done"));
-  } else if (filters.due === TASK_DUE_FILTERS.today) {
-    const today = startOfTaskDay(new Date());
-    queries.push(
-      queryGreaterThanEqual("dueDate", toAppwriteDateTime(formatTaskDateParam(today)) as string),
-      queryLessThan("dueDate", toAppwriteDateTime(formatTaskDateParam(addTaskDays(today, 1))) as string),
-      queryNotEqual("status", "done"),
-    );
-  } else if (filters.due === TASK_DUE_FILTERS.upcoming) {
-    const today = startOfTaskDay(new Date());
-    queries.push(
-      queryGreaterThanEqual("dueDate", toAppwriteDateTime(formatTaskDateParam(addTaskDays(today, 1))) as string),
-      queryLessThan("dueDate", toAppwriteDateTime(formatTaskDateParam(addTaskDays(today, 4))) as string),
-      queryNotEqual("status", "done"),
-    );
-  } else if (filters.due === TASK_DUE_FILTERS.near) {
-    const today = startOfTaskDay(new Date());
-    queries.push(
-      queryGreaterThanEqual("dueDate", toAppwriteDateTime(formatTaskDateParam(today)) as string),
-      queryLessThan("dueDate", toAppwriteDateTime(formatTaskDateParam(addTaskDays(today, 4))) as string),
-      queryNotEqual("status", "done"),
-    );
-  }
-}
-
-function getTaskDateRange(filters: TaskFilters) {
-  if (filters.range === DASHBOARD_RANGE_VALUES.all) return "all" as const;
-
-  const selected = parseTaskDateParam(filters.date) ?? startOfTaskDay(new Date());
-  if (filters.range === DASHBOARD_RANGE_VALUES.week) {
-    const from = getTaskWeekStart(selected);
-    return { from: formatTaskDateParam(from), to: formatTaskDateParam(addTaskDays(from, 7)) };
-  }
-
-  if (filters.range === DASHBOARD_RANGE_VALUES.today || filters.date) {
-    return { from: formatTaskDateParam(selected), to: formatTaskDateParam(addTaskDays(selected, 1)) };
-  }
-
-  return null;
+function getRowsTotal(payload: { total?: number; rows: unknown[] }) {
+  return payload.total ?? payload.rows.length;
 }
 
 export async function listTasksByDueRange(
@@ -613,6 +744,63 @@ export async function createTask(
   );
 
   return mapTaskRow(row);
+}
+
+export async function restoreTaskBackup(
+  sessionSecret: string,
+  userId: string,
+  backup: TaskBackupRecord,
+  request: NextRequest,
+  deleting = false,
+): Promise<{ status: TaskRestoreStatus; task?: Task }> {
+  try {
+    const row = await appwriteTaskRequest(
+      "",
+      {
+        method: "POST",
+        useAdminKey: true,
+        request,
+        body: {
+          rowId: backup.id,
+          permissions: buildTaskPermissions(userId),
+          data: {
+            ...buildTaskData({ ...backup, tags: undefined }, Date.now()),
+            $createdAt: backup.createdAt,
+            tags: backup.tags,
+            searchText: buildTaskSearchText(backup.title, backup.description, backup.tags),
+            completedAt: backup.completedAt ?? null,
+            deletedAt: deleting ? new Date().toISOString() : null,
+            ...(backup.evolution ? { evolutionJson: JSON.stringify(backup.evolution) } : {}),
+          },
+        },
+      },
+      appwriteTaskRowSchema,
+    );
+    return { status: "restored", task: mapTaskRow(row) };
+  } catch (error) {
+    if (!(error instanceof AppwriteRequestError && error.status === 409)) throw error;
+  }
+
+  // Appwrite row IDs are table-wide. Only the caller's session can inspect an existing row.
+  try {
+    const existing = await getTask(sessionSecret, backup.id, request, true);
+    if (!existing || !sameTaskBackupContent(existing, backup)) return { status: "conflict" };
+    if (Boolean(existing.deletedAt) === deleting) return { status: "unchanged", task: existing };
+    if (deleting) return { status: "conflict" };
+
+    let status: TaskRestoreStatus = "conflict";
+    const row = await mutateTaskTransaction(sessionSecret, backup.id, request, (raw) => {
+      const current = mapTaskRow(raw);
+      if (!sameTaskBackupContent(current, backup)) return null;
+      status = current.deletedAt ? "restored" : "unchanged";
+      return current.deletedAt ? { deletedAt: null, syncClientUpdatedAt: null } : null;
+    });
+    return { status, task: mapTaskRow(row) };
+  } catch (error) {
+    if (error instanceof AppwriteRequestError && (error.status === 403 || error.status === 404))
+      return { status: "conflict" };
+    throw error;
+  }
 }
 
 function assertSyncVersion(current: Task, expected?: Task) {
@@ -932,6 +1120,17 @@ export async function getTask(sessionSecret: string, taskId: string, request?: N
 
 export function mapTaskRow(row: AppwriteTaskRow): Task {
   const task: Task = {
+    ...mapTaskSummaryRow(row),
+    syncClientUpdatedAt: row.syncClientUpdatedAt ?? undefined,
+    deletedAt: row.deletedAt ?? undefined,
+    ...(row.evolutionJson != null ? { evolution: readTaskEvolutionJson(row.evolutionJson, row.$id) } : {}),
+  };
+  assertTaskEvolutionProjection(task);
+  return task;
+}
+
+function mapTaskSummaryRow(row: AppwriteTaskSummaryRow): Task {
+  return {
     id: row.$id,
     title: row.title || row.taskName || "",
     description: row.description,
@@ -942,13 +1141,8 @@ export function mapTaskRow(row: AppwriteTaskRow): Task {
     plannedDate: normalizeDateOnly(row.plannedDate),
     createdAt: row.$createdAt,
     updatedAt: row.$updatedAt,
-    syncClientUpdatedAt: row.syncClientUpdatedAt ?? undefined,
-    deletedAt: row.deletedAt ?? undefined,
     completedAt: row.completedAt ?? undefined,
-    ...(row.evolutionJson != null ? { evolution: readTaskEvolutionJson(row.evolutionJson, row.$id) } : {}),
   };
-  assertTaskEvolutionProjection(task);
-  return task;
 }
 
 function buildTaskPermissions(userId: string) {
@@ -1017,10 +1211,6 @@ function queryNotEqual(attribute: string, value: string) {
   return buildQuery("notEqual", attribute, value);
 }
 
-function querySearch(attribute: string, value: string) {
-  return buildQuery("search", attribute, value);
-}
-
 function querySelect(attributes: string[]) {
   return JSON.stringify({ method: "select", values: attributes });
 }
@@ -1069,11 +1259,12 @@ async function appwriteTaskRequest<T = unknown>(
   path: string,
   options: {
     method?: "GET" | "POST" | "PATCH" | "DELETE";
-    sessionSecret: string;
+    sessionSecret?: string;
     body?: unknown;
     request?: NextRequest;
-    searchParams?: Record<string, string | string[]>;
+    searchParams?: { queries: string[]; total?: boolean };
     includeDeleted?: boolean;
+    useAdminKey?: boolean;
   },
   schema?: z.ZodType<T>,
 ) {
@@ -1086,6 +1277,7 @@ async function appwriteTaskRequest<T = unknown>(
     method: options.method,
     body: options.body,
     sessionSecret: options.sessionSecret,
+    useAdminKey: options.useAdminKey,
     request: options.request,
     searchParams:
       path === "" && !options.method && !options.includeDeleted
@@ -1093,7 +1285,7 @@ async function appwriteTaskRequest<T = unknown>(
             ...options.searchParams,
             queries: [...(options.searchParams?.queries ?? []), buildQuery("isNull", "deletedAt")],
           }
-        : (options.searchParams as Record<string, string | number | boolean | Array<string>> | undefined),
+        : options.searchParams,
     errorMessage: "Task request failed.",
   });
 

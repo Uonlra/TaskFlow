@@ -7,6 +7,7 @@ import { useAuth } from "@/features/auth/providers/auth-provider";
 import { useTaskStore } from "@/features/tasks/store/task-store";
 import { getDesktopBridge, type SyncHistoryEntry } from "@/shared/lib/desktop/bridge";
 import { DesktopSyncButton } from "@/features/tasks/components/desktop-sync-button";
+import type { SyncDownloadIssue } from "@/features/tasks/types/task-sync.types";
 
 export function DesktopWorkspacePanel() {
   const isDesktop = useDesktopRuntime();
@@ -111,12 +112,58 @@ export function DesktopWorkspacePanel() {
       {workspace && workspace.accountId === user?.id && bridge.syncQueue?.history ? (
         <SyncHistory key={workspace.accountId} accountId={workspace.accountId} />
       ) : null}
+      {workspace && workspace.accountId === user?.id && bridge.syncQueue?.downloadIssues ? (
+        <SyncDownloadIssues key={workspace.accountId} accountId={workspace.accountId} />
+      ) : null}
       {error ? (
         <p className="settings-note" role="alert">
           {error}
         </p>
       ) : null}
     </section>
+  );
+}
+
+const issueLabels: Record<SyncDownloadIssue["reason"], string> = {
+  invalid: "云端数据格式或演进历史有误",
+  too_large: "单条记录超过同步容量",
+  unavailable: "暂时无法在此账户读取",
+};
+
+function SyncDownloadIssues({ accountId }: { accountId: string }) {
+  const [issues, setIssues] = useState<SyncDownloadIssue[]>([]);
+  useEffect(() => {
+    let generation = 0;
+    const reload = () => {
+      const id = ++generation;
+      void getDesktopBridge()
+        ?.syncQueue.downloadIssues?.({ accountId })
+        .then((rows) => {
+          if (generation === id) setIssues(rows);
+        })
+        .catch(() => undefined);
+    };
+    reload();
+    window.addEventListener("taskflow:tasks-refreshed", reload);
+    return () => {
+      generation++;
+      window.removeEventListener("taskflow:tasks-refreshed", reload);
+    };
+  }, [accountId]);
+  if (!issues.length) return null;
+  return (
+    <details className="settings-note">
+      <summary>{issues.length} 条云端记录待修复</summary>
+      <p>其他任务可继续同步。请按编号核对云端记录，修复后点击「立即同步」重读。</p>
+      <ul>
+        {issues.slice(0, 20).map(({ taskId, reason }) => (
+          <li key={taskId}>
+            <code>{taskId}</code> · {issueLabels[reason]}
+          </li>
+        ))}
+      </ul>
+      {issues.length > 20 ? <p>仅显示优先重读的 20 条记录。</p> : null}
+    </details>
   );
 }
 

@@ -13,6 +13,7 @@ const {
   readSyncCheckpoint,
   settleSyncOperations,
   createLocalTask,
+  restoreLocalTaskBackups,
   deleteLocalTask,
   executeLocalTaskEvolution,
   transferLocalTaskBranch,
@@ -34,6 +35,41 @@ function open(path = ":memory:") {
   initializeTaskTables(db);
   return db;
 }
+
+test("备份的同 ID 云端冲突支持保留副本，并清除原任务的还原标记", () => {
+  const db = open();
+  try {
+    const original = {
+      id: "backup-task",
+      title: "备份中的任务",
+      description: "",
+      status: "done",
+      priority: "medium",
+      tags: [],
+      createdAt: "2020-01-01T00:00:00.000Z",
+      completedAt: "2020-01-02T00:00:00.000Z",
+    };
+    restoreLocalTaskBackups(db, "account", [original]);
+    const local = getLocalTask(db, "account", original.id);
+    const [pending] = listPendingSyncOperations(db, "account");
+    const remote = { ...original, title: "既有云端任务", updatedAt: "2026-01-01T00:00:00.000Z" };
+    recordSyncOperationFailures(db, "account", [{ operationId: pending.operationId, code: "conflict", remote }]);
+    assert.equal(readSyncConflicts(db, "account")[0].restoredFromBackup, true);
+    const input = resolution({ local, pending, remote }, { mode: "use_local", discardConfirmed: true });
+    assert.throws(() => resolveSyncConflict(db, input), /请保留本地副本或采用云端版本/);
+    const result = resolveSyncConflict(db, { ...input, mode: "keep_both" });
+    assert.equal(getLocalTask(db, "account", original.id).title, remote.title);
+    assert.equal(getLocalTask(db, "account", result.copyTaskId).title, original.title);
+    updateLocalTask(db, "account", original.id, { ...remote, description: "后续编辑" });
+    assert.equal(
+      listPendingSyncOperations(db, "account").find((op) => op.taskId === original.id).restoredFromBackup,
+      undefined,
+    );
+  } finally {
+    db.close();
+  }
+});
+
 test("ordinary conflict keeps both snapshots, allows local retry, and restores an account-scoped copy", () => {
   const db = open();
   try {

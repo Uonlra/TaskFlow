@@ -933,7 +933,12 @@ function TaskEvolutionGraphView({
             </div>
           </header>
           {trace && sourceResult && (
-            <div className="task-tree-decision" style={{ "--node-color": color(trace.branchId) } as CSSProperties}>
+            <div
+              className="task-tree-decision"
+              style={{ "--node-color": color(trace.branchId) } as CSSProperties}
+              role="group"
+              aria-label="来源结论"
+            >
               <div>
                 <strong>
                   {selectedDetails.branch?.title} · 结论 V{versions.get(sourceResult.id)} → 主线

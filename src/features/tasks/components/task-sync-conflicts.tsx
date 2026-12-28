@@ -235,7 +235,8 @@ function ConflictDialog({
           </>
         ) : (
           <>
-            {JSON.stringify(conflict.local.evolution) === JSON.stringify(conflict.remote.evolution) ? (
+            {!conflict.restoredFromBackup &&
+            JSON.stringify(conflict.local.evolution) === JSON.stringify(conflict.remote.evolution) ? (
               <button
                 disabled={saving || reading || Boolean(error)}
                 onClick={() => {

@@ -6,9 +6,10 @@ import { formatTagsInput } from "@/features/tasks/utils/task-tags";
 import { taskEvolutionSnapshotSchema } from "./task-evolution-snapshot-schema";
 
 export const plannedDateSchema = z.union([z.iso.date(), z.literal("")]).optional();
+export const taskTitleSchema = z.string().refine((value) => value.trim().length > 0, "标题至少需要 1 个字符。");
 
 export const taskSchema = z.object({
-  title: z.string().min(1, "标题至少需要 1 个字符。"),
+  title: taskTitleSchema,
   description: z.string(),
   status: taskStatusSchema,
   priority: taskPrioritySchema,

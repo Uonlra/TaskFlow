@@ -27,6 +27,7 @@ import { useToast } from "@/shared/providers/toast-provider";
 import { useTaskStore } from "@/features/tasks/store/task-store";
 import type { TaskEvolutionTarget } from "@/features/tasks/utils/task-evolution-navigation";
 import { buildTaskDiscussionHref } from "@/features/assistant-chat/task-focus";
+import { taskListHref } from "@/features/tasks/utils/task-list-navigation";
 
 const statusFlow = ["todo", "in_progress", "done"] as const;
 
@@ -35,13 +36,16 @@ export function TaskDetailClient({
   initiallyEditing = false,
   evolutionTarget,
   showAssistantDiscussion = false,
+  returnQuery,
 }: {
   id: string;
   initiallyEditing?: boolean;
   evolutionTarget?: TaskEvolutionTarget;
   showAssistantDiscussion?: boolean;
+  returnQuery?: string | null;
 }) {
   const router = useRouter();
+  const backHref = taskListHref(returnQuery);
   const { user, isConfigured, isLoading: isAuthLoading } = useAuth();
   const { showToast } = useToast();
   const storedTask = useTaskStore((state) => state.tasks.find((item) => item.id === id));
@@ -114,9 +118,8 @@ export function TaskDetailClient({
     void getTaskRepository(user.id)
       .get(id)
       .then((loadedTask) => {
-        if (!loadedTask) throw new Error("无法加载任务详情。");
         if (!cancelled && epoch === mutationEpoch.current) {
-          setFetchedRecord({ owner: user.id, task: loadedTask });
+          setFetchedRecord(loadedTask ? { owner: user.id, task: loadedTask } : null);
           setLoadError(null);
         }
       })
@@ -153,11 +156,11 @@ export function TaskDetailClient({
   if (!task) {
     return (
       <PageContainer>
-        <Link href="/tasks" className="task-detail-state__back">
+        <Link href={backHref} scroll={false} className="task-detail-state__back">
           返回任务列表
         </Link>
         <EmptyState
-          title="没有找到这条任务"
+          title={loadError ? "无法加载任务详情" : "没有找到这条任务"}
           description={loadError ?? "它可能已经从当前浏览器存储中删除，或者属于更早的一次本地会话。"}
         />
       </PageContainer>
@@ -202,7 +205,7 @@ export function TaskDetailClient({
         description: "这条任务已经从当前任务本中移除。",
         tone: "success",
       });
-      router.push("/tasks");
+      router.push(backHref, { scroll: false });
     } catch (error) {
       showToast({
         title: "删除失败",
@@ -238,7 +241,7 @@ export function TaskDetailClient({
     <PageContainer>
       <div className="task-detail-page">
         <div className="task-detail-page__toolbar">
-          <Link href="/tasks" className="task-detail-page__back">
+          <Link href={backHref} scroll={false} className="task-detail-page__back">
             <ArrowLeft size={15} aria-hidden="true" />
             返回任务列表
           </Link>

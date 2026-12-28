@@ -40,28 +40,7 @@ export function DesktopTaskWorkbenchSkeleton() {
       />
 
       <div className="desktop-task-workbench__main">
-        <div className="desktop-task-table" aria-hidden="true">
-          <div className="desktop-task-table__viewport">
-            <div className="desktop-task-table__head">
-              {Array.from({ length: 7 }, (_, index) => (
-                <SkeletonBlock key={index} className="task-page-skeleton__head-cell" />
-              ))}
-            </div>
-            <div className="desktop-task-table__body">
-              {Array.from({ length: 7 }, (_, rowIndex) => (
-                <div key={rowIndex} className="desktop-task-table__row task-page-skeleton__row">
-                  {Array.from({ length: 7 }, (_, cellIndex) => (
-                    <SkeletonBlock
-                      key={cellIndex}
-                      className={`task-page-skeleton__cell task-page-skeleton__cell--${cellIndex + 1}`}
-                    />
-                  ))}
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
+        <DesktopTaskTableSkeleton />
         <footer className="desktop-task-workbench__footer" aria-hidden="true">
           <SkeletonBlock className="task-page-skeleton__footer-action" />
           <SkeletonBlock className="task-page-skeleton__footer-meta" />
@@ -70,6 +49,32 @@ export function DesktopTaskWorkbenchSkeleton() {
 
       <TaskDetailPanelSkeleton />
     </section>
+  );
+}
+
+export function DesktopTaskTableSkeleton() {
+  return (
+    <div className="desktop-task-table" aria-hidden="true">
+      <div className="desktop-task-table__viewport">
+        <div className="desktop-task-table__head">
+          {Array.from({ length: 7 }, (_, index) => (
+            <SkeletonBlock key={index} className="task-page-skeleton__head-cell" />
+          ))}
+        </div>
+        <div className="desktop-task-table__body">
+          {Array.from({ length: 7 }, (_, rowIndex) => (
+            <div key={rowIndex} className="desktop-task-table__row task-page-skeleton__row">
+              {Array.from({ length: 7 }, (_, cellIndex) => (
+                <SkeletonBlock
+                  key={cellIndex}
+                  className={`task-page-skeleton__cell task-page-skeleton__cell--${cellIndex + 1}`}
+                />
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -104,10 +109,10 @@ export function MobileTaskListSkeleton() {
       <PageToolbar
         accessibleTitle="任务"
         className="mobile-task-list__toolbar"
-        context={<SkeletonBlock className="task-page-skeleton__mobile-count" />}
+        context={<SkeletonBlock className="task-page-skeleton__mobile-search" />}
+        secondaryActions={<SkeletonBlock className="task-page-skeleton__mobile-count" />}
         primaryAction={<SkeletonBlock className="task-page-skeleton__mobile-add" />}
       />
-      <SkeletonBlock className="task-page-skeleton__mobile-search" />
       <div className="mobile-task-list__chips" aria-hidden="true">
         {Array.from({ length: 4 }, (_, index) => (
           <SkeletonBlock key={index} className="task-page-skeleton__mobile-chip" />
@@ -119,18 +124,22 @@ export function MobileTaskListSkeleton() {
         ))}
       </div>
       <div className="mobile-task-list__items" aria-hidden="true">
-        {Array.from({ length: 6 }, (_, index) => (
-          <div key={index} className="mobile-task-item task-page-skeleton__mobile-item">
-            <SkeletonBlock className="task-page-skeleton__mobile-check" />
-            <div>
-              <SkeletonBlock />
-              <SkeletonBlock className="task-page-skeleton__mobile-item-meta" />
-            </div>
-          </div>
-        ))}
+        <MobileTaskItemsSkeleton />
       </div>
     </section>
   );
+}
+
+export function MobileTaskItemsSkeleton() {
+  return Array.from({ length: 6 }, (_, index) => (
+    <div key={index} className="mobile-task-item task-page-skeleton__mobile-item" aria-hidden="true">
+      <SkeletonBlock className="task-page-skeleton__mobile-check" />
+      <div>
+        <SkeletonBlock />
+        <SkeletonBlock className="task-page-skeleton__mobile-item-meta" />
+      </div>
+    </div>
+  ));
 }
 
 function SkeletonBlock({ className = "" }: { className?: string }) {

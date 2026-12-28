@@ -183,7 +183,7 @@ NEXT_PUBLIC_SITE_URL=http://localhost:3000
 
 Windows x64 安装包由 electron-builder 生成。安装版启动后会向 GitHub Releases 检查新版本，也可以在设置页手动检查、下载和安装。[桌面更新说明](docs/desktop-auto-update.md)
 
-桌面端默认使用本地工作区，无需注册、登录或联网。任务通过 SQLCipher SQLite 加密保存在 Electron 的 `userData` 目录，随机数据库密钥由 Windows DPAPI 和 Electron `safeStorage` 保护。创建、编辑、完成、删除以及总览、日历和统计均使用本地数据，关闭应用后会恢复。任务页支持导入、导出 JSON 备份。
+桌面端默认使用本地工作区，无需注册、登录或联网。任务通过 SQLCipher SQLite 加密保存在 Electron 的 `userData` 目录，随机数据库密钥由 Windows DPAPI 和 Electron `safeStorage` 保护。创建、编辑、完成、删除以及总览、日历和统计均使用本地数据，关闭应用后会恢复。任务页支持导出 JSON 备份，使用「还原备份」保留任务 ID、创建时间和完成时间，使用「导入副本」创建新任务。缺少原始信息的旧版备份支持导入副本。
 
 桌面版自 `2.2.0-beta.3` 起采用手动云同步。在设置中连接账户后，本地编辑会保存到该工作区的待同步队列。联网时点击设置页或标题栏的「立即同步」，即可上传更改并增量拉取云端任务。不同字段的修改会自动合并，同一字段的分歧可在「同步待处理」中核对。设置中可以恢复已处理冲突的历史副本。切换账户后进入对应的独立工作区。[手动云同步说明](docs/manual-cloud-sync.md) · [同步冲突恢复](docs/task-sync-conflicts.md)
 

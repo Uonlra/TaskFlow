@@ -4,11 +4,16 @@ const Database = require("better-sqlite3-multiple-ciphers");
 const { initializeTaskTables } = require("./task-tables.cjs");
 const {
   acknowledgeSyncOperations,
+  applySyncDownload,
   createLocalTask,
+  restoreLocalTaskBackups,
   deleteLocalTask,
   getLocalTask,
   listPendingSyncOperations,
   listLocalTasks,
+  readSyncCheckpoint,
+  readSyncDownloadIssues,
+  settleSyncOperations,
   updateLocalTask,
   upsertLocalTasks,
 } = require("./local-tasks.cjs");
@@ -20,6 +25,117 @@ function createDatabase() {
 }
 
 const taskInput = { title: "初稿", description: "", status: "todo", priority: "medium", tags: [] };
+
+test("桌面备份还原保留原始字段，跳过冲突，并可恢复匹配的删除记录", () => {
+  const db = createDatabase();
+  const account = "account";
+  const backup = {
+    ...taskInput,
+    id: "backup-original",
+    status: "done",
+    createdAt: "2020-01-01T00:00:00.000Z",
+    completedAt: "2020-01-05T00:00:00.000Z",
+  };
+  try {
+    assert.throws(() => restoreLocalTaskBackups(db, account, [backup, { ...backup, id: "invalid", createdAt: "" }]));
+    assert.equal(getLocalTask(db, account, backup.id), null);
+    assert.deepEqual(restoreLocalTaskBackups(db, account, [backup]), { restored: 1, unchanged: 0, conflict: 0 });
+    assert.deepEqual(restoreLocalTaskBackups(db, account, [backup]), { restored: 0, unchanged: 1, conflict: 0 });
+    assert.deepEqual(restoreLocalTaskBackups(db, "other", [backup]), { restored: 0, unchanged: 0, conflict: 1 });
+    assert.deepEqual(restoreLocalTaskBackups(db, account, [{ ...backup, title: "旧标题" }]), {
+      restored: 0,
+      unchanged: 0,
+      conflict: 1,
+    });
+    deleteLocalTask(db, account, backup.id);
+    assert.equal(getLocalTask(db, account, backup.id), null);
+    assert.deepEqual(restoreLocalTaskBackups(db, account, [backup]), { restored: 1, unchanged: 0, conflict: 0 });
+    const stored = getLocalTask(db, account, backup.id);
+    assert.equal(stored.title, backup.title);
+    assert.equal(stored.createdAt, backup.createdAt);
+    assert.equal(stored.completedAt, backup.completedAt);
+    const [op] = listPendingSyncOperations(db, account);
+    assert.equal(op.restoredFromBackup, true);
+    assert.deepEqual(op.payload, JSON.parse(JSON.stringify(stored)));
+  } finally {
+    db.close();
+  }
+});
+
+test("旧上传回执不会清除随后出现的还原操作，已验证的还原回执允许继续同步后续编辑", () => {
+  const db = createDatabase();
+  const account = "account";
+  try {
+    const original = createLocalTask(db, account, { ...taskInput, status: "done" });
+    const [create] = listPendingSyncOperations(db, account);
+    deleteLocalTask(db, account, original.id);
+    restoreLocalTaskBackups(db, account, [original]);
+    settleSyncOperations(db, account, [{ operationId: create.operationId, submitted: create.payload }], [original]);
+
+    const [restore] = listPendingSyncOperations(db, account);
+    assert.equal(restore.restoredFromBackup, true);
+    updateLocalTask(db, account, original.id, { ...original, description: "还原上传期间的编辑" });
+    settleSyncOperations(
+      db,
+      account,
+      [
+        {
+          operationId: restore.operationId,
+          submitted: restore.payload,
+          restoredFromBackup: true,
+        },
+      ],
+      [original],
+    );
+
+    const [edit] = listPendingSyncOperations(db, account);
+    assert.equal(edit.restoredFromBackup, undefined);
+    assert.equal(edit.payload.description, "还原上传期间的编辑");
+  } finally {
+    db.close();
+  }
+});
+
+test("同步导入、异常隔离和增量水位在同一事务中提交", () => {
+  const db = createDatabase();
+  const accountId = "account";
+  const now = "2026-01-02T00:00:00.000Z";
+  const task = { ...taskInput, id: "healthy", createdAt: now, updatedAt: now };
+  const issue = { taskId: "unreadable", reason: "invalid" };
+  try {
+    assert.throws(
+      () =>
+        applySyncDownload(db, {
+          accountId,
+          tasks: [task],
+          watermark: now,
+          issues: [issue, { taskId: "invalid", reason: "unknown" }],
+        }),
+      /同步异常记录/,
+    );
+    assert.equal(readSyncCheckpoint(db, accountId), null);
+    assert.equal(getLocalTask(db, accountId, task.id), null);
+    assert.deepEqual(readSyncDownloadIssues(db, { accountId }), []);
+
+    assert.equal(applySyncDownload(db, { accountId, tasks: [task], watermark: now, issues: [issue] }), 1);
+    initializeTaskTables(db);
+    assert.deepEqual(readSyncDownloadIssues(db, { accountId }), [issue]);
+    assert.deepEqual(readSyncDownloadIssues(db, { accountId: "other" }), []);
+    assert.equal(readSyncCheckpoint(db, accountId), now);
+    assert.equal(
+      applySyncDownload(db, {
+        accountId,
+        tasks: [{ ...task, id: issue.taskId, title: "已核对" }],
+        issues: [],
+      }),
+      0,
+    );
+    assert.equal(getLocalTask(db, accountId, issue.taskId).title, "已核对");
+    assert.equal(readSyncCheckpoint(db, accountId), now);
+  } finally {
+    db.close();
+  }
+});
 
 test("旧工作区升级保留待上传版本，不把离线修改当成云端基准", () => {
   const db = createDatabase();
@@ -35,7 +151,7 @@ test("旧工作区升级保留待上传版本，不把离线修改当成云端�
     const [original] = listPendingSyncOperations(db, "account");
     // Recreate the previous table layout only on this in-memory fixture.
     db.exec(
-      "ALTER TABLE tasks DROP COLUMN sync_base_json; ALTER TABLE sync_queue DROP COLUMN touched_fields_json; DROP TABLE sync_checkpoints; DROP TABLE sync_history;",
+      "ALTER TABLE tasks DROP COLUMN sync_base_json; ALTER TABLE sync_queue DROP COLUMN touched_fields_json; DROP TABLE sync_checkpoints; DROP TABLE sync_history; DROP TABLE sync_download_issues;",
     );
     initializeTaskTables(db);
     initializeTaskTables(db);

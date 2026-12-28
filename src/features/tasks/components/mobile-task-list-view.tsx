@@ -1,21 +1,24 @@
 "use client";
 
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import { TaskFormDialog } from "@/features/tasks/components/task-form-dialog";
 import type { TaskFilters } from "@/features/tasks/types/task-filters";
 import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
-import type { Task } from "@/features/tasks/types/task.types";
+import type { Task, TaskCategoryCounts, TaskListItem } from "@/features/tasks/types/task.types";
 import { getTaskDueMeta } from "@/features/tasks/utils/task-deadline";
 import { TASK_DUE_FILTERS } from "@/shared/lib/constants/query-params";
-import { ROUTES } from "@/shared/lib/constants/routes";
-import type { TaskCategoryCounts } from "@/features/tasks/utils/task-list-query";
-import { MobileTaskListSkeleton } from "@/features/tasks/components/task-page-skeleton";
+import { taskDetailFromListHref } from "@/features/tasks/utils/task-list-navigation";
+import { getTaskListEmptyState } from "@/features/tasks/utils/task-list-query";
+import { MobileTaskItemsSkeleton } from "@/features/tasks/components/task-page-skeleton";
+import { DataEmptyState } from "@/shared/components/common/data-empty-state";
 import { PageToolbar } from "@/shared/components/layout/page-toolbar";
 import { TaskExplorationIndicator } from "./task-exploration-indicator";
 
 type MobileTaskListViewProps = {
-  tasks: Task[];
+  backupActions?: ReactNode;
+  tasks: TaskListItem[];
   totalCount: number;
   categoryCounts?: TaskCategoryCounts;
   page?: number;
@@ -23,11 +26,18 @@ type MobileTaskListViewProps = {
   hasNext?: boolean;
   filters: TaskFilters;
   isLoading: boolean;
+  hasLoadError?: boolean;
+  hasUnavailableTasks?: boolean;
   onFiltersChange: (filters: TaskFilters) => void;
+  onSearchChange?: (value: string, isComposing?: boolean) => void;
+  onResetFilters?: () => void;
   onPageChange?: (page: number) => void;
   onCreateTask: (values: TaskFormValues) => void | Promise<void>;
   onUpdateStatus: (id: string, status: Task["status"]) => void | Promise<void>;
   onPreviewTask?: (task: Task) => void;
+  listQuery?: string;
+  selectedTaskId?: string;
+  onNavigateToTask?: (task: Task) => void;
 };
 
 type QuickFilter = {
@@ -56,6 +66,7 @@ const statusLabel: Record<Task["status"], string> = {
 };
 
 export function MobileTaskListView({
+  backupActions,
   tasks,
   totalCount,
   categoryCounts,
@@ -64,29 +75,26 @@ export function MobileTaskListView({
   hasNext = false,
   filters,
   isLoading,
+  hasLoadError = false,
+  hasUnavailableTasks = false,
   onFiltersChange,
+  onSearchChange = (query) => onFiltersChange({ ...filters, query }),
+  onResetFilters,
   onPageChange,
   onCreateTask,
   onUpdateStatus,
   onPreviewTask = () => {},
+  listQuery,
+  selectedTaskId,
+  onNavigateToTask,
 }: MobileTaskListViewProps) {
-  const openCount = categoryCounts?.active ?? tasks.filter((task) => task.status !== "done").length;
-  const doneCount = categoryCounts?.done ?? tasks.filter((task) => task.status === "done").length;
-  const highCount = tasks.filter((task) => task.status !== "done" && task.priority === "high").length;
+  const workspaceTotal = categoryCounts?.all ?? totalCount;
+  const emptyState = getTaskListEmptyState(workspaceTotal);
   const selectedQuickFilter = getSelectedQuickFilter(filters);
-
-  if (isLoading && !totalCount && !tasks.length) {
-    return <MobileTaskListSkeleton />;
-  }
-
-  const handleSearchChange = (value: string) => {
-    onFiltersChange({ ...filters, query: value });
-  };
 
   const handleQuickFilter = (item: QuickFilter) => {
     onFiltersChange({
       ...filters,
-      query: "",
       tag: "",
       priority: "all",
       due: "",
@@ -101,12 +109,25 @@ export function MobileTaskListView({
     <section
       className={isLoading ? "mobile-task-list mobile-task-list--refreshing" : "mobile-task-list"}
       aria-label="移动端任务列表"
-      aria-busy={isLoading}
     >
       <PageToolbar
         accessibleTitle="任务"
         className="mobile-task-list__toolbar"
-        context={<span className="mobile-task-list__count">{isLoading ? "同步中" : `${totalCount} 项`}</span>}
+        context={
+          <label className="mobile-task-list__search">
+            <span aria-hidden="true" />
+            <input
+              type="search"
+              value={filters.query}
+              onChange={(event) => onSearchChange(event.target.value)}
+              onCompositionStart={(event) => onSearchChange(event.currentTarget.value, true)}
+              onCompositionEnd={(event) => onSearchChange(event.currentTarget.value, false)}
+              placeholder="搜索任务、标签"
+              aria-label="搜索任务"
+            />
+          </label>
+        }
+        secondaryActions={backupActions}
         primaryAction={
           <TaskFormDialog
             onSubmitTask={onCreateTask}
@@ -117,17 +138,6 @@ export function MobileTaskListView({
           />
         }
       />
-
-      <label className="mobile-task-list__search">
-        <span aria-hidden="true" />
-        <input
-          type="search"
-          value={filters.query}
-          onChange={(event) => handleSearchChange(event.target.value)}
-          placeholder="搜索任务、标签"
-          aria-label="搜索任务"
-        />
-      </label>
 
       <nav className="mobile-task-list__chips" aria-label="任务分类">
         {quickFilters.map((item) => (
@@ -143,33 +153,54 @@ export function MobileTaskListView({
         ))}
       </nav>
 
-      <div className="mobile-task-list__stats" aria-label="任务统计">
-        <StatItem label="待办" value={openCount} />
-        <StatItem label="完成" value={doneCount} />
-        <StatItem label="高优先" value={highCount} />
+      <div className="mobile-task-list__stats" role="group" aria-label="工作区任务统计">
+        <span className="mobile-task-list__count">
+          {isLoading ? "加载中" : hasLoadError ? "—" : `${totalCount} 项`}
+        </span>
+        <StatItem label="待办" value={categoryCounts?.active} />
+        <StatItem label="完成" value={categoryCounts?.done} />
+        <StatItem label="高优先待办" value={categoryCounts?.activeHigh} />
       </div>
 
-      <div className="mobile-task-list__items">
+      <div className="mobile-task-list__items" aria-busy={isLoading}>
         {tasks.length ? (
           tasks.map((task) => (
-            <MobileTaskItem key={task.id} task={task} onUpdateStatus={onUpdateStatus} onPreviewTask={onPreviewTask} />
+            <MobileTaskItem
+              key={task.id}
+              task={task}
+              selected={selectedTaskId === task.id}
+              href={taskDetailFromListHref(task.id, listQuery)}
+              onNavigateToTask={onNavigateToTask}
+              onUpdateStatus={onUpdateStatus}
+              onPreviewTask={onPreviewTask}
+            />
           ))
-        ) : (
-          <div className="mobile-task-list__empty mobile-empty-state">
-            <strong>没有任务</strong>
-            <span>换个筛选</span>
-          </div>
+        ) : isLoading ? (
+          <MobileTaskItemsSkeleton />
+        ) : hasLoadError || hasUnavailableTasks ? null : (
+          <DataEmptyState
+            variant="table"
+            title={emptyState.title}
+            description={emptyState.description}
+            action={
+              workspaceTotal > 0 && onResetFilters ? (
+                <button type="button" onClick={onResetFilters}>
+                  清除筛选
+                </button>
+              ) : null
+            }
+          />
         )}
       </div>
       {onPageChange && totalCount > pageSize ? (
         <nav className="task-pagination task-pagination--mobile" aria-label="任务分页">
-          <button type="button" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>
+          <button type="button" disabled={isLoading || page <= 1} onClick={() => onPageChange(page - 1)}>
             上一页
           </button>
           <span>
             第 {page} / {Math.max(1, Math.ceil(totalCount / pageSize))} 页
           </span>
-          <button type="button" disabled={!hasNext} onClick={() => onPageChange(page + 1)}>
+          <button type="button" disabled={isLoading || !hasNext} onClick={() => onPageChange(page + 1)}>
             下一页
           </button>
         </nav>
@@ -178,10 +209,10 @@ export function MobileTaskListView({
   );
 }
 
-function StatItem({ label, value }: { label: string; value: number }) {
+function StatItem({ label, value }: { label: string; value?: number }) {
   return (
     <span className="mobile-task-list__stat">
-      <strong>{value}</strong>
+      <strong>{value ?? "—"}</strong>
       <small>{label}</small>
     </span>
   );
@@ -189,34 +220,39 @@ function StatItem({ label, value }: { label: string; value: number }) {
 
 function MobileTaskItem({
   task,
+  selected,
+  href,
+  onNavigateToTask,
   onUpdateStatus,
   onPreviewTask,
 }: {
-  task: Task;
+  task: TaskListItem;
+  selected: boolean;
+  href: string;
+  onNavigateToTask?: (task: Task) => void;
   onUpdateStatus: (id: string, status: Task["status"]) => void | Promise<void>;
   onPreviewTask: (task: Task) => void;
 }) {
   const dueMeta = getTaskDueMeta(task);
   const nextStatus = task.status === "done" ? "todo" : "done";
+  const hasEvolution = Boolean(task.evolution || task.hasEvolution);
 
   return (
     <article
-      className={`mobile-task-item mobile-task-item--${task.priority}${task.status === "done" ? " mobile-task-item--done" : ""}`}
+      className={`mobile-task-item mobile-task-item--${task.priority}${task.status === "done" ? " mobile-task-item--done" : ""}${selected ? " is-selected" : ""}`}
     >
       <button
         type="button"
         className="mobile-task-item__check"
-        aria-label={task.evolution ? "进入任务验收" : task.status === "done" ? "标记为未完成" : "标记为完成"}
+        aria-label={hasEvolution ? "进入任务验收" : task.status === "done" ? "标记为未完成" : "标记为完成"}
         aria-pressed={task.status === "done"}
-        onClick={() => (task.evolution ? onPreviewTask(task) : onUpdateStatus(task.id, nextStatus))}
+        onClick={() => (hasEvolution ? onPreviewTask(task) : onUpdateStatus(task.id, nextStatus))}
       />
       <Link
-        href={`${ROUTES.tasks}/${task.id}`}
+        href={href}
         className="mobile-task-item__body"
-        onClick={(event) => {
-          event.preventDefault();
-          onPreviewTask(task);
-        }}
+        aria-current={selected || undefined}
+        onNavigate={() => onNavigateToTask?.(task)}
       >
         <span className="mobile-task-item__main">
           <strong>{task.title}</strong>
@@ -250,7 +286,6 @@ function getSelectedQuickFilter(filters: TaskFilters) {
   }
 
   if (
-    filters.query === "" &&
     filters.tag === "" &&
     filters.status === "all" &&
     filters.priority === "all" &&

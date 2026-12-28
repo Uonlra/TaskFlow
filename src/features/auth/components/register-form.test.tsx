@@ -74,7 +74,50 @@ describe("RegisterForm", () => {
     expect(screen.getByText("两次密码一致")).toBeInTheDocument();
   });
 
-  it("注册接口失败时显示服务端错误并发送错误 Toast", async () => {
+  it("两次输入的开头一致时不提前报错，修改原密码后重新校验确认框", async () => {
+    const user = userEvent.setup();
+    renderRegisterForm();
+    const password = screen.getByLabelText("密码");
+    const confirmation = screen.getByLabelText("确认密码");
+    await user.type(password, "password1");
+    await user.type(confirmation, "pass");
+    expect(screen.queryByText(/两次输入的密码不一致/)).not.toBeInTheDocument();
+    await user.type(confirmation, "word2");
+    expect(confirmation).toHaveAttribute("aria-invalid", "true");
+    await user.click(screen.getByRole("button", { name: "创建账号" }));
+    expect(await screen.findByText("两次输入的密码不一致。")).toBeInTheDocument();
+    await user.clear(password);
+    await user.type(password, "password2");
+    expect(await screen.findByText("两次密码一致")).toBeInTheDocument();
+    expect(confirmation).toHaveAttribute("aria-invalid", "false");
+  });
+
+  it("两个密码框各自控制显示状态，不互相影响", async () => {
+    const user = userEvent.setup();
+    renderRegisterForm();
+    const password = screen.getByLabelText("密码");
+    const confirmation = screen.getByLabelText("确认密码");
+    const toggle = screen.getByRole("button", { name: "显示确认密码" });
+    expect(toggle).toHaveAttribute("aria-controls", confirmation.id);
+    await user.click(confirmation);
+    await user.click(toggle);
+    expect(confirmation).toHaveFocus();
+    expect(confirmation).toHaveAttribute("type", "text");
+    expect(password).toHaveAttribute("type", "password");
+    expect(toggle).toHaveAccessibleName("隐藏确认密码");
+    await user.click(toggle);
+    expect(confirmation).toHaveAttribute("type", "password");
+  });
+
+  it("昵称首尾的空格不计入长度", async () => {
+    const user = userEvent.setup();
+    renderRegisterForm();
+    await user.type(screen.getByLabelText("昵称"), " 林 ");
+    await user.tab();
+    expect(await screen.findByText("昵称至少需要 2 个字符。")).toBeInTheDocument();
+  });
+
+  it("提交去除首尾空格的昵称，接口失败后修改输入即清除旧提示", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.spyOn(global, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ message: "该邮箱已注册。" }), {
@@ -85,7 +128,7 @@ describe("RegisterForm", () => {
 
     renderRegisterForm();
 
-    await user.type(screen.getByLabelText("昵称"), "测试用户");
+    await user.type(screen.getByLabelText("昵称"), " 测试用户 ");
     await user.type(screen.getByLabelText("邮箱"), "demo@example.com");
     await user.type(screen.getByLabelText("密码"), "password123");
     await user.type(screen.getByLabelText("确认密码"), "password123");
@@ -105,6 +148,8 @@ describe("RegisterForm", () => {
       }),
     );
     expect(screen.getByRole("alert")).toHaveTextContent("该邮箱已注册。");
+    await user.clear(screen.getByLabelText("邮箱"));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("密码强度随内容更新，并渲染对应分段进度条", async () => {

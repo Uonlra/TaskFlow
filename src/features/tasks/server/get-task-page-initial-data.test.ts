@@ -5,7 +5,6 @@ const mocks = vi.hoisted(() => ({
   getCurrentAccount: vi.fn(),
   listTasks: vi.fn(),
   listTasksPage: vi.fn(),
-  canUseAppwriteTaskPage: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -18,14 +17,12 @@ vi.mock("@/shared/lib/appwrite/server", () => ({
 vi.mock("@/shared/lib/appwrite/tasks", () => ({
   listTasks: mocks.listTasks,
   listTasksPage: mocks.listTasksPage,
-  canUseAppwriteTaskPage: mocks.canUseAppwriteTaskPage,
 }));
 
 import { getTaskPageInitialData } from "@/features/tasks/server/get-task-page-initial-data";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.canUseAppwriteTaskPage.mockReturnValue(true);
 });
 
 describe("getTaskPageInitialData", () => {
@@ -52,6 +49,8 @@ describe("getTaskPageInitialData", () => {
 
     await expect(getTaskPageInitialData()).resolves.toEqual({
       userId: "user-1",
+      asOf: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      requestedPage: 1,
       ...page,
     });
     expect(mocks.getCurrentAccount).toHaveBeenCalledWith("session-secret");
@@ -59,6 +58,9 @@ describe("getTaskPageInitialData", () => {
       "session-secret",
       expect.objectContaining({ status: "active", sort: "created_asc" }),
       1,
+      undefined,
+      undefined,
+      expect.any(String),
     );
   });
 

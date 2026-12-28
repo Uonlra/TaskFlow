@@ -18,6 +18,7 @@ const authEnvelope = {
 };
 
 test("任务详情可以切换到活动时间线", async ({ context, page }) => {
+  await page.setViewportSize({ width: 1440, height: 844 });
   await context.addCookies([
     {
       name: "taskflow-session",
@@ -67,7 +68,7 @@ test("任务详情可以切换到活动时间线", async ({ context, page }) => 
     });
   });
 
-  await page.goto("/tasks");
+  await page.goto("/tasks?status=done");
 
   // Below the docked breakpoint the task panel opens on row selection.
   await page.getByRole("cell", { name: /验证活动时间线/ }).click();

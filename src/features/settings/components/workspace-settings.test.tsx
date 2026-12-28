@@ -20,6 +20,25 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("当前工作区显示异常同步记录，并随重读结果更新", async () => {
+  auth.user = { id: "owner", name: "测试账户" };
+  const downloadIssues = vi
+    .fn()
+    .mockResolvedValueOnce([{ taskId: "unreadable", reason: "invalid" }])
+    .mockResolvedValue([]);
+  window.taskflowDesktop = {
+    isDesktop: true,
+    workspace: { get: async () => ({ accountId: "owner", syncEnabled: true }) },
+    syncQueue: { downloadIssues },
+  } as unknown as TaskflowDesktopBridge;
+  render(<WorkspaceSettings />);
+  expect(await screen.findByText("1 条云端记录待修复")).toBeInTheDocument();
+  expect(screen.getByText("unreadable")).toBeInTheDocument();
+  expect(downloadIssues).toHaveBeenCalledWith({ accountId: "owner" });
+  await act(async () => window.dispatchEvent(new Event("taskflow:tasks-refreshed")));
+  expect(screen.queryByText("1 条云端记录待修复")).not.toBeInTheDocument();
+});
+
 it.each(["访客", "云端", "本机"] as const)("%s 设置备份使用完整工作区数据且可从任务页导入", async (mode) => {
   const task: Task = {
     id: "stored-task",
