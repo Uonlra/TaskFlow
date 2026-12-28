@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
 import type { DashboardTaskPreview } from "@/features/tasks/utils/task-analytics";
@@ -32,6 +32,10 @@ const defaultProps = {
 };
 
 describe("DashboardEmptyOrbit", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
@@ -64,19 +68,112 @@ describe("DashboardEmptyOrbit", () => {
     expect(screen.queryByText("空白空间")).not.toBeInTheDocument();
   });
 
-  it("点击任务节点后打开任务速览", async () => {
-    const user = userEvent.setup();
+  it("先选中并转到前景，再用最新的任务内容打开一次速览", () => {
+    vi.useFakeTimers();
     const onPreviewTask = vi.fn();
-
-    render(<DashboardEmptyOrbit {...defaultProps} onPreviewTask={onPreviewTask} tasks={[task]} />);
-
-    await user.click(screen.getByRole("button", { name: "整理项目方案" }));
-
-    expect(onPreviewTask).toHaveBeenCalledWith(task);
+    const props = { ...defaultProps, onPreviewTask };
+    const { rerender } = render(<DashboardEmptyOrbit {...props} tasks={[task]} />);
+    const node = screen.getByRole("button", { name: task.title });
+    const space = screen.getByRole("group", { name: "三维任务轨道" });
+    const initial = node.style.transform;
+    fireEvent.click(node);
+    expect(node).toHaveAttribute("aria-pressed", "true");
+    expect(space).toHaveAttribute("data-focusing");
+    act(() => vi.advanceTimersByTime(200));
+    expect(node.style.transform).not.toEqual(initial);
+    expect(onPreviewTask).not.toHaveBeenCalled();
+    const updated = { ...task, title: "方案第二版" };
+    rerender(<DashboardEmptyOrbit {...props} tasks={[updated]} />);
+    act(() => vi.advanceTimersByTime(500));
+    expect(space).not.toHaveAttribute("data-focusing");
+    expect(node.style.getPropertyValue("--orbit-depth")).toBe("1.00");
+    expect(onPreviewTask).toHaveBeenCalledExactlyOnceWith(updated);
+    fireEvent.click(node);
+    expect(onPreviewTask).toHaveBeenCalledTimes(2);
   });
 
-  it("没有未完成任务时显示开始任务和示例节点", () => {
-    render(<DashboardEmptyOrbit {...defaultProps} tasks={[{ ...task, status: "done" }]} />);
+  it("转动中插入新任务，会跟随原先选中的任务到新位置", () => {
+    vi.useFakeTimers();
+    const onPreviewTask = vi.fn();
+    const props = { ...defaultProps, onPreviewTask };
+    const { rerender } = render(<DashboardEmptyOrbit {...props} tasks={[task]} />);
+    const node = screen.getByRole("button", { name: task.title });
+    fireEvent.click(node);
+    act(() => vi.advanceTimersByTime(160));
+    const inserted = { ...task, id: "new", title: "新任务" };
+    rerender(<DashboardEmptyOrbit {...props} tasks={[inserted, task]} />);
+    act(() => vi.advanceTimersByTime(750));
+    expect(node).toHaveAttribute("data-orbit-index", "1");
+    expect(node.style.getPropertyValue("--orbit-depth")).toBe("1.00");
+    expect(onPreviewTask).toHaveBeenCalledExactlyOnceWith(task);
+  });
+
+  it("改选任务时只有新目标会打开速览，Esc 中断后不会延迟弹出", () => {
+    vi.useFakeTimers();
+    const onPreviewTask = vi.fn();
+    const second = { ...task, id: "b", title: "复核方案" };
+    render(<DashboardEmptyOrbit {...defaultProps} onPreviewTask={onPreviewTask} tasks={[task, second]} />);
+    const a = screen.getByRole("button", { name: task.title });
+    const b = screen.getByRole("button", { name: second.title });
+    fireEvent.click(a);
+    act(() => vi.advanceTimersByTime(80));
+    fireEvent.click(b);
+    act(() => vi.advanceTimersByTime(800));
+    expect(a).toHaveAttribute("aria-pressed", "false");
+    expect(b).toHaveAttribute("aria-pressed", "true");
+    expect(onPreviewTask).toHaveBeenCalledExactlyOnceWith(second);
+    fireEvent.click(a);
+    act(() => vi.advanceTimersByTime(96));
+    fireEvent.keyDown(a, { key: "Escape" });
+    const frozen = a.style.transform;
+    act(() => vi.advanceTimersByTime(800));
+    expect(a.style.transform).toEqual(frozen);
+    expect(a).toHaveAttribute("aria-pressed", "false");
+    expect(onPreviewTask).toHaveBeenCalledOnce();
+  });
+
+  it("转动途中移除卡片或离开页面都不会打开过时的速览", () => {
+    vi.useFakeTimers();
+    const onPreviewTask = vi.fn();
+    const props = { ...defaultProps, onPreviewTask };
+    const { rerender, unmount } = render(<DashboardEmptyOrbit {...props} tasks={[task]} />);
+    fireEvent.click(screen.getByRole("button", { name: task.title }));
+    act(() => vi.advanceTimersByTime(100));
+    rerender(<DashboardEmptyOrbit {...props} tasks={[]} />);
+    act(() => vi.advanceTimersByTime(800));
+    expect(screen.getByRole("group", { name: "三维任务轨道" })).toHaveFocus();
+    rerender(<DashboardEmptyOrbit {...props} tasks={[task]} />);
+    fireEvent.click(screen.getByRole("button", { name: task.title }));
+    unmount();
+    act(() => vi.advanceTimersByTime(800));
+    expect(onPreviewTask).not.toHaveBeenCalled();
+  });
+
+  it("浏览器接管纵向滚动时撤回本次拖动，随后可以点按卡片", async () => {
+    const onPreviewTask = vi.fn();
+    render(<DashboardEmptyOrbit {...defaultProps} onPreviewTask={onPreviewTask} tasks={[task]} />);
+    const card = screen.getByRole("button", { name: task.title });
+    const space = screen.getByRole("group", { name: "三维任务轨道" });
+    const capture = vi.fn();
+    Object.defineProperty(card, "setPointerCapture", { value: capture });
+    Object.defineProperty(space, "clientWidth", { value: 1000 });
+    const start = { pointerId: 12, pointerType: "touch", isPrimary: true, button: 0, clientX: 40, clientY: 80 };
+    const initial = card.style.transform;
+    fireEvent.pointerDown(card, start);
+    fireEvent.pointerMove(card, { ...start, clientX: 60, clientY: 140 });
+    expect(capture).toHaveBeenCalledWith(12);
+    expect(space).toHaveClass("is-dragging");
+    fireEvent.pointerCancel(card, start);
+    expect(space).not.toHaveClass("is-dragging");
+    expect(card.style.transform).toEqual(initial);
+    fireEvent.pointerDown(card, start);
+    fireEvent.pointerUp(card, start);
+    fireEvent.click(card, { detail: 1 });
+    await waitFor(() => expect(onPreviewTask).toHaveBeenCalledOnce(), { timeout: 1600 });
+  });
+
+  it("新工作区显示开始任务和示例节点", () => {
+    render(<DashboardEmptyOrbit {...defaultProps} tasks={[]} />);
 
     expect(screen.queryByRole("button", { name: "整理项目方案" })).not.toBeInTheDocument();
     expect(screen.getByText("开始任务")).toBeInTheDocument();
@@ -84,16 +181,60 @@ describe("DashboardEmptyOrbit", () => {
     expect(screen.getByText("准备会议")).toBeInTheDocument();
   });
 
-  it("支持滚轮缩放任务空间", () => {
+  it("只拦截 Shift + 滚轮缩放，普通滚动与浏览器缩放照常工作", () => {
     render(<DashboardEmptyOrbit {...defaultProps} tasks={[task]} />);
 
-    const space = document.querySelector(".dashboard-empty-orbit__space");
+    const space = screen.getByRole("group", { name: "三维任务轨道" });
 
-    expect(space).toHaveStyle("transform: perspective(900px) rotateX(-8deg) rotateY(12deg) scale(1)");
+    expect(fireEvent.wheel(space, { deltaY: -100 })).toBe(true);
+    expect(fireEvent.wheel(space, { deltaY: -100, ctrlKey: true, shiftKey: true })).toBe(true);
+    expect(screen.getByText("100%")).toBeInTheDocument();
 
-    fireEvent.wheel(space as Element, { deltaY: -100 });
+    expect(fireEvent.wheel(space, { deltaY: -100, shiftKey: true })).toBe(false);
+    expect(screen.getByText("110%")).toBeInTheDocument();
+    fireEvent.wheel(space, { deltaX: 100, shiftKey: true });
+    expect(screen.getByText("100%")).toBeInTheDocument();
+  });
 
-    expect(space).toHaveStyle("transform: perspective(900px) rotateX(-8deg) rotateY(12deg) scale(1.1)");
+  it("用方向键和加减号调整视角，缩放有边界，Home 和重置按钮都能复位", async () => {
+    const user = userEvent.setup();
+    render(<DashboardEmptyOrbit {...defaultProps} tasks={[task]} />);
+    const space = screen.getByRole("group", { name: "三维任务轨道" });
+    const node = screen.getByRole("button", { name: task.title });
+    const before = node.style.transform;
+    space.focus();
+    await user.keyboard("{ArrowLeft}{ArrowUp}+++");
+    await waitFor(() => expect(node.style.transform).not.toEqual(before));
+    expect(screen.getByRole("button", { name: "放大" })).toBeDisabled();
+    expect(screen.getByText("120%")).toBeInTheDocument();
+    await user.keyboard("{Home}");
+    await waitFor(() => expect(node.style.transform).toEqual(before));
+    await user.keyboard("---");
+    expect(screen.getByRole("button", { name: "缩小" })).toBeDisabled();
+    expect(screen.getByText("80%")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "重置视角" }));
+    expect(screen.getByText("100%")).toBeInTheDocument();
+    await waitFor(() => expect(node.style.transform).toEqual(before));
+  });
+
+  it("能找到第九项任务，最后一项完成后自动回到有数据的分组", async () => {
+    const user = userEvent.setup();
+    const tasks = Array.from({ length: 9 }, (_, i) => ({ ...task, id: String(i), title: `任务 ${i + 1}` }));
+    const { rerender } = render(<DashboardEmptyOrbit {...defaultProps} tasks={tasks} />);
+    expect(screen.queryByRole("button", { name: "任务 9" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "下一组任务" }));
+    expect(screen.getByText("2 / 2")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "任务 9" })).toBeInTheDocument();
+    rerender(<DashboardEmptyOrbit {...defaultProps} tasks={tasks.slice(0, 8)} />);
+    expect(screen.getByRole("button", { name: "任务 1" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "任务分组" })).not.toBeInTheDocument();
+  });
+
+  it("全部完成的工作区不再显示示例任务", () => {
+    render(<DashboardEmptyOrbit {...defaultProps} tasks={[{ ...task, status: "done" }]} />);
+    expect(screen.getByText("全部完成")).toBeInTheDocument();
+    expect(screen.queryByText("整理方案")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "创建任务" })).toBeEnabled();
   });
 
   it("在用户偏好减少动画时进入静态模式", () => {
@@ -112,15 +253,20 @@ describe("DashboardEmptyOrbit", () => {
     render(<DashboardEmptyOrbit {...defaultProps} tasks={[task]} />);
 
     expect(document.querySelector(".dashboard-empty-orbit__space")).toHaveAttribute("data-render-mode", "static");
+    expect(screen.queryByRole("button", { name: "暂停轨道动画" })).not.toBeInTheDocument();
   });
 
-  it("为任务节点保留悬停暂停动画的样式钩子", () => {
+  it("可暂停、恢复轨道动画，键盘也能读取完整状态", async () => {
+    const user = userEvent.setup();
     render(<DashboardEmptyOrbit {...defaultProps} tasks={[task]} />);
 
     const node = screen.getByRole("button", { name: "整理项目方案" });
-
-    expect(node).toHaveClass("dashboard-empty-orbit__node");
-    expect(node).toHaveAttribute("data-tooltip");
+    expect(node).toHaveAccessibleDescription("待开始 · 高优先级 · 无截止日期");
+    const orbit = screen.getByRole("region", { name: "任务数据空间" });
+    await user.click(screen.getByRole("button", { name: "暂停轨道动画" }));
+    expect(orbit).toHaveAttribute("data-paused", "true");
+    await user.click(screen.getByRole("button", { name: "播放轨道动画" }));
+    expect(orbit).toHaveAttribute("data-paused", "false");
   });
 
   it("根据截止风险为任务节点增加视觉状态", () => {

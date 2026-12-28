@@ -11,10 +11,6 @@
     margin-inline: auto;
   }
 
-  .mobile-dashboard {
-    padding-bottom: 0;
-  }
-
   .date-switcher.mobile-dashboard__range {
     width: 100%;
     min-height: 40px;
@@ -49,13 +45,17 @@
     display: block;
   }
 
+  .page-stack:has(> .dashboard-mobile-only),
+  .mobile-dashboard {
+    gap: 18px;
+  }
+
   .mobile-dashboard {
     display: grid;
-    gap: 18px;
     width: 100%;
     max-width: 760px;
     margin: 0 auto;
-    padding: 2px 0 28px;
+    padding-top: 2px;
     color: #171a20;
   }
 

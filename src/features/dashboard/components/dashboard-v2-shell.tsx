@@ -6,7 +6,6 @@ import type {
 } from "@/features/dashboard/components/dashboard-range-menu";
 import { DashboardRangeMenu } from "@/features/dashboard/components/dashboard-range-menu";
 import { DashboardWorkspace } from "@/features/dashboard/components/dashboard-workspace";
-import { DashboardEmptyOrbit } from "@/features/dashboard/components/dashboard-empty-orbit";
 import { DashboardDistributionPanel } from "@/features/dashboard/components/dashboard-distribution-panel";
 import { TaskFormDialog } from "@/features/tasks/components/task-form-dialog";
 import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
@@ -23,7 +22,6 @@ const DashboardTrendPanel = dynamic(
 type DashboardV2ShellProps = {
   stats: DashboardStats;
   priorityTasks: DashboardStats["focusTasks"];
-  orbitTasks?: DashboardStats["focusTasks"];
   range: DashboardAnalyticsRange;
   rangeLabel: string;
   isLoading?: boolean;
@@ -45,7 +43,6 @@ type DashboardV2ShellProps = {
 export function DashboardV2Shell({
   stats,
   priorityTasks,
-  orbitTasks = priorityTasks,
   range,
   rangeLabel,
   isLoading = false,
@@ -80,7 +77,6 @@ export function DashboardV2Shell({
     return (
       <section className="dashboard-v2-shell dashboard-v2-shell--empty" aria-label="总览空状态">
         {pageToolbar}
-        <DashboardEmptyOrbit tasks={orbitTasks} onPreviewTask={onPreviewTask} onCreateTask={onCreateTask} />
       </section>
     );
   }
@@ -98,7 +94,6 @@ export function DashboardV2Shell({
           onToggleTask={onToggleTask}
           onStatusFilter={onStatusFilter}
         />
-        <DashboardEmptyOrbit tasks={orbitTasks} onPreviewTask={onPreviewTask} onCreateTask={onCreateTask} />
       </section>
     );
   }

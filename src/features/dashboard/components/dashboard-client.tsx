@@ -4,6 +4,8 @@ import { useCallback, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { MobileDashboardOverview } from "@/features/dashboard/components/mobile-dashboard-overview";
+import { DashboardEmptyOrbit } from "@/features/dashboard/components/dashboard-empty-orbit";
+import { positionOrbitPreview } from "@/features/dashboard/utils/orbit-preview";
 import { DashboardV2Shell } from "@/features/dashboard/components/dashboard-v2-shell";
 import type { DashboardPriorityFilters } from "@/features/dashboard/types/dashboard-query";
 import { useDashboardSummary } from "@/features/dashboard/hooks/use-dashboard-summary";
@@ -11,11 +13,12 @@ import type { TaskFormValues } from "@/features/tasks/schemas/task-schema";
 import { useAuth } from "@/features/auth/providers/auth-provider";
 import { useTaskStore } from "@/features/tasks/store/task-store";
 import { TaskQuickViewDialog } from "@/features/tasks/components/task-quick-view-dialog";
-import { toDashboardTaskPreview, type DashboardTaskPreview } from "@/features/tasks/utils/task-analytics";
+import type { DashboardTaskPreview } from "@/features/tasks/utils/task-analytics";
 import type { Task } from "@/features/tasks/types/task.types";
 import { buildTasksHref } from "@/shared/lib/constants/query-params";
 import { getTaskRepository } from "@/features/tasks/repositories/task-repository-selector";
 import { isDesktopRuntime } from "@/shared/lib/desktop/bridge";
+import { useDesktopRuntime } from "@/shared/hooks/use-desktop-runtime";
 import { latestTask } from "@/features/tasks/utils/task-evolution-navigation";
 import { useToast } from "@/shared/providers/toast-provider";
 
@@ -39,6 +42,7 @@ type DashboardClientProps = {
 
 export function DashboardClient({ initialRange = "today" }: DashboardClientProps) {
   const { user, isLoading: isAuthLoading } = useAuth();
+  const isDesktop = useDesktopRuntime();
   const { showToast } = useToast();
   const router = useRouter();
   const pathname = usePathname();
@@ -51,8 +55,10 @@ export function DashboardClient({ initialRange = "today" }: DashboardClientProps
   const deleteTask = useTaskStore((state) => state.deleteTask);
   const executeEvolution = useTaskStore((state) => state.executeEvolution);
   const storeTasks = useTaskStore((state) => state.tasks);
-  const lastLoadedUserId = useTaskStore((state) => state.lastLoadedUserId);
-  const syncedTasks = !isAuthLoading && (!user || lastLoadedUserId === user.id) ? storeTasks : [];
+  const hasWorkspaceTasks = useTaskStore(
+    (state) => state.hasLoadedTasks && state.lastLoadedUserId === (user?.id ?? null),
+  );
+  const syncedTasks = !isAuthLoading && hasWorkspaceTasks ? storeTasks : [];
   const [preview, setPreview] = useState<{ userId?: string; task: Task } | null>(null);
   const previewTask =
     preview?.userId === user?.id && !isAuthLoading
@@ -80,9 +86,6 @@ export function DashboardClient({ initialRange = "today" }: DashboardClientProps
   const isAccountEmpty = !isAuthLoading && !isSummaryLoading && !hasAnyTasks && !error;
   const isRangeEmpty = !isSummaryLoading && !error && hasAnyTasks && stats.totalCount === 0;
   const rangeLabel = rangeOptions.find((item) => item.value === range)?.label ?? "今天";
-  const orbitTasks = syncedTasks.some((task) => task.status !== "done")
-    ? syncedTasks.filter((task) => task.status !== "done").map(toDashboardTaskPreview)
-    : stats.focusTasks;
 
   const handleRangeChange = (nextRange: DashboardRange) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -158,7 +161,6 @@ export function DashboardClient({ initialRange = "today" }: DashboardClientProps
         <DashboardV2Shell
           stats={stats}
           priorityTasks={stats.focusTasks}
-          orbitTasks={orbitTasks}
           range={range}
           rangeLabel={rangeLabel}
           isLoading={isSummaryLoading}
@@ -188,9 +190,20 @@ export function DashboardClient({ initialRange = "today" }: DashboardClientProps
           onPreviewTask={handlePreviewTask}
         />
       </div>
+      {!isAuthLoading && (
+        <DashboardEmptyOrbit
+          key={`orbit-${user?.id ?? "guest"}`}
+          tasks={syncedTasks}
+          remoteUserId={!isDesktop && !hasWorkspaceTasks ? user?.id : undefined}
+          hasAnyTasks={hasAnyTasks}
+          onPreviewTask={handlePreviewTask}
+          onCreateTask={handleCreateTask}
+        />
+      )}
       <TaskQuickViewDialog
         key={user?.id ?? "guest"}
         task={previewTask}
+        overlayRef={positionOrbitPreview}
         onLoadTask={loadPreview}
         onExecuteEvolution={async (task, command) => {
           const saved = await executeEvolution(task.id, command, user?.id);
