@@ -8,7 +8,12 @@ export const EVOLUTION_HEADER_HEIGHT = 44;
 
 // Keep the first four lanes together in a narrow workbench. Wider histories pan
 // independently of the records, so their lanes can retain legible labels.
-export function evolutionLaneWidth(containerWidth: number, lanes: number) {
+export function evolutionLaneWidth(containerWidth: number, lanes: number, featured = false) {
+  if (featured && lanes <= 4) {
+    const available = Math.min(containerWidth - 138, 740);
+    const proportion = containerWidth >= 580 ? 0.465 : 0.4;
+    return Math.max(34, Math.floor(Math.min(available, Math.max(lanes * 44, containerWidth * proportion)) / lanes));
+  }
   if (lanes === 1) return 56;
   if (lanes > 4) return containerWidth < 480 ? 52 : 68;
   const preferred = Math.max(containerWidth * 0.34, lanes * 44);
@@ -137,6 +142,54 @@ export function buildEvolutionGraph(evolution: TaskEvolution): EvolutionGraphTop
   return { nodes, edges, lanes, laneCount: Math.max(0, ...lanes.values()) + 1 };
 }
 
+/**
+ * Project the paths that existed at a particular revision, retaining the final
+ * lane assignments so tracks don't jump during playback. A decision may have
+ * been withdrawn later, and a paused/ended branch may not be closed yet.
+ */
+export function evolutionPlaybackTopology(
+  topology: EvolutionGraphTopology,
+  through: number,
+  baselineStatus: TaskEvolution["baselineStatus"],
+): EvolutionGraphTopology {
+  if (through >= (topology.nodes.at(-1)?.event.revision ?? 0)) return topology;
+  const present = new Set<string>();
+  const withdrawn = new Set<string>();
+  const open = new Map<string, EvolutionGraphNode>();
+  let main: string | undefined;
+  let done = baselineStatus === "done";
+  for (const node of topology.nodes) {
+    const { event, branchId, marker } = node;
+    if (event.revision > through) break;
+    present.add(event.id);
+    if (node.main) main = event.id;
+    if (event.kind === "complete") done = true;
+    if (event.kind === "reopen") done = false;
+    const action = event.command?.action;
+    if (action?.type === "withdraw_adoption") withdrawn.add(action.adoptionId);
+    if (!branchId || (node.main && marker !== "fork")) continue;
+    if (marker === "paused" || marker === "ended" || marker === "transferred") open.delete(branchId);
+    else if (marker === "fork" || action?.type === "set_branch_status" || open.has(branchId)) open.set(branchId, node);
+  }
+  const edges: EvolutionGraphEdge[] = [];
+  for (const edge of topology.edges) {
+    if (!edge.to || !present.has(edge.to)) continue;
+    edges.push(edge.kind === "merge" ? { ...edge, withdrawn: withdrawn.has(edge.to) } : edge);
+  }
+  if (main && !done) edges.push({ id: "main:head", kind: "main", from: main, to: null, lane: 0 });
+  for (const [branchId, node] of open) {
+    edges.push({
+      id: `head:${branchId}`,
+      from: node.event.id,
+      to: null,
+      branchId,
+      lane: topology.lanes.get(branchId)!,
+      kind: node.marker === "fork" ? "fork" : "branch",
+    });
+  }
+  return { ...topology, edges };
+}
+
 const ordinaryEvents = new Set(["record_progress", "add_step", "set_step_done"]);
 /** Collapsing hides labels, never the topology needed to connect surrounding nodes. */
 export function buildEvolutionGraphRows(
@@ -161,7 +214,12 @@ export function buildEvolutionGraphRows(
   return rows.reverse();
 }
 
-export type EvolutionGraphPath = { edge: EvolutionGraphEdge; d: string; continuation: boolean };
+export type EvolutionGraphPath = {
+  edge: EvolutionGraphEdge;
+  d: string;
+  continuation: boolean;
+  openTip?: { x: number; y: number };
+};
 /** Preserve hidden joints between key rows without spending a preview row on each gap. */
 export function compactEvolutionRows(rows: EvolutionGraphRow[]): EvolutionGraphRow[] {
   const compact: EvolutionGraphRow[] = [];
@@ -182,12 +240,15 @@ export function projectEvolutionGraph(
   limit: number,
   laneWidth = 64,
   rowHeight = EVOLUTION_ROW_HEIGHT,
+  headY = -12,
+  firstRow = 0,
 ) {
-  const rows = allRows.slice(0, limit);
+  const rows = allRows.slice(firstRow, firstRow + limit);
   const height = rows.length * rowHeight;
   const width = topology.laneCount * laneWidth;
   const position = new Map<string, { index: number; hidden: boolean }>();
-  allRows.forEach((row, index) => {
+  allRows.forEach((row, absoluteIndex) => {
+    const index = absoluteIndex - firstRow;
     if (row.type === "event") {
       position.set(row.id, { index, hidden: false });
       row.hiddenBefore?.forEach((id) => position.set(id, { index: index - 0.5, hidden: true }));
@@ -202,12 +263,13 @@ export function projectEvolutionGraph(
     const source = position.get(edge.from);
     const target = edge.to ? position.get(edge.to) : undefined;
     if (!source || (edge.to && !target)) continue;
-    if (source.index >= rows.length && target && target.index >= rows.length) continue;
+    if ((firstRow > 0 && source.index < 0) || (source.index >= rows.length && target && target.index >= rows.length))
+      continue;
     if (target && source.index === target.index) continue;
     // Keep offscreen coordinates real. Clamping before routing would invent a
     // fork bend at the page boundary instead of clipping the actual old path.
     const sourceY = (source.index + 0.5) * rowHeight;
-    const targetY = target ? (target.index + 0.5) * rowHeight : -12;
+    const targetY = target ? (target.index + 0.5) * rowHeight : headY;
     const sourceX = x(edge.kind === "main" || edge.kind === "fork" ? (byId.get(edge.from)?.lane ?? 0) : edge.lane);
     const targetX = x(edge.kind === "main" || edge.kind === "merge" ? 0 : edge.lane);
     // A merge may use an older result, with newer branch commits in between.
@@ -215,7 +277,8 @@ export function projectEvolutionGraph(
     const bend = Math.min(44, (sourceY - targetY) * 0.48);
     const points: [number, number][] = [[sourceX, sourceY]];
     if (edge.kind === "fork") {
-      points.push([targetX, sourceY - Math.min(44, (sourceY - targetY) * 0.82)]);
+      const sweep = Math.min(Math.max(44, rowHeight * 0.76), (sourceY - targetY) * 0.92);
+      points.push([targetX, sourceY - sweep]);
     } else if (edge.kind === "merge") {
       // Separate overlapping adoptions from the same branch, including partial
       // adoptions of the very same result. Reuse space once a path has ended.
@@ -228,12 +291,18 @@ export function projectEvolutionGraph(
       points.push([mergeX, sourceY - bend], [mergeX, targetY + bend]);
     }
     points.push([targetX, targetY]);
-    const between = target ? allRows.slice(target.index, source.index + 1) : allRows.slice(0, source.index + 1);
+    const start = Math.max(0, (target?.index ?? 0) + firstRow);
+    const end = Math.min(firstRow + rows.length, source.index + firstRow + 1);
     paths.push({
       edge,
       d: curve(points) ?? "",
-      continuation: source.index >= rows.length || between.some((row) => row.type === "gap") || !target,
+      continuation:
+        source.index >= rows.length ||
+        !target ||
+        target.index < 0 ||
+        allRows.slice(start, end).some((row) => row.type === "gap"),
+      openTip: !target && edge.branchId && targetY >= 0 ? { x: targetX, y: targetY } : undefined,
     });
   }
-  return { rows, paths, width, height, rowHeight, remaining: Math.max(0, allRows.length - rows.length) };
+  return { rows, paths, width, height, rowHeight, remaining: Math.max(0, allRows.length - firstRow - rows.length) };
 }

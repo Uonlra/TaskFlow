@@ -3,6 +3,7 @@ import {
   buildEvolutionGraph,
   buildEvolutionGraphRows,
   compactEvolutionRows,
+  evolutionPlaybackTopology,
   projectEvolutionGraph,
   EVOLUTION_ROW_HEIGHT,
 } from "./task-evolution-graph";
@@ -27,6 +28,41 @@ describe("evolution graph topology", () => {
     ]);
     expect(projected.paths.some((path) => path.edge.from === "last-note" && path.continuation)).toBe(true);
   });
+  it("plays only paths already reached without moving lanes or anticipating later withdrawals", () => {
+    const state = graphFixture();
+    const graph = buildEvolutionGraph(state);
+    const at = (id: string) =>
+      evolutionPlaybackTopology(graph, state.events.find((event) => event.id === id)!.revision, state.baselineStatus);
+    expect(at("a").lanes).toBe(graph.lanes);
+    expect(at("a").edges).toContainEqual(expect.objectContaining({ id: "head:a", kind: "fork", from: "a" }));
+    expect(at("a").edges.some((edge) => edge.branchId === "b")).toBe(false);
+    expect(at("rb").edges.some((edge) => edge.kind === "merge")).toBe(false);
+    expect(at("m2").edges.find((edge) => edge.id === "merge:m2")).toMatchObject({ from: "ra", withdrawn: false });
+    expect(at("m2").edges.some((edge) => edge.id === "head:b")).toBe(true);
+    expect(at("pause-b").edges.some((edge) => edge.id === "head:b")).toBe(false);
+    expect(at("c").edges.some((edge) => edge.id === "head:c")).toBe(true);
+    expect(at("w2")).toBe(graph);
+    expect(at("w2").edges.find((edge) => edge.id === "merge:m2")?.withdrawn).toBe(true);
+  });
+
+  it("removes the open mainline tip while a task was complete", () => {
+    const stopped = graphCommand(graphFixture(), "stop-a", {
+      type: "set_branch_status",
+      branchId: "a",
+      status: "ended",
+      reason: "验证结束",
+    });
+    const completed = graphCommand(stopped, "finish", { type: "complete", note: "可以检索文档" });
+    const state = graphCommand(completed, "again", { type: "reopen", reason: "改进检索速度" });
+    const graph = buildEvolutionGraph(state);
+    expect(
+      evolutionPlaybackTopology(graph, completed.revision, state.baselineStatus).edges.some(
+        (edge) => edge.id === "main:head",
+      ),
+    ).toBe(false);
+    expect(graph.edges.find((edge) => edge.id === "main:head")?.from).toBe("again");
+  });
+
   it("keeps main events on lane zero and parallel explorations on distinct lanes", () => {
     const graph = buildEvolutionGraph(graphFixture());
     expect(graph.nodes.filter((node) => node.main).every((node) => node.lane === 0)).toBe(true);

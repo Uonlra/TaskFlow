@@ -7,11 +7,12 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
-import { Crosshair, GitBranch, Maximize, Minus, Plus, X } from "lucide-react";
+import { Crosshair, GitBranch, Map as MapIcon, Maximize, Minus, Plus, X } from "lucide-react";
 import type { ExplorationBranch, TaskEvolution } from "@/features/tasks/types/task-evolution.types";
 import {
   buildEvolutionGraphRows,
@@ -25,9 +26,15 @@ import { TaskEvolutionEventDetails } from "./task-evolution-event-details";
 import { TaskEvolutionRails } from "./task-evolution-rails";
 import { useTaskEvolutionCamera } from "./task-evolution-camera";
 
-const LANE_WIDTH = 76;
-const RECORD_WIDTH = 340;
-const ROW_HEIGHT = 64;
+const narrowQuery = "(max-width: 700px)";
+function subscribeToWidth(update: () => void) {
+  const media = window.matchMedia(narrowQuery);
+  media.addEventListener("change", update);
+  return () => media.removeEventListener("change", update);
+}
+function narrowViewport() {
+  return window.matchMedia(narrowQuery).matches;
+}
 
 type CanvasProps = {
   evolution: TaskEvolution;
@@ -51,9 +58,21 @@ export function TaskEvolutionCanvas({
   onClose,
 }: CanvasProps) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const narrow = useSyncExternalStore(subscribeToWidth, narrowViewport, () => false);
+  const wide = topology.laneCount > 4;
+  const sparse = !wide && topology.nodes.length <= 4;
+  const laneWidth = narrow
+    ? Math.max(48, Math.floor(156 / topology.laneCount))
+    : wide
+      ? 80
+      : Math.min(232, Math.floor(494 / topology.laneCount));
+  const recordWidth = narrow ? 212 : 388;
+  const rowHeight = sparse ? Math.round((narrow ? 298 : 374) / topology.nodes.length) : narrow ? 80 : 84;
   const titleId = useId();
   const mainOption = useId();
   const [selectedId, setSelectedId] = useState(initialEventId);
+  const [showMap, setShowMap] = useState(false);
+  const mapId = useId();
   const [focus, setFocus] = useState(initialBranch);
   const [hovered, setHovered] = useState<string>();
   const [hoveredLane, setHoveredLane] = useState<string>();
@@ -96,9 +115,9 @@ export function TaskEvolutionCanvas({
       records,
       dates,
       rowsById: new Map(records.map((record, index) => [record.node.event.id, index])),
-      graph: projectEvolutionGraph(topology, rows, rows.length, LANE_WIDTH, ROW_HEIGHT),
+      graph: projectEvolutionGraph(topology, rows, rows.length, laneWidth, rowHeight, sparse ? 18 : 10),
     };
-  }, [evolution, topology]);
+  }, [evolution, topology, laneWidth, rowHeight, sparse]);
 
   const selectedIndex = rowsById.get(selectedId ?? "");
   const selected = selectedIndex === undefined ? undefined : records[selectedIndex];
@@ -125,13 +144,11 @@ export function TaskEvolutionCanvas({
     },
     [highlight, trace],
   );
-  const stage = { width: graph.width + RECORD_WIDTH, height: Math.max(graph.height, ROW_HEIGHT) };
-  const latestLaneX = ((records[0]?.node.lane ?? 0) + 0.5) * LANE_WIDTH;
+  const stage = { width: graph.width + recordWidth, height: Math.max(graph.height, rowHeight) };
+  const latestLaneX = ((records[0]?.node.lane ?? 0) + 0.5) * laneWidth;
   const initialIndex =
-    rowsById.get(initialEventId ?? "") ??
-    (initialBranch === null
-      ? -1
-      : records.findIndex(({ node }) => (initialBranch === "" ? node.main : node.branchId === initialBranch)));
+    selectedIndex ??
+    (focus === null ? -1 : records.findIndex(({ node }) => (focus === "" ? node.main : node.branchId === focus)));
   const {
     viewport,
     size,
@@ -153,9 +170,10 @@ export function TaskEvolutionCanvas({
     initialIndex < 0
       ? undefined
       : {
-          x: (records[initialIndex].node.lane + 0.5) * LANE_WIDTH + RECORD_WIDTH / 3,
-          y: (initialIndex + 0.5) * ROW_HEIGHT,
+          x: (records[initialIndex].node.lane + 0.5) * laneWidth + recordWidth / 3,
+          y: (initialIndex + 0.5) * rowHeight,
         },
+    wide,
   );
 
   const select = useCallback((id: string) => {
@@ -165,9 +183,9 @@ export function TaskEvolutionCanvas({
 
   const centerRecord = useCallback(
     (index: number) => {
-      center({ x: graph.width + RECORD_WIDTH / 2, y: (index + 0.5) * ROW_HEIGHT }, 0.9);
+      center({ x: graph.width + recordWidth / 2, y: (index + 0.5) * rowHeight }, 0.9);
     },
-    [center, graph.width],
+    [center, graph.width, rowHeight, recordWidth],
   );
 
   function locate(id: string, adoptionId?: string) {
@@ -178,10 +196,10 @@ export function TaskEvolutionCanvas({
     requestAnimationFrame(() =>
       center(
         {
-          x: (records[index].node.lane + 0.5) * LANE_WIDTH + RECORD_WIDTH / 3,
-          y: (index + 0.5) * ROW_HEIGHT,
+          x: wide ? (records[index].node.lane + 0.5) * laneWidth + recordWidth / 3 : stage.width / 2,
+          y: (index + 0.5) * rowHeight,
         },
-        Math.max(camera.scale, size.width < 500 ? 0.68 : 0.93),
+        Math.max(camera.scale, size.width < 500 ? 0.74 : 0.93),
       ),
     );
   }
@@ -194,9 +212,14 @@ export function TaskEvolutionCanvas({
       const index = records.findIndex(({ node }) => (id === "" ? node.main : node.branchId === id));
       if (id === null || index < 0) return;
       const lane = id === "" ? 0 : (topology.lanes.get(id) ?? 0);
-      requestAnimationFrame(() => center({ x: (lane + 0.5) * LANE_WIDTH + 70, y: (index + 0.5) * ROW_HEIGHT }, 0.9));
+      requestAnimationFrame(() =>
+        center(
+          { x: wide ? (lane + 0.5) * laneWidth + 70 : stage.width / 2, y: (index + 0.5) * rowHeight },
+          Math.max(camera.scale, narrow ? 0.74 : 0.9),
+        ),
+      );
     },
-    [center, records, topology.lanes],
+    [center, records, topology.lanes, stage.width, narrow, wide, camera.scale, laneWidth, rowHeight],
   );
 
   function keyboard(event: KeyboardEvent<HTMLDivElement>) {
@@ -234,6 +257,7 @@ export function TaskEvolutionCanvas({
   return (
     <dialog
       className="task-evolution-graph task-tree-canvas"
+      data-sparse={sparse || undefined}
       ref={dialog}
       aria-labelledby={titleId}
       onKeyDown={(event) => {
@@ -359,7 +383,10 @@ export function TaskEvolutionCanvas({
               <div
                 className="task-tree-canvas-lane-labels"
                 aria-hidden="true"
-                style={{ transform: `translateX(${x}px)`, gridAutoColumns: `${LANE_WIDTH * scale}px` }}
+                style={{
+                  transform: `translate(${x}px, ${Math.max(0, y - 47)}px)`,
+                  gridAutoColumns: `${laneWidth * scale}px`,
+                }}
               >
                 {lanes.map((branches, lane) => {
                   const branch = branches.find((item) => item.id === highlight) ?? branches[0];
@@ -386,6 +413,8 @@ export function TaskEvolutionCanvas({
             >
               <CanvasContent
                 graph={graph}
+                laneWidth={laneWidth}
+                recordWidth={recordWidth}
                 records={records}
                 selected={selectedId}
                 hovered={hovered}
@@ -404,10 +433,18 @@ export function TaskEvolutionCanvas({
               />
             </div>
           </div>
-          <div className="task-tree-minimap">
+          <div className="task-tree-minimap" id={mapId} hidden={narrow && !showMap}>
             <span>导航图</span>
             <svg viewBox={`0 0 ${stage.width} ${stage.height}`} onClick={miniJump} aria-hidden="true">
               <MinimapPaths graph={graph} color={color} />
+              <rect
+                x={graph.width + 3}
+                y={2}
+                width={recordWidth - 6}
+                height={Math.max(1, graph.height - 4)}
+                fill="var(--muted)"
+                opacity=".15"
+              />
               <rect
                 x={-x / scale}
                 y={-y / scale}
@@ -499,7 +536,19 @@ export function TaskEvolutionCanvas({
         <span>
           {records.length} 条记录 · {evolution.branches.length} 个探索分支
         </span>
-        <span>拖动平移 · 滚轮缩放</span>
+        {narrow ? (
+          <button
+            type="button"
+            aria-expanded={showMap}
+            aria-controls={mapId}
+            onClick={() => setShowMap((open) => !open)}
+          >
+            <MapIcon size={14} aria-hidden="true" />
+            导航图
+          </button>
+        ) : (
+          <span>拖动平移 · 滚轮缩放</span>
+        )}
       </footer>
     </dialog>
   );
@@ -510,6 +559,8 @@ type CanvasRecord = ReturnType<typeof describeEvolutionEvent> & { node: Evolutio
 
 const CanvasContent = memo(function CanvasContent({
   graph,
+  laneWidth,
+  recordWidth,
   records,
   selected,
   latest,
@@ -527,6 +578,8 @@ const CanvasContent = memo(function CanvasContent({
   centerRecord,
 }: {
   graph: CanvasGraph;
+  laneWidth: number;
+  recordWidth: number;
   records: CanvasRecord[];
   selected: string | null;
   latest?: string;
@@ -543,6 +596,7 @@ const CanvasContent = memo(function CanvasContent({
   hoverLane: (id?: string) => void;
   centerRecord: (index: number) => void;
 }) {
+  const { rowHeight } = graph;
   const [keyboardId, setKeyboardId] = useState<string>();
   const list = useRef<HTMLOListElement>(null);
   function moveFocus(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -555,7 +609,9 @@ const CanvasContent = memo(function CanvasContent({
     <>
       <TaskEvolutionRails
         graph={graph}
-        laneWidth={LANE_WIDTH}
+        featured
+        annotated={graph.rows.length <= 4 && laneWidth >= 130}
+        laneWidth={laneWidth}
         latestId={latest}
         selectedId={selected}
         hoveredId={hovered}
@@ -569,7 +625,7 @@ const CanvasContent = memo(function CanvasContent({
         onSelectNode={select}
         onSelectLane={focusLane}
       />
-      <ol ref={list} className="task-tree-canvas-records" style={{ left: graph.width, width: RECORD_WIDTH }}>
+      <ol ref={list} className="task-tree-canvas-records" style={{ left: graph.width, width: recordWidth }}>
         {records.map(({ node, label, detail, branch, adoption, time }, index) => {
           const id = node.event.id;
           const version = versions.get(adoption?.resultId ?? id);
@@ -577,7 +633,7 @@ const CanvasContent = memo(function CanvasContent({
             <li
               key={id}
               style={
-                { top: index * ROW_HEIGHT, height: ROW_HEIGHT, "--node-color": color(node.branchId) } as CSSProperties
+                { top: index * rowHeight, height: rowHeight, "--node-color": color(node.branchId) } as CSSProperties
               }
             >
               <button
@@ -594,14 +650,22 @@ const CanvasContent = memo(function CanvasContent({
                   setKeyboardId(id);
                   centerRecord(index);
                 }}
-                onMouseEnter={() => hover(id)}
+                onMouseMove={() => {
+                  if (hovered !== id) hover(id);
+                }}
                 onMouseLeave={() => hover()}
               >
                 <strong>{detail || label}</strong>
                 <small>
-                  {id === latest ? "最新 · " : ""}
-                  {branch?.title ?? "主线"} · {label}
-                  {version ? ` V${version}` : ""} · {time}
+                  <span>
+                    {id === latest ? "最新 · " : ""}
+                    {node.marker === "fork" ? "从主线分出" : (branch?.title ?? "主线")}
+                    {detail && node.marker !== "fork" ? ` · ${label}` : ""}
+                    {version ? ` V${version}` : ""}
+                  </span>
+                  <time dateTime={node.event.occurredAt} title={time}>
+                    {recordWidth < 300 ? time.replace(/^\d{4}\//, "") : time}
+                  </time>
                 </small>
               </button>
             </li>

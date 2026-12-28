@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen, within, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TaskEvolutionGraph } from "./task-evolution-graph";
@@ -9,6 +9,28 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
 describe("TaskEvolutionGraph", () => {
+  it("restores the inspected record after replay and only marks a withdrawal from its own frame", async () => {
+    const user = userEvent.setup();
+    const state = graphFixture();
+    const { container } = render(<TaskEvolutionGraph evolution={state} />);
+    const adopted = screen.getByRole("button", { name: /纳入主线 主线.*补充关联方法/ });
+    await user.click(adopted);
+    const slider = screen.getByRole("slider", { name: "演进回放进度" });
+    fireEvent.change(slider, { target: { value: 1 } });
+    expect(container.querySelector('[data-edge-kind="merge"]')).toBeNull();
+    expect(screen.queryByRole("region", { name: "节点详情" })).toBeNull();
+    await user.click(adopted);
+    expect(adopted).toHaveAttribute("aria-current", "step");
+    expect(adopted).not.toHaveTextContent("已撤回");
+    expect(slider).toHaveValue(String(state.events.find((event) => event.id === "m2")!.revision));
+    fireEvent.change(slider, { target: { value: state.revision } });
+    expect(adopted).toHaveTextContent("已撤回");
+    await user.click(screen.getByRole("button", { name: "退出回放" }));
+    expect(screen.getByRole("button", { name: "回放演进" })).toHaveFocus();
+    expect(screen.getByRole("region", { name: "节点详情" })).toHaveTextContent("补充关联方法");
+    expect(adopted).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("keeps the exact adoption highlighted when tracing back past a newer version and returning", async () => {
     const user = userEvent.setup();
     const { container } = render(<TaskEvolutionGraph evolution={graphFixture()} />);

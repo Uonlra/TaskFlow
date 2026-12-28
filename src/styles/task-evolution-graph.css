@@ -1,5 +1,7 @@
 @import "./task-evolution-canvas.css";
 
+.task-evolution-workspace,
+.task-detail-page,
 .task-evolution-graph {
   --evolution-branch-0: #00846f;
   --evolution-branch-1: #8054bd;
@@ -7,6 +9,8 @@
   --evolution-branch-3: #1385ac;
   --evolution-branch-4: #bc537d;
   --evolution-rail-surface: color-mix(in srgb, var(--primary) 4.5%, var(--surface-strong));
+}
+.task-evolution-graph {
   min-width: 0;
   border: 1px solid color-mix(in srgb, var(--primary) 18%, var(--border));
   border-radius: var(--radius-panel);
@@ -15,6 +19,8 @@
 }
 :root[data-theme="dark"] .task-evolution-graph {
   --primary: #91afff;
+}
+:root[data-theme="dark"] :is(.task-evolution-workspace, .task-detail-page, .task-evolution-graph) {
   --evolution-branch-0: #58c0a7;
   --evolution-branch-1: #b394dc;
   --evolution-branch-2: #d5ae59;
@@ -45,6 +51,10 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+.task-tree-heading-icon {
+  color: var(--primary);
+  flex: none;
 }
 .task-evolution-graph-count {
   min-width: 22px;
@@ -128,13 +138,330 @@
 }
 .task-evolution-graph-table {
   /* Keep copy pinned while the full, uncompressed graph pans behind it. */
-  --graph-visible-width: min(var(--graph-width), max(176px, 34cqi), 100cqi - 114px);
+  --graph-visible-width: min(var(--graph-width), var(--tree-pan-width, max(176px, 34cqi)), 100cqi - 114px);
   --graph-copy-width: calc(100cqi - max(0px, var(--graph-visible-width)));
   position: relative;
   min-width: calc(var(--graph-width) + var(--graph-copy-width));
   background:
     radial-gradient(color-mix(in srgb, var(--primary) 15%, transparent) 0.7px, transparent 0.9px) 0 0 / 14px 14px,
     var(--evolution-rail-surface);
+}
+.task-evolution-graph.is-featured-tree {
+  container: tree-panel / inline-size;
+  padding: 0;
+  border-radius: var(--detail-radius, 8px);
+  border: 1px solid var(--detail-line, var(--border));
+  box-shadow: var(--detail-shadow);
+  overflow: clip;
+}
+.is-featured-tree > .task-evolution-graph-heading {
+  gap: 12px;
+  padding: 12px 20px;
+  margin: 0;
+}
+.is-featured-tree > .task-evolution-graph-heading h2 {
+  font-size: 17px;
+  font-weight: 600;
+}
+.is-featured-tree .task-tree-heading-icon {
+  color: var(--detail-ink);
+}
+.is-featured-tree .task-evolution-graph-count {
+  color: var(--detail-muted);
+  background-color: var(--surface-soft);
+  font-weight: 550;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  border-radius: var(--radius-panel);
+  line-height: 1.7;
+}
+.is-featured-tree .task-evolution-graph-toolbar {
+  flex-wrap: nowrap;
+  gap: 5px;
+  min-width: 0;
+}
+.is-featured-tree .task-evolution-graph-toolbar .task-tree-mode,
+.is-featured-tree .task-evolution-graph-toolbar .task-tree-select {
+  height: 34px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-panel);
+  background-color: transparent;
+  font-size: 12px;
+  color: var(--detail-muted);
+  white-space: nowrap;
+}
+.is-featured-tree .task-evolution-graph-toolbar .task-tree-expand {
+  order: 1;
+  color: var(--detail-ink);
+  background: var(--primary-surface);
+  padding-inline: 10px;
+  margin-left: 5px;
+}
+.is-featured-tree .task-evolution-graph-toolbar .task-tree-mode:is(:hover, [aria-pressed="true"]),
+.is-featured-tree .task-evolution-graph-toolbar .task-tree-select:hover {
+  color: var(--detail-ink);
+  border-color: var(--detail-line);
+  background-color: var(--primary-surface);
+}
+.is-featured-tree .task-tree-select {
+  position: relative;
+}
+.is-featured-tree .task-tree-select svg {
+  position: absolute;
+  left: 9px;
+  pointer-events: none;
+}
+.is-featured-tree .task-tree-select svg:last-child {
+  left: auto;
+  right: 8px;
+}
+.is-featured-tree .task-tree-select select {
+  appearance: none;
+  text-overflow: ellipsis;
+  border: 0;
+  border-radius: var(--radius-panel);
+  color: inherit;
+  background: transparent;
+  padding: 4px 26px 4px 30px;
+  max-width: 146px;
+  field-sizing: content;
+}
+.is-featured-tree .task-tree-select option {
+  background: var(--surface-strong);
+}
+.is-featured-tree > .task-evolution-graph-scroll {
+  position: relative;
+  border-radius: 0;
+  border: 0;
+  scrollbar-gutter: auto;
+  scrollbar-color: color-mix(in srgb, var(--muted) 38%, transparent) var(--surface-strong);
+}
+.task-evolution-graph-table.is-contained-rail {
+  --graph-visible-width: var(--graph-width);
+}
+.task-evolution-graph-table.is-featured-rail {
+  --rail-grid: color-mix(in srgb, var(--primary) 15%, transparent);
+  --rail-mist: color-mix(in srgb, var(--primary) 7%, transparent);
+  --rail-base: var(--evolution-rail-surface);
+  --rail-heading: color-mix(in srgb, var(--primary) 7%, var(--surface-strong));
+  background:
+    radial-gradient(var(--rail-grid) 0.8px, transparent 1px) center / 18px 18px,
+    radial-gradient(ellipse at top left, var(--rail-mist), transparent 72%) left top / var(--graph-width)
+      min(640px, 100%) no-repeat,
+    var(--rail-base);
+}
+:root[data-theme="dark"] .is-featured-rail {
+  --rail-grid: #a6c4ff2b;
+  --rail-mist: #30489170;
+  --rail-base: #111c32;
+  --rail-heading: #1b2945;
+  --evolution-rail-surface: #111c32;
+}
+:root[data-theme="dark"] .is-featured-rail :is(.task-tree-lanes, .task-evolution-graph-svg) {
+  --primary: #8eb2ff;
+  --muted: #b1c6e8;
+  --evolution-branch-0: #5ae7c4;
+  --evolution-branch-1: #ceb4ff;
+  --evolution-branch-2: #ffc779;
+  --evolution-branch-3: #79e2fd;
+  --evolution-branch-4: #ffabce;
+}
+.is-featured-rail .task-tree-labels {
+  border: 0;
+}
+.is-featured-rail .task-tree-lanes {
+  background: var(--rail-heading);
+  box-shadow:
+    inset 0 1px var(--detail-line),
+    inset 0 -1px var(--detail-line);
+}
+.is-featured-rail .task-tree-lanes :is(button, .task-tree-shared) {
+  color: var(--muted-strong);
+  gap: 7px;
+}
+.is-featured-rail .task-tree-lanes span {
+  white-space: normal;
+  line-height: 1.3;
+  text-wrap: balance;
+  display: -webkit-box;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.is-featured-rail .task-tree-lanes [data-highlighted] {
+  color: color-mix(in srgb, var(--node-color) 65%, var(--foreground));
+  background-color: color-mix(in srgb, var(--node-color) 8%, transparent);
+  box-shadow: inset 0 -2px var(--node-color);
+}
+.is-featured-rail .task-tree-lanes button::before {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--node-color) 10%, transparent);
+}
+.is-spacious-rail .task-tree-lanes :is(button, .task-tree-shared) {
+  font-size: 13px;
+}
+.is-featured-rail .task-tree-guide {
+  stroke: var(--primary);
+  stroke-opacity: 0.2;
+  stroke-dasharray: 2 6;
+}
+.is-featured-rail .task-tree-mark {
+  transform: scale(1.19);
+}
+.is-short-rail .task-tree-mark {
+  transform: scale(1.42);
+}
+.is-featured-rail .task-tree-node[data-latest] .task-tree-mark {
+  filter: drop-shadow(0 2px 4px color-mix(in srgb, currentColor 32%, transparent));
+  transform: scale(1.36);
+}
+.is-featured-rail .task-tree-node[data-hovered] .task-tree-mark,
+.is-featured-rail .task-tree-node:has(.task-tree-ring) .task-tree-mark {
+  transform: scale(1.55);
+  filter: drop-shadow(0 2px 6px color-mix(in srgb, currentColor 44%, transparent));
+}
+.is-featured-rail .task-tree-ring {
+  r: 18px;
+}
+.task-tree-node-label {
+  cursor: pointer;
+  pointer-events: all;
+  color: color-mix(in srgb, currentColor 75%, var(--foreground));
+  font-size: 12px;
+  font-weight: 550;
+}
+.task-tree-signal {
+  pointer-events: none;
+  stroke-dasharray: 0.16 1;
+  opacity: 0;
+}
+.is-featured-rail .task-evolution-graph-record,
+.is-featured-rail .task-tree-record-label {
+  padding-inline: clamp(12px, 2cqi, 24px);
+  border-left: 0;
+}
+.is-featured-rail .task-tree-record-label {
+  color: var(--detail-muted);
+  gap: 7px;
+  box-shadow:
+    inset 0 1px var(--detail-line),
+    inset 0 -1px var(--detail-line);
+}
+.task-tree-record-label > svg {
+  flex: none;
+}
+.is-featured-rail .task-tree-record-label > span {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  margin-left: auto;
+}
+.is-featured-rail .task-evolution-graph-copy strong {
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--foreground);
+}
+.is-short-rail .task-evolution-graph-copy strong {
+  font-size: 15px;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+.is-featured-rail .task-evolution-graph-meta {
+  color: var(--detail-muted);
+  font-size: 12px;
+}
+.is-featured-rail .task-evolution-graph-record {
+  gap: 12px;
+}
+.task-tree-record-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 30px;
+  height: 30px;
+  border-radius: var(--radius-panel);
+  color: color-mix(in srgb, var(--node-color) 88%, var(--foreground));
+  background: color-mix(in srgb, var(--node-color) 9%, var(--surface-strong));
+}
+.task-tree-row-arrow {
+  color: var(--detail-muted);
+  opacity: 0;
+  flex: none;
+}
+.task-evolution-graph-row:is([data-hovered], .is-selected) .task-tree-row-arrow,
+.task-evolution-graph-row:focus-within .task-tree-row-arrow {
+  opacity: 1;
+  transform: translateX(3px);
+}
+.task-evolution-graph-row.is-selected .task-tree-row-arrow {
+  transform: rotate(90deg);
+}
+.is-featured-rail .task-tree-latest {
+  background: color-mix(in srgb, var(--node-color) 11%, var(--surface-strong));
+  padding: 2px 6px;
+  border-radius: var(--radius-panel);
+  vertical-align: 1px;
+}
+.is-featured-rail .task-evolution-graph-row[data-latest] > button {
+  --row-surface: color-mix(in srgb, var(--node-color) 3%, var(--surface-strong));
+}
+.is-featured-rail .task-evolution-graph-row:is([data-hovered], [data-current], .is-selected) > button {
+  --row-surface: color-mix(in srgb, var(--node-color) 8%, var(--surface-strong));
+  --rail-surface: color-mix(in srgb, var(--node-color) 9%, transparent);
+}
+.is-featured-rail .task-evolution-graph-row:is([data-current], .is-selected) .task-evolution-graph-record {
+  box-shadow: inset 3px 0 var(--node-color);
+}
+.is-featured-rail .task-evolution-graph-row > button:focus-visible .task-evolution-graph-record {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.is-featured-rail .task-evolution-graph-row.is-dimmed .task-tree-record-icon {
+  color: var(--detail-muted);
+  background: var(--surface-soft);
+}
+.is-featured-rail .task-evolution-graph-gap {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  color: var(--detail-ink);
+  gap: 7px;
+}
+.is-featured-rail .task-evolution-graph-gap::after {
+  content: "";
+  flex: 1;
+  border-top: 1px dashed var(--border-strong);
+}
+.is-featured-tree > .task-evolution-graph-inspector,
+.is-featured-tree > .task-evolution-graph-footer {
+  border-top: 1px solid var(--detail-line);
+  padding: 16px 22px;
+  margin: 0;
+}
+.is-featured-tree > .task-evolution-graph-inspector > header {
+  scroll-margin-bottom: min(18dvh, 156px);
+}
+@media (max-width: 960px) {
+  .is-featured-tree > .task-evolution-graph-inspector > header {
+    scroll-margin-bottom: calc(90px + 15dvh + env(safe-area-inset-bottom));
+  }
+}
+.is-featured-tree > .task-evolution-graph-footer button,
+.is-featured-tree > .task-evolution-graph-inspector button {
+  border: 1px solid var(--detail-line);
+  border-radius: var(--radius-panel);
+}
+.is-featured-tree > .task-evolution-graph-inspector button:hover:not(:disabled),
+.is-featured-tree > .task-evolution-graph-footer button:hover {
+  background: var(--primary-surface);
+  color: var(--detail-ink);
+}
+.is-featured-tree > .task-evolution-graph-inspector .task-evolution-event-content p {
+  margin: 8px 0 0;
+}
+.is-featured-tree > .task-evolution-graph-inspector .task-evolution-actions:empty {
+  display: none;
 }
 .task-tree-labels {
   display: grid;
@@ -224,6 +551,9 @@
   padding-inline: 14px;
   font-size: 12px;
   gap: 10px;
+}
+.is-compact > .task-evolution-graph-scroll .task-tree-record-label svg {
+  display: none;
 }
 .task-tree-record-label strong {
   font-weight: 500;
@@ -324,6 +654,7 @@
 }
 .task-evolution-graph-copy {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   width: 100%;
   min-width: 0;
   gap: 5px;
@@ -498,10 +829,40 @@
   .task-evolution-graph-copy > .task-evolution-graph-meta {
     white-space: normal;
   }
+  .is-featured-rail .task-evolution-graph-copy strong {
+    display: -webkit-box;
+    white-space: normal;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .is-featured-rail .task-evolution-graph-meta {
+    line-height: 1.25;
+  }
   .task-evolution-graph-row time {
     flex-basis: 100%;
     margin-left: 0;
     font-size: 10px;
+  }
+}
+@media (max-width: 480px) {
+  .task-evolution-graph-heading {
+    gap: 8px 12px;
+    margin-bottom: 12px;
+  }
+  .task-evolution-graph-toolbar {
+    margin-left: 0;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+  .task-evolution-graph-toolbar label > svg:first-child,
+  .task-tree-filter-label {
+    display: none;
+  }
+  .task-evolution-graph-toolbar select {
+    max-width: 100px;
+    padding-inline: 6px;
   }
 }
 @container (max-width: 360px) {
@@ -510,6 +871,9 @@
   }
   .task-tree-lanes button {
     color: color-mix(in srgb, var(--node-color) 76%, var(--foreground));
+  }
+  .is-featured-rail .task-tree-lanes button {
+    color: color-mix(in srgb, var(--node-color) 65%, var(--foreground));
   }
   .task-evolution-graph-meta {
     gap: 0 3px;
@@ -527,6 +891,14 @@
   .task-tree-mark {
     transition: transform 150ms ease;
   }
+  .is-featured-rail .task-tree-mark {
+    transition:
+      transform 180ms ease,
+      filter 180ms ease;
+  }
+  .is-featured-rail .task-tree-open-tip {
+    animation: task-tree-tip-appear 420ms ease-out;
+  }
   .task-evolution-graph-svg:not(:has(.task-tree-node + .task-tree-node))
     .task-tree-node[data-marker="start"]
     .task-tree-mark {
@@ -541,7 +913,8 @@
   .task-tree-edge path {
     transition: stroke-width 160ms ease;
   }
-  .is-reflowing .task-tree-edge path {
+  .is-reflowing .task-tree-edge path,
+  [data-replaying] .task-tree-edge path {
     transition:
       d 280ms ease-out,
       stroke-width 160ms ease;
@@ -556,7 +929,364 @@
   .task-evolution-graph-row > button,
   .task-evolution-graph-record,
   .task-tree-lanes button {
-    transition: background-color 180ms ease;
+    transition:
+      background-color 180ms ease,
+      color 180ms ease,
+      box-shadow 180ms ease;
+  }
+}
+.task-tree-player {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 9px 20px;
+  background: var(--surface-strong);
+  border-top: 1px solid var(--detail-line);
+}
+.task-tree-player .task-tree-play,
+.task-tree-player-buttons,
+.task-tree-player-buttons button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  color: var(--detail-ink);
+  background: transparent;
+  flex: none;
+}
+.task-tree-player .task-tree-play > span {
+  background: color-mix(in srgb, var(--frame-color) 10%, var(--surface-strong));
+  color: color-mix(in srgb, var(--frame-color) 82%, var(--foreground));
+  width: 33px;
+  height: 33px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.task-tree-player .task-tree-play:hover span {
+  background: color-mix(in srgb, var(--frame-color) 19%, var(--surface-strong));
+}
+.task-tree-play strong {
+  font-weight: 550;
+}
+.task-tree-player-track {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  align-items: center;
+}
+.task-tree-ticks {
+  position: absolute;
+  inset-inline: 6.5px;
+  height: 2px;
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--frame-color) 52%, var(--surface-strong)) var(--frame-progress),
+    var(--detail-line) 0
+  );
+  pointer-events: none;
+}
+.task-tree-ticks i {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  transform: translate(-50%, -2.5px);
+  background: var(--tick-color);
+  box-shadow: 0 0 0 2px var(--surface-strong);
+}
+.task-tree-ticks i[data-future] {
+  background: var(--border-strong);
+}
+.task-tree-player-preview {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: clamp(65px, var(--tick-position), calc(100% - 65px));
+  transform: translateX(-50%);
+  z-index: 5;
+  padding: 7px 11px;
+  max-width: 220px;
+  width: max-content;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  background: #132139;
+  color: #fff;
+  border: 1px solid #ffffff32;
+  box-shadow: 0 4px 14px #0c142631;
+  border-radius: 9px;
+}
+.task-tree-player-track input {
+  position: relative;
+  appearance: none;
+  cursor: pointer;
+  margin: 0;
+  height: 32px;
+  width: 100%;
+  color: var(--frame-color);
+  background: transparent;
+}
+.task-tree-player-track input::-webkit-slider-thumb {
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--frame-color);
+  border: 2px solid var(--surface-strong);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--frame-color) 35%, transparent),
+    0 2px 5px #101b3326;
+}
+.task-tree-player-track input::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--frame-color);
+  border: 2px solid var(--surface-strong);
+}
+.task-tree-player-track input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+  border-radius: 4px;
+}
+.task-tree-frame-count {
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+.task-tree-frame-count span {
+  color: var(--detail-muted);
+  font-weight: 400;
+}
+.task-tree-player-buttons {
+  gap: 2px;
+}
+.task-tree-player-buttons button {
+  width: 30px;
+  height: 32px;
+  border-radius: var(--radius-panel);
+  color: var(--muted-strong);
+}
+.task-tree-player-buttons button:hover:not(:disabled) {
+  background: var(--surface-soft);
+}
+@container tree-panel (max-width: 735px) {
+  .is-featured-tree > .task-evolution-graph-heading {
+    padding: 14px 16px;
+  }
+  .task-tree-row-arrow,
+  .is-featured-tree .task-tree-expand span {
+    display: none;
+  }
+  .is-featured-tree .task-tree-select select {
+    max-width: 118px;
+  }
+  .is-featured-rail .task-evolution-graph-record {
+    gap: 8px;
+  }
+  .is-featured-rail .task-evolution-graph-meta {
+    font-size: 11px;
+  }
+  .task-tree-player {
+    padding-inline: 16px;
+  }
+}
+@container tree-panel (max-width: 600px) {
+  .task-tree-record-icon,
+  .is-featured-tree .task-tree-filter-label,
+  .is-featured-tree .task-tree-select svg:first-child {
+    display: none;
+  }
+  .is-featured-tree > .task-evolution-graph-heading {
+    gap: 6px;
+    padding: 12px 14px;
+  }
+  .is-featured-tree .task-evolution-graph-title {
+    gap: 6px;
+  }
+  .is-featured-tree > .task-evolution-graph-heading h2 {
+    font-size: 16px;
+  }
+  .is-featured-tree .task-evolution-graph-toolbar {
+    gap: 2px;
+    margin-left: 0;
+  }
+  .is-featured-tree .task-tree-select select {
+    max-width: 90px;
+    padding-left: 6px;
+    padding-right: 20px;
+  }
+  .is-featured-tree .task-evolution-graph-toolbar .task-tree-mode {
+    padding-inline: 8px;
+    margin-left: 0;
+  }
+  .is-featured-rail .task-tree-lanes :is(button, .task-tree-shared) {
+    font-size: 11px;
+    gap: 4px;
+  }
+  .is-featured-rail .task-evolution-graph-record,
+  .is-featured-rail .task-tree-record-label {
+    padding-inline: 10px;
+  }
+  .is-featured-rail .task-tree-record-label > span {
+    display: none;
+  }
+  .is-featured-rail .task-tree-record-label {
+    justify-content: flex-start;
+  }
+  .is-featured-rail .task-evolution-graph-copy strong {
+    font-size: 13px;
+  }
+  .is-featured-rail .task-tree-latest {
+    padding: 1px 4px;
+    font-size: 10px;
+    margin-right: 5px;
+  }
+  .task-tree-player {
+    padding: 9px 14px;
+    gap: 10px;
+  }
+  .task-tree-play strong {
+    display: none;
+  }
+  .task-tree-player-preview {
+    max-width: 160px;
+  }
+  .task-tree-ticks i {
+    width: 5px;
+    height: 5px;
+    transform: translate(-50%, -1.5px);
+    box-shadow: 0 0 0 1px var(--surface-strong);
+  }
+  .is-featured-tree > .task-evolution-graph-inspector {
+    padding: 14px;
+  }
+}
+@container tree-panel (max-width: 335px) {
+  .is-featured-tree .task-tree-heading-icon {
+    display: none;
+  }
+  .is-featured-tree > .task-evolution-graph-heading {
+    padding-inline: 10px;
+  }
+  .task-tree-player {
+    gap: 6px;
+    padding-inline: 9px;
+  }
+  .is-featured-rail .task-tree-record-label > svg {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .task-tree-leader {
+    transition: opacity 220ms ease;
+  }
+  .is-short-rail .task-evolution-graph-svg {
+    animation: task-tree-unfold 580ms cubic-bezier(0.21, 0.78, 0.38, 1) backwards;
+  }
+  .task-tree-aura {
+    transition: transform 360ms cubic-bezier(0.19, 0.82, 0.28, 1);
+  }
+  .task-tree-node[data-focused] .task-tree-ripple {
+    animation: task-tree-ripple 1.2s ease-out both;
+  }
+  .is-featured-rail .task-tree-signal {
+    animation: task-tree-glint 710ms cubic-bezier(0.35, 0.08, 0.32, 0.94);
+  }
+  .task-tree-edge path[data-arriving] {
+    stroke-dasharray: 1;
+    animation: task-tree-draw 480ms cubic-bezier(0.25, 0.74, 0.3, 1) both;
+  }
+  [data-replaying] .task-tree-open-tip {
+    transition: cy 280ms ease-out;
+  }
+  .task-tree-node[data-current] .task-tree-mark {
+    animation: task-tree-land 340ms cubic-bezier(0.22, 0.82, 0.4, 1.2) backwards;
+  }
+  .task-tree-row-arrow,
+  .task-tree-record-icon,
+  .task-tree-play > span {
+    transition:
+      transform 220ms ease,
+      opacity 180ms ease,
+      background-color 220ms ease;
+  }
+  .task-tree-play:hover span {
+    transform: scale(1.08);
+  }
+  .task-evolution-graph-row[data-hovered] .task-tree-record-icon {
+    transform: scale(1.08) rotate(-4deg);
+  }
+  .task-evolution-graph-inspector,
+  .task-tree-player-buttons,
+  .task-tree-canvas-inspector {
+    animation: task-detail-enter 260ms cubic-bezier(0.22, 0.7, 0.3, 1) backwards;
+  }
+}
+@keyframes task-tree-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes task-tree-land {
+  from {
+    transform: scale(0.65);
+    opacity: 0.2;
+  }
+  to {
+    transform: scale(1.36);
+    opacity: 1;
+  }
+}
+@keyframes task-tree-unfold {
+  from {
+    clip-path: inset(100% 0 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes task-tree-ripple {
+  from {
+    r: 15px;
+    opacity: 1;
+  }
+  85%,
+  to {
+    r: 34px;
+    opacity: 0;
+  }
+}
+@keyframes task-tree-glint {
+  0% {
+    stroke-dashoffset: 0.16;
+    opacity: 0;
+  }
+  22%,
+  74% {
+    opacity: 0.94;
+  }
+  100% {
+    stroke-dashoffset: -1;
+    opacity: 0;
+  }
+}
+@keyframes task-tree-tip-appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 @keyframes task-tree-appear {
