@@ -52,8 +52,8 @@ export async function writeCloudSession(accountId: string, write: z.infer<typeof
       await runAppwriteTransaction(admin, async (transactionId) => {
         // Stage before reading the committed revision so concurrent changes invalidate the commit.
         await appwriteFetch({ path: row, method: "PATCH", ...admin, body: { transactionId, data } });
-        const current = await appwriteFetch<SessionRow>({ path: row, ...admin });
-        if (current.revision !== write.baseRevision || current.revision === write.revision) {
+        const current = await readCloudSessionRevision(accountId);
+        if (current !== write.baseRevision || current === write.revision) {
           throw new AppwriteRequestError(409, "会话版本已变更。");
         }
       });

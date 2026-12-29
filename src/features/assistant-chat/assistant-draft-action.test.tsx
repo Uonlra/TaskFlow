@@ -80,7 +80,18 @@ it("uses the latest reply to generate editable drafts without replacing the inpu
   ]);
 
   fireEvent.change(within(card).getByRole("textbox", { name: "标题" }), { target: { value: "审阅最终报告" } });
+  fireEvent.change(within(card).getByLabelText("计划日期"), { target: { value: "2026-12-30" } });
+  fireEvent.change(within(card).getByLabelText("截止日期"), { target: { value: "2026-12-29" } });
+  expect(within(card).getByRole("status")).toHaveTextContent("计划日期晚于截止日期");
+  fireEvent.change(within(card).getByLabelText("计划日期"), { target: { value: "2026-12-28" } });
+  expect(within(card).queryByRole("status")).toBeNull();
+  fireEvent.click(within(card).getByRole("button", { name: "任务草稿" }));
+  fireEvent.click(within(card).getByRole("button", { name: "审阅最终报告" }));
   fireEvent.click(within(card).getByRole("button", { name: "保存任务" }));
   await screen.findByText("已保存：审阅最终报告");
   expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toMatchObject({
+    plannedDate: "2026-12-28",
+    dueDate: "2026-12-29",
+  });
 });

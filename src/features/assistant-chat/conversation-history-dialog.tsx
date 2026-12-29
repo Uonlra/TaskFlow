@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useDeferredValue, useState } from "react";
 
 import styles from "./assistant-chat.module.css";
 import start from "./assistant-start.module.css";
@@ -92,7 +92,8 @@ export function ConversationHistoryDialog({ session, cloudStatus, onAction, onCl
   const [edit, setEdit] = useState<{ type: "rename" | "delete"; id: string }>();
   const [error, setError] = useState(false);
   const snapshot = session.readSnapshot();
-  const threads = findThreads(snapshot, search);
+  const query = useDeferredValue(search);
+  const threads = findThreads(snapshot, query);
   const usage = Math.ceil((session.snapshotBytes / sessionByteLimit) * 100);
   const readonly = cloudStatus === "conflict";
 
@@ -113,7 +114,7 @@ export function ConversationHistoryDialog({ session, cloudStatus, onAction, onCl
         <input
           data-initial-focus
           type="search"
-          placeholder="搜索对话标题、消息或任务草稿"
+          placeholder="搜索对话、任务、草稿或分支"
           aria-label="搜索对话"
           value={search}
           onChange={(e) => {
@@ -122,12 +123,20 @@ export function ConversationHistoryDialog({ session, cloudStatus, onAction, onCl
           }}
         />
       </label>
-      <div className={styles.results} data-lenis-prevent data-assistant-edit={edit?.type}>
+      <div className={styles.results} aria-busy={query !== search} data-lenis-prevent data-assistant-edit={edit?.type}>
         {!threads.length && (
           <p className={styles.noResults}>{search.trim() ? "没有匹配的对话" : "发送第一条消息后，对话会出现在这里"}</p>
         )}
         {threads.map((thread) => {
           const title = threadTitle(thread);
+          const match = thread.match;
+          const preview = match && (
+            <>
+              {match.before}
+              <mark>{match.hit}</mark>
+              {match.after}
+            </>
+          );
           const active = thread.id === session.threadId;
           const editing = edit?.id === thread.id ? edit.type : undefined;
           return (
@@ -189,7 +198,12 @@ export function ConversationHistoryDialog({ session, cloudStatus, onAction, onCl
                   >
                     <MessageSquareText size={18} />
                     <span>
-                      <strong>{title}</strong>
+                      <strong title={title}>{match?.kind === "标题" ? preview : title}</strong>
+                      {match && match.kind !== "标题" && (
+                        <small className={styles.match}>
+                          {match.kind} · {preview}
+                        </small>
+                      )}
                       <small>
                         {active && "当前对话 · "}
                         {thread.updatedAt && dateFormat.format(new Date(thread.updatedAt))} · {thread.messages.length}{" "}

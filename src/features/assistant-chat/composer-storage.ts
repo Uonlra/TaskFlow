@@ -1,6 +1,6 @@
 import { originalThreadId } from "./session-snapshot";
 
-type ComposerValue = "draft" | "failed-message";
+type ComposerValue = "draft" | "failed-message" | "settings-return";
 
 export function assistantComposerStorage(accountId: string, threadId = originalThreadId) {
   const scope = threadId === originalThreadId ? "" : `${threadId}.`;

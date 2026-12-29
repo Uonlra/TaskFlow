@@ -26,6 +26,7 @@ const task: DashboardTaskPreview = {
   tags: [],
 };
 
+const first = { ...task, id: "initial", title: "查看反馈" };
 const defaultProps = {
   onPreviewTask: vi.fn(),
   onCreateTask: vi.fn<(values: TaskFormValues) => Promise<void>>(),
@@ -72,7 +73,7 @@ describe("DashboardEmptyOrbit", () => {
     vi.useFakeTimers();
     const onPreviewTask = vi.fn();
     const props = { ...defaultProps, onPreviewTask };
-    const { rerender } = render(<DashboardEmptyOrbit {...props} tasks={[task]} />);
+    const { rerender } = render(<DashboardEmptyOrbit {...props} tasks={[first, task]} />);
     const node = screen.getByRole("button", { name: task.title });
     const space = screen.getByRole("group", { name: "三维任务轨道" });
     const initial = node.style.transform;
@@ -83,10 +84,10 @@ describe("DashboardEmptyOrbit", () => {
     expect(node.style.transform).not.toEqual(initial);
     expect(onPreviewTask).not.toHaveBeenCalled();
     const updated = { ...task, title: "方案第二版" };
-    rerender(<DashboardEmptyOrbit {...props} tasks={[updated]} />);
+    rerender(<DashboardEmptyOrbit {...props} tasks={[first, updated]} />);
     act(() => vi.advanceTimersByTime(500));
     expect(space).not.toHaveAttribute("data-focusing");
-    expect(node.style.getPropertyValue("--orbit-depth")).toBe("1.00");
+    expect(Number(node.style.getPropertyValue("--orbit-depth"))).toBe(1);
     expect(onPreviewTask).toHaveBeenCalledExactlyOnceWith(updated);
     fireEvent.click(node);
     expect(onPreviewTask).toHaveBeenCalledTimes(2);
@@ -96,15 +97,15 @@ describe("DashboardEmptyOrbit", () => {
     vi.useFakeTimers();
     const onPreviewTask = vi.fn();
     const props = { ...defaultProps, onPreviewTask };
-    const { rerender } = render(<DashboardEmptyOrbit {...props} tasks={[task]} />);
+    const { rerender } = render(<DashboardEmptyOrbit {...props} tasks={[first, task]} />);
     const node = screen.getByRole("button", { name: task.title });
     fireEvent.click(node);
     act(() => vi.advanceTimersByTime(160));
     const inserted = { ...task, id: "new", title: "新任务" };
-    rerender(<DashboardEmptyOrbit {...props} tasks={[inserted, task]} />);
+    rerender(<DashboardEmptyOrbit {...props} tasks={[inserted, first, task]} />);
     act(() => vi.advanceTimersByTime(750));
-    expect(node).toHaveAttribute("data-orbit-index", "1");
-    expect(node.style.getPropertyValue("--orbit-depth")).toBe("1.00");
+    expect(node).toHaveAttribute("data-orbit-index", "2");
+    expect(Number(node.style.getPropertyValue("--orbit-depth"))).toBe(1);
     expect(onPreviewTask).toHaveBeenCalledExactlyOnceWith(task);
   });
 
@@ -112,7 +113,7 @@ describe("DashboardEmptyOrbit", () => {
     vi.useFakeTimers();
     const onPreviewTask = vi.fn();
     const second = { ...task, id: "b", title: "复核方案" };
-    render(<DashboardEmptyOrbit {...defaultProps} onPreviewTask={onPreviewTask} tasks={[task, second]} />);
+    render(<DashboardEmptyOrbit {...defaultProps} onPreviewTask={onPreviewTask} tasks={[first, task, second]} />);
     const a = screen.getByRole("button", { name: task.title });
     const b = screen.getByRole("button", { name: second.title });
     fireEvent.click(a);
@@ -125,9 +126,9 @@ describe("DashboardEmptyOrbit", () => {
     fireEvent.click(a);
     act(() => vi.advanceTimersByTime(96));
     fireEvent.keyDown(a, { key: "Escape" });
-    const frozen = a.style.transform;
     act(() => vi.advanceTimersByTime(800));
-    expect(a.style.transform).toEqual(frozen);
+    expect(a).toHaveAttribute("data-front");
+    expect(a.closest("[data-focusing]")).toBeNull();
     expect(a).toHaveAttribute("aria-pressed", "false");
     expect(onPreviewTask).toHaveBeenCalledOnce();
   });
@@ -136,16 +137,31 @@ describe("DashboardEmptyOrbit", () => {
     vi.useFakeTimers();
     const onPreviewTask = vi.fn();
     const props = { ...defaultProps, onPreviewTask };
-    const { rerender, unmount } = render(<DashboardEmptyOrbit {...props} tasks={[task]} />);
+    const { rerender, unmount } = render(<DashboardEmptyOrbit {...props} tasks={[first, task]} />);
     fireEvent.click(screen.getByRole("button", { name: task.title }));
     act(() => vi.advanceTimersByTime(100));
     rerender(<DashboardEmptyOrbit {...props} tasks={[]} />);
     act(() => vi.advanceTimersByTime(800));
     expect(screen.getByRole("group", { name: "三维任务轨道" })).toHaveFocus();
-    rerender(<DashboardEmptyOrbit {...props} tasks={[task]} />);
+    rerender(<DashboardEmptyOrbit {...props} tasks={[first, task]} />);
     fireEvent.click(screen.getByRole("button", { name: task.title }));
     unmount();
     act(() => vi.advanceTimersByTime(800));
+    expect(onPreviewTask).not.toHaveBeenCalled();
+  });
+
+  it("删除正在转入的任务后，保留的单张卡片仍然居中", () => {
+    vi.useFakeTimers();
+    const onPreviewTask = vi.fn();
+    const props = { ...defaultProps, onPreviewTask };
+    const { rerender } = render(<DashboardEmptyOrbit {...props} tasks={[first, task]} />);
+    fireEvent.click(screen.getByRole("button", { name: task.title }));
+    act(() => vi.advanceTimersByTime(220));
+    rerender(<DashboardEmptyOrbit {...props} tasks={[first]} />);
+    act(() => vi.advanceTimersByTime(700));
+    const remaining = screen.getByRole("button", { name: first.title });
+    expect(remaining).toHaveAttribute("data-front");
+    expect(Number(remaining.style.getPropertyValue("--orbit-depth"))).toBe(1);
     expect(onPreviewTask).not.toHaveBeenCalled();
   });
 
@@ -172,11 +188,13 @@ describe("DashboardEmptyOrbit", () => {
     await waitFor(() => expect(onPreviewTask).toHaveBeenCalledOnce(), { timeout: 1600 });
   });
 
-  it("新工作区显示开始任务和示例节点", () => {
+  it("新工作区可浏览示例，不能对示例执行真实操作", () => {
     render(<DashboardEmptyOrbit {...defaultProps} tasks={[]} />);
 
     expect(screen.queryByRole("button", { name: "整理项目方案" })).not.toBeInTheDocument();
-    expect(screen.getByText("开始任务")).toBeInTheDocument();
+    expect(screen.getByText("示例预览")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "创建任务" })).toBeEnabled();
+    expect(document.querySelector("[data-task-preview-id]")).toBeNull();
     expect(screen.getByText("整理方案")).toBeInTheDocument();
     expect(screen.getByText("准备会议")).toBeInTheDocument();
   });
@@ -228,6 +246,36 @@ describe("DashboardEmptyOrbit", () => {
     rerender(<DashboardEmptyOrbit {...defaultProps} tasks={tasks.slice(0, 8)} />);
     expect(screen.getByRole("button", { name: "任务 1" })).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "任务分组" })).not.toBeInTheDocument();
+  });
+
+  it("单项任务无需旋转，直接打开速览，不显示多余的切换按钮", () => {
+    const onPreviewTask = vi.fn();
+    render(<DashboardEmptyOrbit {...defaultProps} tasks={[task]} onPreviewTask={onPreviewTask} />);
+    expect(screen.queryByRole("button", { name: "下一项任务" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: task.title }));
+    expect(onPreviewTask).toHaveBeenCalledExactlyOnceWith(task);
+  });
+
+  it("切换焦点不会打开速览，键盘可以循环选择并打开当前任务", () => {
+    vi.useFakeTimers();
+    const onPreviewTask = vi.fn();
+    const tasks = Array.from({ length: 6 }, (_, index) => ({ ...task, id: String(index), title: `任务 ${index + 1}` }));
+    render(<DashboardEmptyOrbit {...defaultProps} tasks={tasks} onPreviewTask={onPreviewTask} />);
+    const plane = screen.getByRole("group", { name: "三维任务轨道" });
+    const node = (i: number) => screen.getByRole("button", { name: tasks[i].title });
+    expect(node(0)).toHaveAttribute("data-front");
+    expect(node(3)).toHaveAttribute("data-back");
+    fireEvent.click(screen.getByRole("button", { name: "上一项任务" }));
+    act(() => vi.advanceTimersByTime(600));
+    expect(node(5)).toHaveAttribute("data-front");
+    expect(node(0).tabIndex).toBe(-1);
+    fireEvent.keyDown(plane, { key: "ArrowRight" });
+    act(() => vi.advanceTimersByTime(600));
+    expect(node(0)).toHaveAttribute("data-front");
+    expect(node(0).tabIndex).toBe(0);
+    expect(onPreviewTask).not.toHaveBeenCalled();
+    fireEvent.keyDown(plane, { key: "Enter" });
+    expect(onPreviewTask).toHaveBeenCalledExactlyOnceWith(tasks[0]);
   });
 
   it("全部完成的工作区不再显示示例任务", () => {

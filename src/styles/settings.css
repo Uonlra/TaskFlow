@@ -158,21 +158,115 @@
   min-width: 0;
   max-width: 100%;
 }
+.settings-deepseek > header,
+.settings-key-label,
+.settings-deepseek h3,
+.settings-deepseek .settings-badge,
+.settings-key-label a,
+.settings-key-help {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.settings-deepseek > header,
+.settings-key-label {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.settings-deepseek > header {
+  padding-bottom: 14px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.settings-deepseek h3 {
+  font-size: 16px;
+}
+.settings-deepseek h3 svg {
+  color: var(--primary);
+}
+.settings-deepseek [data-configured="true"] {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 9%, var(--surface-strong));
+}
 .settings-deepseek-form {
   display: grid;
-  gap: 8px;
-  margin-top: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  margin-top: 20px;
+}
+.settings-key-label label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.settings-key-label a {
+  font-size: 13px;
+  gap: 5px;
+}
+.settings-key-input {
+  position: relative;
+}
+.settings-key-input button {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: 42px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
 }
 .settings-deepseek-form input {
-  width: min(100%, 30rem);
+  width: 100%;
   min-width: 0;
-  min-height: 36px;
-  padding: 7px 10px;
+  min-height: 42px;
+  padding: 8px 44px 8px 12px;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   color: var(--foreground);
   background: var(--surface-strong);
-  font: inherit;
+  font:
+    14px var(--font-text),
+    var(--font-sans);
+}
+.settings-deepseek-form input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.settings-deepseek .settings-key-help {
+  margin-top: 0;
+  align-items: flex-start;
+  font-size: 12px;
+}
+.settings-key-help svg {
+  flex-shrink: 0;
+  margin-block-start: 2px;
+}
+.settings-deepseek .settings-actions {
+  margin-top: 10px;
+}
+.settings-deepseek .settings-key-delete {
+  color: var(--danger);
+  margin-inline-start: auto;
+}
+.settings-deepseek .settings-key-delete:hover:not(:disabled) {
+  border-color: var(--danger);
+}
+.settings-deepseek > button,
+.settings-deepseek > [role="alert"] {
+  margin-top: 12px;
+}
+@media (max-width: 560px) {
+  .settings-deepseek .settings-button {
+    flex: 1 1 auto;
+    min-height: 40px;
+  }
+  .settings-deepseek-form input {
+    font-size: 16px;
+  }
+  .settings-deepseek .settings-key-delete {
+    margin-inline-start: 0;
+  }
 }
 #settings-shortcut {
   width: 10em;

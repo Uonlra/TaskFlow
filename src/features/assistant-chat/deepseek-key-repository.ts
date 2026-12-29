@@ -57,7 +57,17 @@ async function readEncryptedKey(path: string) {
 }
 
 export async function hasDeepSeekKey(accountId: string) {
-  return (await readEncryptedKey(rowPath(storage().table, accountId))) !== null;
+  try {
+    await appwriteFetch({
+      ...admin,
+      path: rowPath(storage().table, accountId),
+      searchParams: { queries: [JSON.stringify({ method: "select", values: ["$id"] })] },
+    });
+    return true;
+  } catch (error) {
+    if (isMissingRow(error)) return false;
+    throw error;
+  }
 }
 
 export async function readDeepSeekKey(accountId: string) {

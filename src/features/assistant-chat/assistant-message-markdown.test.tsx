@@ -35,6 +35,19 @@ describe("assistant reply Markdown", () => {
     );
   });
 
+  it("keeps numbered citations accessible, hiding invalid references and blocked link destinations", () => {
+    render(
+      <AssistantMessageMarkdown
+        text={"评审[[task:1]] [[task:99]] [查看示例](javascript:alert%281%29)"}
+        references={[{ id: "review", title: "评审" }]}
+      />,
+    );
+    expect(screen.getByRole("link")).toHaveAccessibleName("打开任务：评审（新标签页）");
+    expect(screen.getByRole("link")).toHaveTextContent("1");
+    expect(screen.getByRole("link")).toHaveAttribute("href", "/tasks/review");
+    expect(screen.queryByText(/task:99/)).toBeNull();
+  });
+
   it("preserves literal code, hides incomplete citations and skips generated HTML and images", () => {
     const { container } = render(
       <AssistantMessageMarkdown

@@ -1,7 +1,8 @@
+import { formatTaskDateParam } from "@/features/tasks/utils/task-date-filters";
 import { ApiRequestError, requestJson } from "@/shared/lib/api/client";
 
 import { assistantErrors, readAssistantErrorCode } from "./assistant-errors";
-import type { FocusedAssistantTask, PlanningTask } from "./task-focus";
+import type { FocusedAssistantTask, PlanningScope, TaskChoice } from "./task-focus";
 
 export function assistantRequest<T>(path: string, accountId: string, signal?: AbortSignal) {
   return requestJson<T>(`/api/assistant-chat/${path}`, {
@@ -26,9 +27,18 @@ export async function fetchFocus(accountId: string, id: string, signal?: AbortSi
   return task;
 }
 
-export function findPlanningTasks(accountId: string, search: string, offset: number, signal: AbortSignal) {
-  return assistantRequest<{ tasks: Pick<PlanningTask, "id" | "title" | "status" | "dueDate">[]; hasMore: boolean }>(
-    `tasks?${new URLSearchParams({ search, offset: String(offset) })}`,
+export function findPlanningTasks(
+  accountId: string,
+  search: string,
+  offset: number,
+  signal: AbortSignal,
+  scope?: PlanningScope,
+) {
+  const query = new URLSearchParams({ search, offset: String(offset) });
+  if (scope) query.set("backlog", scope);
+  if (scope === "today" || scope === "overdue") query.set("day", formatTaskDateParam(new Date()));
+  return assistantRequest<{ tasks: TaskChoice[]; hasMore: boolean; total?: number }>(
+    `tasks?${query}`,
     accountId,
     signal,
   );

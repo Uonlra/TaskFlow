@@ -63,6 +63,25 @@ describe("cross-device assistant sessions", () => {
     vi.unstubAllGlobals();
   });
 
+  it("reuses a clean cached transcript on startup but always downloads a forced cloud restore", async () => {
+    const writer = createAssistantSession("account", true, vi.fn());
+    await writer.connect();
+    writer.saveMessages(proposal);
+    await writer.flush();
+    const revision = cloud?.revision;
+    expect(revision).toBeTruthy();
+    vi.mocked(requestJson).mockResolvedValueOnce({ unchanged: true });
+    const status = vi.fn();
+    const reader = createAssistantSession("account", true, status);
+    await reader.connect();
+    expect(vi.mocked(requestJson).mock.calls.at(-1)?.[0]).toBe(`/api/assistant-chat/session?revision=${revision}`);
+    expect(reader.initialMessages).toEqual(proposal);
+    expect(status).toHaveBeenLastCalledWith("synced");
+    await reader.connect(true);
+    expect(vi.mocked(requestJson).mock.calls.at(-1)?.[0]).toBe("/api/assistant-chat/session");
+    expect(reader.initialMessages).toEqual(proposal);
+  });
+
   it("observes another tab's pending draft even at startup, without a second PUT or reload", async () => {
     vi.useFakeTimers();
     const signal = new AbortController().signal;

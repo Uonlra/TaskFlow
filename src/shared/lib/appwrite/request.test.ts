@@ -16,7 +16,7 @@ import { appwriteFetch } from "@/shared/lib/appwrite/request";
 describe("appwriteFetch", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.fetch.mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    mocks.fetch.mockImplementation(async () => Response.json({ ok: true }));
     vi.stubGlobal("fetch", mocks.fetch);
   });
 
@@ -30,5 +30,16 @@ describe("appwriteFetch", () => {
     expect(url.searchParams.getAll("queries[]")).toEqual(['equal("status","todo")', "limit(50)"]);
     expect(url.searchParams.getAll("queries")).toEqual([]);
     expect(url.searchParams.get("page")).toBe("1");
+  });
+
+  it("客户端取消会中断任务读取，但不会中断已提交的写入", async () => {
+    const controller = new AbortController();
+    const request = new Request("http://localhost/api/assistant-chat/tasks", { signal: controller.signal });
+    const path = "/tablesdb/db/tables/tasks/rows";
+    await appwriteFetch({ path, request });
+    await appwriteFetch({ path, request, method: "POST" });
+    controller.abort();
+    expect(mocks.fetch.mock.calls[0][1].signal.aborted).toBe(true);
+    expect(mocks.fetch.mock.calls[1][1].signal).toBeUndefined();
   });
 });

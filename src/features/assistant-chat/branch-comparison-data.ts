@@ -10,7 +10,7 @@ const groupSchema = z.object({
       z.object({
         title: z.string(),
         detail: z.string(),
-        occurredAt: z.iso.datetime(),
+        occurredAt: z.iso.datetime({ offset: true }),
         reference: z.string().regex(/^\[\[task:\d+\]\]$/),
       }),
     )

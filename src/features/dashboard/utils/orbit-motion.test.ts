@@ -79,9 +79,8 @@ describe("任务轨道镜头", () => {
     const speed = { rotation: 0, tilt: 0 };
     trackTurn(speed, { rotation: 32, tilt: 0.8 }, 16);
     placeOrbit(motion, { rotation: 32, tilt: 0.99 });
-    releaseOrbit(motion, speed, 4);
-    expect(motion.target.rotation).toBeGreaterThan(32);
-    expect(motion.target.rotation).toBeLessThan(32 + 22.5);
+    releaseOrbit(motion, speed, 4, 8);
+    expect(motion.target.rotation).toBe(45);
     expect(motion.target.tilt).toBe(1);
     let distance = Infinity;
     for (let i = 0; i < 10; i++) {
@@ -99,16 +98,28 @@ describe("任务轨道镜头", () => {
   it("停住再松手没有惯性，重新抓住轨道会立即停止旋转", () => {
     const motion = createOrbitMotion();
     const speed = { rotation: -220, tilt: 3 };
-    releaseOrbit(motion, speed, 120);
+    releaseOrbit(motion, speed, 120, 8);
     expect(advanceOrbit(motion, 16)).toBe(false);
     expect(motion.view).toEqual(initialOrbitView);
-    releaseOrbit(motion, speed, 0);
+    placeOrbit(motion, { rotation: -14, tilt: 0 });
+    releaseOrbit(motion, speed, 0, 8);
     advanceOrbit(motion, 60);
     const current = { ...motion.view };
     expect(current.rotation).toBeLessThan(0);
     placeOrbit(motion, current);
     expect(advanceOrbit(motion, 300)).toBe(false);
     expect(motion.view).toEqual(current);
+  });
+
+  it.each([3, 4, 6, 8])("%i 项任务时短甩切换一张，停住后释放则吸附到最近的任务", (count) => {
+    const motion = createOrbitMotion();
+    const step = 360 / count;
+    const speed = { rotation: -step * 9, tilt: 0 };
+    placeOrbit(motion, { rotation: -step * 0.2, tilt: 0 });
+    releaseOrbit(motion, speed, 0, count);
+    expect(motion.target.rotation).toBeCloseTo(-step);
+    releaseOrbit(motion, speed, 150, count);
+    expect(motion.target.rotation).toBeCloseTo(0);
   });
 
   it("半圈复位有足够的过渡时间，途中可按方向键接管镜头", () => {
@@ -127,8 +138,9 @@ describe("任务轨道镜头", () => {
 
   it("反向按键立即接管滑行方向，缩放不受影响", () => {
     const motion = createOrbitMotion();
+    placeOrbit(motion, { rotation: 9, tilt: 0 });
     steerOrbit(motion, { zoom: 10 });
-    releaseOrbit(motion, { rotation: 600, tilt: 0 }, 0);
+    releaseOrbit(motion, { rotation: 600, tilt: 0 }, 0, 8);
     advanceOrbit(motion, 10);
     const current = motion.view.rotation;
     steerOrbit(motion, { rotation: -15 });

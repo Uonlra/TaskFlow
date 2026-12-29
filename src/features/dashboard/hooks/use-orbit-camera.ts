@@ -12,7 +12,15 @@ import {
   type RefObject,
 } from "react";
 
-import { initialOrbitView, orbitLayout, type OrbitSize, type OrbitView } from "@/features/dashboard/utils/orbit-layout";
+import {
+  initialOrbitView,
+  orbitFrontRotation,
+  orbitIndex,
+  orbitGeometry,
+  orbitLayout,
+  type OrbitSize,
+  type OrbitView,
+} from "@/features/dashboard/utils/orbit-layout";
 
 import {
   advanceOrbit,
@@ -68,45 +76,32 @@ function useOrbitViewport(ref: RefObject<HTMLDivElement | null>) {
   return { size, inView: visibility === "visible", ready: visibility !== "unseen" };
 }
 
-// Only the projection changes during motion. React owns content and controls,
-// the frame callback owns the coordinates and clipping bounds of each label.
-function projectOrbit(root: HTMLDivElement, size: OrbitSize, view: OrbitView) {
-  const field = root.querySelector<HTMLElement>(".orbit-field");
-  if (!field) return;
-  const labels = root.querySelectorAll<HTMLElement>(".dashboard-empty-orbit__node");
-  const layout = orbitLayout(size, labels.length, view);
-  const transformRing = (ring: typeof layout.disc) =>
-    `translateY(${ring.offset * 50}%) scale(${ring.width}, ${ring.height})`;
-  // Transform a fixed-size plane. Changing its physical width or height
-  // during a turn would reflow the SVG and both animated paths every frame.
-  field.style.transform = `translateY(${layout.lift}px) scale(${(2 * layout.rx) / size.width}, ${(2 * layout.ry) / size.height})`;
-  field.style.setProperty("--orbit-outer", transformRing(layout.outer));
-  field.style.setProperty("--orbit-inner", transformRing(layout.inner));
-  field.style.setProperty("--orbit-disc", transformRing(layout.disc));
-  field.style.setProperty("--orbit-thickness", `${6.4 - view.tilt * 2.2}%`);
-  field.style.setProperty("--orbit-phase", `${view.rotation / 3.6}%`);
-  root.style.setProperty("--orbit-node-height", `${layout.nodeHeight}px`);
-  root.style.setProperty("--orbit-hub-width", `${layout.hubWidth}px`);
-  root.style.setProperty("--orbit-hub-height", `${layout.hubHeight}px`);
-  const hub = root.querySelector<HTMLElement>(".dashboard-empty-orbit__center");
-  if (hub) hub.style.transform = `translate(-50%, -50%) translateY(${layout.hubY}px)`;
-  labels.forEach((label, index) => {
-    const { x, y, depth, maxWidth, scale } = layout.nodes[index];
-    const width = Math.floor(maxWidth / scale + 0.0001);
-    label.style.transform = `translate3d(${x.toFixed(3)}px, ${y.toFixed(3)}px, 0) scale(${scale.toFixed(5)})`;
-    label.style.setProperty("--orbit-node-width", `${width}px`);
-    label.style.setProperty("--orbit-depth", depth.toFixed(2));
-    label.toggleAttribute("data-short", width < 164);
-    label.toggleAttribute("data-below", y < layout.hubY);
-    const side = x < -layout.rx / 2 ? "left" : x > layout.rx / 2 ? "right" : "center";
-    if (label.dataset.side !== side) label.dataset.side = side;
+// Keep transforms and depth ordering out of React's render loop. Only the
+// card crossing the centre updates the keyboard target and position dots.
+function projectOrbit(cards: HTMLElement[], size: OrbitSize, view: OrbitView) {
+  const { nodes, front } = orbitLayout(size, cards.length, view);
+  cards.forEach((card, index) => {
+    const { x, y, z, yaw, pitch, scale, opacity, depth } = nodes[index];
+    const hidden = opacity <= 0;
+    card.toggleAttribute("data-back", hidden);
+    if (hidden) return;
+    card.style.transform =
+      `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, ${z.toFixed(2)}px) ` +
+      `rotateY(${yaw.toFixed(2)}deg) rotateX(${pitch.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
+    card.style.opacity = opacity.toFixed(3);
+    card.style.zIndex = String(Math.round(10 * depth) + 1);
+    card.style.setProperty("--orbit-depth", depth.toFixed(4));
   });
+  return front;
 }
 
-export function useOrbitCamera(spaceRef: RefObject<HTMLDivElement | null>, paused: boolean) {
+export function useOrbitCamera(spaceRef: RefObject<HTMLDivElement | null>, paused: boolean, onBrowse: () => void) {
   const { size, inView, ready } = useOrbitViewport(spaceRef);
   const immediate = paused || !inView;
   const viewport = useRef(size);
+  const cards = useRef<HTMLElement[]>([]);
+  const [front, setFront] = useState(0);
+  const frontRef = useRef(0);
   const drag = useRef<Drag | null>(null);
   const moved = useRef(false);
   const frame = useRef<number | null>(null);
@@ -116,8 +111,12 @@ export function useOrbitCamera(spaceRef: RefObject<HTMLDivElement | null>, pause
   const [dragging, setDragging] = useState(false);
 
   const draw = useCallback(() => {
-    if (spaceRef.current) projectOrbit(spaceRef.current, viewport.current, motion.current.view);
-  }, [spaceRef]);
+    const slot = projectOrbit(cards.current, viewport.current, motion.current.view);
+    if (frontRef.current !== slot) {
+      frontRef.current = slot;
+      setFront(slot);
+    }
+  }, []);
 
   const finishFocus = useCallback(
     (reached: boolean) => {
@@ -132,7 +131,8 @@ export function useOrbitCamera(spaceRef: RefObject<HTMLDivElement | null>, pause
 
   const cancelFocus = useCallback(() => {
     if (!arrival.current) return;
-    placeOrbit(motion.current, motion.current.view);
+    // Let the gallery settle on a card even if its pending preview was
+    // dismissed. A new pointer gesture can still take over at any frame.
     finishFocus(false);
   }, [finishFocus]);
 
@@ -145,7 +145,11 @@ export function useOrbitCamera(spaceRef: RefObject<HTMLDivElement | null>, pause
   const stop = useCallback(() => {
     cancelFocus();
     cancelFrame();
-    placeOrbit(motion.current, motion.current.view);
+    const count = cards.current.length;
+    placeOrbit(motion.current, {
+      rotation: orbitFrontRotation(count, orbitIndex(count, motion.current.view.rotation)),
+      tilt: motion.current.view.tilt,
+    });
     settleOrbit(motion.current);
     draw();
   }, [cancelFocus, cancelFrame, draw]);
@@ -153,7 +157,26 @@ export function useOrbitCamera(spaceRef: RefObject<HTMLDivElement | null>, pause
   // Reproject the current pose after resizing or mounting a different group
   // of tasks. A running animation always uses the latest viewport.
   useLayoutEffect(() => {
+    const space = spaceRef.current;
+    if (!space) return;
     viewport.current = size;
+    const { cardWidth, perspective } = orbitGeometry(size.width, 100);
+    space.style.setProperty("--orbit-card-width", `${cardWidth}px`);
+    space.style.perspective = `${perspective}px`;
+    const next = Array.from(space.querySelectorAll<HTMLElement>(".dashboard-empty-orbit__node"));
+    const previous = cards.current;
+    if (next.length !== previous.length || next.some((node, i) => node !== previous[i])) {
+      // Keep the same task centred when it survives a page resize. New
+      // pages start on their first task without resetting the user's zoom.
+      const retained = next.indexOf(previous[frontRef.current]);
+      cards.current = next;
+      if (!arrival.current) {
+        placeOrbit(motion.current, {
+          rotation: orbitFrontRotation(next.length, Math.max(0, retained)),
+          tilt: motion.current.view.tilt,
+        });
+      }
+    }
     draw();
   });
 
@@ -170,7 +193,7 @@ export function useOrbitCamera(spaceRef: RefObject<HTMLDivElement | null>, pause
   }, [cancelFrame, immediate, stop]);
 
   // A single short-lived frame loop serves the pointer, wheel and keys.
-  // Only the requested zoom and drag state go through React.
+  // React only updates when the zoom, drag state or foreground index changes.
   const schedule = useCallback(() => {
     if (immediate) {
       settleOrbit(motion.current);
@@ -199,8 +222,7 @@ export function useOrbitCamera(spaceRef: RefObject<HTMLDivElement | null>, pause
   // The preview follows the last projected frame, independent of frame rate.
   // Only the most recent, uninterrupted request can open a dialog.
   const focusTask = (angle: number, onFinish: (reached: boolean) => void) => {
-    // The back arc can be clickable before the foreground is on screen.
-    // Leave an already visible orbit and the user's scroll position alone.
+    // Avoid moving the page when the entire gallery is already visible.
     const space = spaceRef.current;
     if (space) {
       const inset = parseFloat(getComputedStyle(space).scrollMarginBlockEnd) || 0;
@@ -221,6 +243,21 @@ export function useOrbitCamera(spaceRef: RefObject<HTMLDivElement | null>, pause
 
   const retargetFocus = (angle: number) => {
     if (arrival.current && motion.current.target.rotation !== angle) focusOrbit(motion.current, angle);
+  };
+
+  const browse = (index: number) => {
+    cancelFocus();
+    const count = cards.current.length;
+    if (count <= 1) return;
+    onBrowse();
+    const slot = ((index % count) + count) % count;
+    focusOrbit(motion.current, orbitFrontRotation(count, slot));
+    schedule();
+  };
+
+  const stepBy = (delta: number) => {
+    const count = cards.current.length;
+    browse(orbitIndex(count, motion.current.target.rotation) + delta);
   };
 
   const zoomBy = useCallback(
@@ -270,7 +307,10 @@ export function useOrbitCamera(spaceRef: RefObject<HTMLDivElement | null>, pause
       x: event.clientX,
       y: event.clientY,
       view: { ...motion.current.view },
-      degreesPerPixel: 300 / viewport.current.width,
+      degreesPerPixel:
+        360 /
+        Math.max(1, cards.current.length) /
+        orbitGeometry(viewport.current.width, motion.current.view.zoom).stride,
       lastTime: event.timeStamp,
       speed: { rotation: 0, tilt: 0 },
     };
@@ -284,11 +324,14 @@ export function useOrbitCamera(spaceRef: RefObject<HTMLDivElement | null>, pause
     if (!moved.current) {
       if (Math.hypot(dx, dy) < 6) return;
       moved.current = true;
+      onBrowse();
       setDragging(true);
     }
     const { rotation, tilt } = motion.current.view;
+    const count = cards.current.length;
+    const angle = start.view.rotation + dx * start.degreesPerPixel;
     placeOrbit(motion.current, {
-      rotation: start.view.rotation + dx * start.degreesPerPixel,
+      rotation: count === 1 ? Math.tanh(angle / 360) * 65 : count === 2 ? Math.min(0, Math.max(-180, angle)) : angle,
       tilt: start.view.tilt + dy / 130,
     });
     trackTurn(
@@ -314,12 +357,18 @@ export function useOrbitCamera(spaceRef: RefObject<HTMLDivElement | null>, pause
     const start = drag.current;
     if (!start || event.pointerId !== start.pointerId) return;
     drag.current = null;
-    if (!moved.current) return;
+    if (!moved.current) {
+      if (event.target === event.currentTarget) {
+        browse(frontRef.current);
+      }
+      return;
+    }
     if (event.type === "pointercancel") {
       // A vertical pan or pinch belongs to the browser.
       placeOrbit(motion.current, start.view);
-    } else if (event.type === "pointerup" && !immediate) {
-      releaseOrbit(motion.current, start.speed, event.timeStamp - start.lastTime);
+    } else {
+      const elapsed = event.type === "pointerup" && !immediate ? event.timeStamp - start.lastTime : Infinity;
+      releaseOrbit(motion.current, start.speed, elapsed, cards.current.length);
     }
     setDragging(false);
     schedule();
@@ -327,6 +376,7 @@ export function useOrbitCamera(spaceRef: RefObject<HTMLDivElement | null>, pause
 
   const reset = () => {
     cancelFocus();
+    onBrowse();
     drag.current = null;
     setDragging(false);
     resetOrbit(motion.current);
@@ -335,13 +385,17 @@ export function useOrbitCamera(spaceRef: RefObject<HTMLDivElement | null>, pause
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.target !== event.currentTarget || drag.current) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || drag.current) return;
     switch (event.key) {
       case "ArrowLeft":
       case "ArrowRight":
-        cancelFocus();
-        steerOrbit(motion.current, { rotation: event.key === "ArrowLeft" ? -15 : 15 });
-        schedule();
+        stepBy(event.key === "ArrowLeft" ? -1 : 1);
+        if (event.target !== event.currentTarget) event.currentTarget.focus({ preventScroll: true });
+        break;
+      case "Enter":
+      case " ":
+        if (event.target !== event.currentTarget) return;
+        cards.current[orbitIndex(cards.current.length, motion.current.target.rotation)]?.click();
         break;
       case "ArrowUp":
       case "ArrowDown":
@@ -371,6 +425,9 @@ export function useOrbitCamera(spaceRef: RefObject<HTMLDivElement | null>, pause
     inView,
     ready,
     zoom,
+    front,
+    browse,
+    stepBy,
     dragging,
     zoomBy,
     reset,

@@ -76,6 +76,68 @@ describe("assistant route through the installed AI SDK", () => {
     });
   });
 
+  it("delivers a length stop as resumable metadata, not a provider error", async () => {
+    provider.mockResolvedValue(
+      new Response(
+        completion({ role: "assistant", content: "今天先" }, null) + completion({}, "length") + "data: [DONE]\n\n",
+        { headers: { "Content-Type": "text/event-stream" } },
+      ),
+    );
+    const stream = await (await send()).text();
+    expect(stream).toContain('"truncated":true');
+    expect(stream).toContain('"finishReason":"length"');
+    expect(stream).not.toContain('"type":"error"');
+    expect(provider).toHaveBeenCalledOnce();
+  });
+
+  it("assembles streamed tool arguments into dated and undated draft cards without a task write", async () => {
+    const draft = {
+      title: "准备材料",
+      description: "整理评审资料",
+      priority: "high",
+      plannedDate: "2026-12-28",
+      dueDate: "2026-12-30",
+    };
+    const legacy = { title: "预留时间", description: "", priority: "low", dueDate: "" };
+    const args = JSON.stringify({ drafts: [draft, legacy] });
+    provider.mockResolvedValue(
+      new Response(
+        completion(
+          {
+            role: "assistant",
+            tool_calls: [
+              {
+                index: 0,
+                id: "drafts-1",
+                type: "function",
+                function: { name: "propose_task_drafts", arguments: args.slice(0, 18) },
+              },
+            ],
+          },
+          null,
+        ) +
+          completion({ tool_calls: [{ index: 0, function: { arguments: args.slice(18) } }] }, null) +
+          completion({}, "tool_calls") +
+          "data: [DONE]\n\n",
+        { headers: { "Content-Type": "text/event-stream" } },
+      ),
+    );
+    const stream = await (await send("生成两条任务草稿")).text();
+    const events = stream
+      .split("\n")
+      .filter((line) => line.startsWith("data: {"))
+      .map((line) => JSON.parse(line.slice(6)));
+    const output = events.find((event) => event.type === "tool-output-available")?.output;
+    expect(output?.drafts).toMatchObject([draft, legacy]);
+    expect(output.drafts[0].id).not.toBe(output.drafts[1].id);
+    expect(
+      JSON.parse(String(provider.mock.calls[0][1]?.body)).tools[0].function.parameters.properties.drafts.items
+        .properties,
+    ).toHaveProperty("plannedDate");
+    expect(stream).not.toContain("fixture-secret");
+    expect(provider).toHaveBeenCalledOnce();
+  });
+
   it("does not expose provider errors or silently retry a billable request", async () => {
     provider.mockResolvedValue(
       Response.json({ error: { message: "private provider details", type: "rate_limit" } }, { status: 429 }),

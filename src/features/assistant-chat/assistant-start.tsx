@@ -12,29 +12,46 @@ import {
   MessagesSquare,
   RefreshCw,
   Route,
+  type LucideIcon,
 } from "lucide-react";
 import { useState } from "react";
 
-import { AssistantMark } from "./assistant-mark";
+import { AssistantWelcomeMark } from "./assistant-mark";
 import styles from "./assistant-start.module.css";
 
-export function AssistantWelcome({ taskTitle, shared }: { taskTitle?: string; shared?: boolean }) {
+export function AssistantWelcome({
+  taskTitle,
+  shared,
+  planningCount,
+}: {
+  taskTitle?: string;
+  shared?: boolean;
+  planningCount?: number;
+}) {
   return (
     <div className={styles.welcome}>
       <h2>
-        <AssistantMark size={52} />
-        {taskTitle ? "一起梳理这项任务" : "今天想从哪件事开始？"}
+        <AssistantWelcomeMark />
+        {planningCount && !shared
+          ? `一起安排这 ${planningCount} 项待办`
+          : taskTitle
+            ? "一起梳理这项任务"
+            : "今天想从哪件事开始？"}
       </h2>
       <p>
-        {taskTitle
-          ? shared
-            ? "根据选中的任务信息，梳理进展、难点和下一步。"
-            : "选择想共享的任务内容，或直接描述你遇到的问题。"
-          : "输入目标或关联任务，我来帮你理清下一步。"}
+        {planningCount && !shared
+          ? "告诉我可用的时间，或选择下方的提问开始规划。"
+          : taskTitle
+            ? shared
+              ? "根据选中的任务信息，梳理进展、难点和下一步。"
+              : "选择想共享的任务内容，或直接描述你遇到的问题。"
+            : "输入目标或关联任务，我来帮你理清下一步。"}
       </p>
     </div>
   );
 }
+
+type Suggestion = { label: string; description: string; icon: LucideIcon; text: string; focused?: string };
 
 const groups = [
   [
@@ -108,16 +125,67 @@ const groups = [
   ],
 ];
 
-const templates = groups.flat().flatMap(({ text, focused }) => [text, focused]);
+const relevantPrompts = {
+  planning: [
+    {
+      label: "排出顺序",
+      description: "综合截止日和优先级排序",
+      icon: ListTree,
+      text: "请给选中的待办排出执行顺序，说明最先做哪一项、为什么，并注明哪些缺少日期。",
+    },
+    {
+      label: "安排今天",
+      description: "估算用时，留出机动时间",
+      icon: CalendarDays,
+      text: "请把选中的待办排进今天的时间表，估算每项用时，保留机动时间，并标出可以推迟的事项。",
+    },
+    {
+      label: "检查风险",
+      description: "找出逾期、冲突和可能的阻塞",
+      icon: AlarmClock,
+      text: "请检查这些待办的排期风险，区分已经逾期、日期冲突和需要我确认的信息，并给出调整建议。",
+    },
+  ],
+  evolution: [
+    {
+      label: "梳理时间线",
+      description: "按发生顺序回顾关键变化",
+      icon: Route,
+      text: "请按时间顺序梳理所选范围内的关键进展，标明每个转折对应的记录。",
+    },
+    {
+      label: "核对成果",
+      description: "区分提交、采纳和撤回记录",
+      icon: ClipboardList,
+      text: "请核对所选范围内的成果，分别列出提交、已采纳和已撤回的记录，注明尚不能确定的状态。",
+    },
+    {
+      label: "下一步行动",
+      description: "从进展中找出待解决的问题",
+      icon: Flag,
+      text: "请根据演进记录总结仍未解决的问题，结合现有证据，建议接下来最值得推进的三个步骤。",
+    },
+  ],
+};
+const templates = [
+  ...groups.flat().flatMap(({ text, focused }) => [text, focused]),
+  ...Object.values(relevantPrompts)
+    .flat()
+    .map(({ text }) => text),
+];
 
 export function AssistantSuggestions({
   onChoose,
   focused = false,
+  mode = "default",
 }: {
   onChoose: (text: string) => void;
   focused?: boolean;
+  mode?: "default" | keyof typeof relevantPrompts;
 }) {
   const [page, setPage] = useState(0);
+  const suggestions = mode === "default" ? groups : [relevantPrompts[mode], ...groups];
+  const visible: Suggestion[] = suggestions[page];
   return (
     <section className={styles.prompts} aria-label="快捷提问">
       <div className={styles.sectionTitle}>
@@ -125,30 +193,33 @@ export function AssistantSuggestions({
         <button
           className={styles.shuffle}
           type="button"
-          onClick={() => setPage((index) => (index + 1) % groups.length)}
+          onClick={() => setPage((index) => (index + 1) % suggestions.length)}
         >
           <RefreshCw size={14} aria-hidden />
           换一组
         </button>
       </div>
       <div className={styles.grid} aria-live="polite" aria-atomic="true">
-        {groups[page].map(({ label, description, text, focused: taskText, icon: Icon }) => (
-          <button
-            key={label}
-            type="button"
-            className={styles.example}
-            onClick={() => onChoose(focused ? taskText : text)}
-          >
-            <span className={styles.symbol}>
-              <Icon size={21} strokeWidth={1.85} aria-hidden />
-            </span>
-            <span className={styles.copy}>
-              <strong>{label}</strong>
-              <span>{description}</span>
-            </span>
-            <ArrowUpLeft className={styles.arrow} size={17} aria-hidden />
-          </button>
-        ))}
+        {visible.map((prompt) => {
+          const { label, description, text, icon: Icon } = prompt;
+          return (
+            <button
+              key={label}
+              type="button"
+              className={styles.example}
+              onClick={() => onChoose(focused && prompt.focused ? prompt.focused : text)}
+            >
+              <span className={styles.symbol}>
+                <Icon size={21} strokeWidth={1.85} aria-hidden />
+              </span>
+              <span className={styles.copy}>
+                <strong>{label}</strong>
+                <span>{description}</span>
+              </span>
+              <ArrowUpLeft className={styles.arrow} size={17} aria-hidden />
+            </button>
+          );
+        })}
       </div>
     </section>
   );

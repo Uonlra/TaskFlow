@@ -245,11 +245,23 @@ describe("POST /api/tasks 带确认标识", () => {
   });
 
   it("无截止日期的草稿在以空字符串或省略日期重放时均可恢复", async () => {
-    const input = { description: "手动填写时保留的原文", dueDate: "" };
+    const input = { description: "手动填写时保留的原文", dueDate: "", plannedDate: "" };
     const first = await submit(input);
-    const retry = await submit({ ...input, dueDate: undefined, tags: "" });
+    const retry = await submit({ ...input, dueDate: undefined, plannedDate: undefined, tags: "" });
     expect(retry.status).toBe(200);
     expect(await retry.json()).toEqual(await first.json());
+    expect(rows.size).toBe(1);
+  });
+
+  it("草稿区分计划日期与截止日期，重试同一确认时检查两者", async () => {
+    const plan = { plannedDate: "2026-12-02" };
+    const first = await submit(plan);
+    expect(first.status).toBe(201);
+    const { task } = await first.json();
+    expect(task).toMatchObject({ ...plan, dueDate: draft.dueDate });
+    expect((await submit(plan)).status).toBe(200);
+    expect((await submit({ plannedDate: "2026-12-03" })).status).toBe(409);
+    expect((await submit()).status).toBe(409);
     expect(rows.size).toBe(1);
   });
 
@@ -289,7 +301,7 @@ describe("POST /api/tasks 带确认标识", () => {
     expect((await submit({}, "bad-key")).status).toBe(400);
     for (const fields of [
       { dueDate: "2026-02-31" },
-      { plannedDate: "2026-12-03" },
+      { plannedDate: "2026-02-31" },
       { status: "done" },
       { evolution: {} },
     ]) {

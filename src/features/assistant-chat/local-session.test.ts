@@ -1,6 +1,7 @@
 import type { UIMessage } from "ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { findThreads } from "./conversation-history";
 import { openLocalAssistantSession } from "./local-session";
 import { taskDraftToolName } from "./task-draft";
 
@@ -56,6 +57,25 @@ describe("local assistant session", () => {
   });
 
   afterEach(() => vi.unstubAllGlobals());
+
+  it("finds text inside generated drafts, task links and evolution cards, using edits in preference to initial values", () => {
+    const session = openLocalAssistantSession("account-a");
+    session.saveMessages(messages);
+    const find = (term: string) => findThreads(session.readSnapshot(), term)[0]?.match;
+    expect(find("整理资料")).toMatchObject({ kind: "草稿", hit: "整理资料" });
+    expect(find("仅主线")).toMatchObject({ kind: "演进" });
+    expect(find("记录进展")).toMatchObject({ kind: "演进" });
+    expect(find("task:1")).toBeUndefined();
+    session.saveDraft(draftId, {
+      fields: { ...fields, title: "演示", description: "准备 Slides" },
+      state: { status: "editing" },
+    });
+    expect(find("整理资料")).toBeUndefined();
+    expect(find(" slides ")).toMatchObject({ kind: "草稿", hit: "Slides" });
+    session.saveDraft(draftId, { fields, state: { status: "discarded" } });
+    expect(find("整理资料")).toBeUndefined();
+    expect(find("Slides")).toBeUndefined();
+  });
 
   it("restores real reply parts and the original key and fields of a pending save", () => {
     const session = openLocalAssistantSession("account-a");

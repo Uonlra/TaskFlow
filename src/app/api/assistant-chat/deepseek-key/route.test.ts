@@ -69,6 +69,13 @@ describe("personal DeepSeek API key settings", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it("checks status without fetching the encrypted value", async () => {
+    await PUT(request("PUT", "a", firstKey));
+    expect(await (await GET(request("GET", "a"))).json()).toEqual({ configured: true });
+    const url = new URL(String(calls.mock.calls.at(-1)?.[0]));
+    expect(url.searchParams.getAll("queries[]")).toEqual([JSON.stringify({ method: "select", values: ["$id"] })]);
+  });
+
   it("stores only ciphertext, refuses account switching, and supports replacing and removing keys", async () => {
     const saved = await PUT(request("PUT", "a", firstKey));
     expect(await saved.json()).toEqual({ configured: true });

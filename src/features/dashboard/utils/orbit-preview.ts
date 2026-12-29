@@ -8,9 +8,9 @@ export function positionOrbitPreview(overlay: HTMLDivElement | null) {
   overlay.dataset.orbitPreview = orbit.dataset.paused === "true" ? "static" : "animated";
 
   const measure = () => {
-    const { left, width } = orbit.getBoundingClientRect();
+    const { left, width, top, height } = orbit.getBoundingClientRect();
     overlay.style.setProperty("--orbit-preview-x", `${left + width / 2}px`);
-    if (opener.isConnected) overlay.style.setProperty("--orbit-preview-top", `${opener.getBoundingClientRect().top}px`);
+    overlay.style.setProperty("--orbit-preview-y", `${top + height / 2}px`);
   };
   measure();
   const resize = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;

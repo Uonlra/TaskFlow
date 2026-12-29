@@ -371,10 +371,30 @@ const planningRowSchema = appwriteTaskRowSchema.pick({
 // The assistant's picker and planning prompt need neither category counts nor task history.
 export async function listPlanningTasks(
   sessionSecret: string,
-  options: { activeOnly: boolean; search?: string; offset: number; limit: number },
+  options: {
+    activeOnly: boolean;
+    search?: string;
+    offset: number;
+    limit: number;
+    ids?: string[];
+    dueBefore?: string;
+    plannedOrDueOn?: string;
+    priority?: Task["priority"];
+  },
+  request?: Request,
 ) {
   const queries = [querySelect(Object.keys(planningRowSchema.shape))];
+  if (options.ids) {
+    if (!options.ids.length) return { tasks: [], total: 0 };
+    queries.push(queryTaskIds(options.ids));
+  }
   if (options.activeOnly) queries.push(queryNotEqual("status", "done"));
+  if (options.priority) queries.push(queryEqual("priority", options.priority));
+  if (options.dueBefore) queries.push(queryLessThan("dueDate", `${options.dueBefore}T00:00:00.000Z`));
+  if (options.plannedOrDueOn) {
+    const day = `${options.plannedOrDueOn}T00:00:00.000Z`;
+    queries.push(queryOr([queryEqual("plannedDate", day), queryEqual("dueDate", day)]));
+  }
   if (options.search) queries.push(buildQuery("contains", "title", options.search));
   queries.push(
     options.activeOnly ? queryOrderAsc("dueDate") : queryOrderDesc("$updatedAt"),
@@ -384,7 +404,7 @@ export async function listPlanningTasks(
   );
   const result = await appwriteTaskRequest(
     "",
-    { sessionSecret, searchParams: { queries } },
+    { sessionSecret, request, searchParams: { queries, ...(options.ids && { total: false }) } },
     appwriteRowsListSchema.extend({ rows: z.array(planningRowSchema) }),
   );
   const tasks = result.rows.map((row) => ({
@@ -1104,7 +1124,7 @@ export async function deleteTask(
   );
 }
 
-export async function getTask(sessionSecret: string, taskId: string, request?: NextRequest, includeDeleted = false) {
+export async function getTask(sessionSecret: string, taskId: string, request?: Request, includeDeleted = false) {
   const row = await appwriteTaskRequest<AppwriteTaskRow>(
     `/${taskId}`,
     {
@@ -1261,7 +1281,7 @@ async function appwriteTaskRequest<T = unknown>(
     method?: "GET" | "POST" | "PATCH" | "DELETE";
     sessionSecret?: string;
     body?: unknown;
-    request?: NextRequest;
+    request?: Request;
     searchParams?: { queries: string[]; total?: boolean };
     includeDeleted?: boolean;
     useAdminKey?: boolean;

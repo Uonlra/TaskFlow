@@ -1,7 +1,5 @@
 import "server-only";
 
-import type { NextRequest } from "next/server";
-
 import { appwriteApiKey, appwriteEndpoint, appwriteProjectId } from "@/shared/lib/appwrite/env";
 
 export class AppwriteRequestError extends Error {
@@ -22,7 +20,7 @@ type AppwriteFetchOptions = {
   body?: unknown;
   sessionSecret?: string | null;
   useAdminKey?: boolean;
-  request?: NextRequest;
+  request?: Request;
   searchParams?: Record<string, string | number | boolean | Array<string>>;
   errorMessage?: string;
 };
