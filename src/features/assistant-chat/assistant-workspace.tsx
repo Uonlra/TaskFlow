@@ -12,6 +12,7 @@ import { assistantRequest, assistantRequestError, fetchFocus } from "./assistant
 import { AssistantDialog, AssistantFooter, AssistantHeading, AssistantLoading } from "./assistant-elements";
 import { AssistantSuggestions, AssistantWelcome, insertPrompt } from "./assistant-start";
 import { inputLimit } from "./conversation-window";
+import { useKeyStatusChannel } from "./deepseek-key-events";
 import { guestLoginHref } from "./guest-draft";
 
 const AssistantChat = dynamic(() => import("./assistant-chat").then((module) => module.AssistantChat), {
@@ -45,6 +46,7 @@ function AccountWorkspace({ accountId, cloudEnabled, taskId, invalidTask, resume
     ),
     formatError: assistantRequestError,
   });
+  useKeyStatusChannel(accountId, key.reload);
   const focus = useKeyedQuery({
     key: taskId ?? null,
     enabled: Boolean(taskId),
@@ -67,7 +69,7 @@ function AccountWorkspace({ accountId, cloudEnabled, taskId, invalidTask, resume
       <AssistantChat
         accountId={accountId}
         cloudEnabled={cloudEnabled}
-        canSend={key.data?.configured === true}
+        canSend={key.data?.configured === true && !key.isLoading && !key.error}
         keyLoading={key.isLoading}
         keyError={key.error}
         onRetryKey={key.reload}
@@ -150,7 +152,9 @@ function GuestWorkspace({ taskId }: { taskId?: string }) {
                 {dialog === "guide" && (
                   <p>选一个快捷提问，或直接描述目标。登录后在助手设置中保存自己的 DeepSeek API Key，即可发送消息。</p>
                 )}
-                <p>登录后可以搜索任务，选择要与 DeepSeek 共享的待办概况、任务信息或演进记录。默认不共享任何任务。</p>
+                <p>
+                  在「关联任务」中查看一项任务的演进，或对比两条分支。在「选待办」中勾选需要排期的任务。默认不共享任何任务。
+                </p>
                 <p>生成的任务草稿可以修改，只有点击「保存任务」才会写入任务列表。</p>
                 <small>当前输入会在此标签页暂存 15 分钟，登录后可继续编辑。</small>
               </>

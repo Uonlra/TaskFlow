@@ -8,7 +8,7 @@ import { PageToolbar } from "@/shared/components/layout/page-toolbar";
 
 import styles from "./assistant-chat.module.css";
 import { AssistantMark } from "./assistant-mark";
-import { buildAssistantSettingsHref } from "./assistant-navigation";
+import type { AssistantSettingsLink } from "./assistant-navigation";
 
 export function AssistantDialog({
   title,
@@ -105,14 +105,14 @@ export function AssistantLoading() {
   );
 }
 
-export function SettingsButton({ taskId }: { taskId?: string }) {
+export function SettingsButton({ settingsLink }: { settingsLink: AssistantSettingsLink }) {
   return (
     <Link
       className="page-toolbar__icon-button"
       title="AI 助手设置"
       aria-label="AI 助手设置"
       prefetch={false}
-      href={buildAssistantSettingsHref(taskId)}
+      {...settingsLink}
     >
       <Settings2 size={18} />
     </Link>

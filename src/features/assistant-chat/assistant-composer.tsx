@@ -1,7 +1,7 @@
 "use client";
 
-import { ComposerPrimitive, useAuiState } from "@assistant-ui/react";
-import { ArrowUp, ChevronDown, KeyRound, Link2, Square, X } from "lucide-react";
+import { ComposerPrimitive, ThreadPrimitive, useAuiState } from "@assistant-ui/react";
+import { ArrowDownToLine, ArrowUp, ChevronDown, KeyRound, Link2, ListChecks, Square, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import type { ReactNode, RefObject } from "react";
@@ -9,7 +9,7 @@ import type { ReactNode, RefObject } from "react";
 import type { AssistantChatProps } from "./assistant-chat";
 import styles from "./assistant-chat.module.css";
 import { AssistantFooter } from "./assistant-elements";
-import { buildAssistantSettingsHref } from "./assistant-navigation";
+import type { AssistantSettingsLink } from "./assistant-navigation";
 import { AssistantSuggestions, AssistantWelcome, insertPrompt } from "./assistant-start";
 import { inputLimit } from "./conversation-window";
 import { describeContext, type TaskContext } from "./task-context-dialog";
@@ -17,12 +17,13 @@ import { describeContext, type TaskContext } from "./task-context-dialog";
 const AnimatedComposer = motion.create(ComposerPrimitive.Root);
 
 type Props = AssistantChatProps & {
-  returnTaskId?: string;
+  settingsLink: AssistantSettingsLink;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   context: TaskContext;
   disabled: boolean;
   onPrompt: (text: string) => void;
   onContext: () => void;
+  onBacklog: () => void;
   onClear: () => void;
   children?: ReactNode;
 };
@@ -37,8 +38,9 @@ export function AssistantComposer({
   disabled,
   onPrompt,
   onContext,
+  onBacklog,
   onClear,
-  returnTaskId,
+  settingsLink,
   children,
 }: Props) {
   const empty = useAuiState(({ thread }) => thread.isEmpty);
@@ -48,12 +50,18 @@ export function AssistantComposer({
   const reducedMotion = useReducedMotion();
   const shared = describeContext(context);
   const task = context.task;
-  const href = buildAssistantSettingsHref(returnTaskId);
+  const suggestionMode = context.evolution ? "evolution" : context.backlog?.length ? "planning" : "default";
   return (
     <>
       <div className={empty ? styles.landing : styles.dock} data-lenis-prevent>
         <div className={styles.landingBody}>
-          {empty && <AssistantWelcome taskTitle={task?.title} shared={Boolean(context.basic || context.evolution)} />}
+          {empty && (
+            <AssistantWelcome
+              taskTitle={task?.title}
+              shared={Boolean(context.basic || context.evolution)}
+              planningCount={context.backlog?.length}
+            />
+          )}
           <AnimatedComposer
             className={styles.composer}
             layout={reducedMotion ? false : "position"}
@@ -92,6 +100,23 @@ export function AssistantComposer({
                 <Link2 size={16} />
                 {shared ? "调整范围" : "关联任务"}
               </button>
+              {empty && !task && !shared && canSend && length <= inputLimit - 500 && (
+                <button type="button" className={styles.tool} onClick={onBacklog} disabled={disabled}>
+                  <ListChecks size={17} /> 选待办
+                </button>
+              )}
+              {!empty && (
+                <ThreadPrimitive.ScrollToBottom
+                  type="button"
+                  className={`${styles.tool} ${styles.scrollButton}`}
+                  aria-label="回到最新消息"
+                  title="回到最新消息"
+                  behavior={reducedMotion ? "instant" : "smooth"}
+                >
+                  <ArrowDownToLine size={16} />
+                  <span>最新消息</span>
+                </ThreadPrimitive.ScrollToBottom>
+              )}
               {length > inputLimit - 500 ? (
                 <span role="status" className={styles.model}>
                   {length}/{inputLimit}
@@ -108,7 +133,7 @@ export function AssistantComposer({
                   <Square size={14} fill="currentColor" />
                 </ComposerPrimitive.Cancel>
               ) : !canSend && !keyLoading ? (
-                <Link prefetch={false} className={styles.primary} href={href}>
+                <Link prefetch={false} className={styles.primary} {...settingsLink}>
                   <KeyRound size={15} />
                   配置密钥
                 </Link>
@@ -137,8 +162,8 @@ export function AssistantComposer({
                 </>
               ) : (
                 <>
-                  首次使用，请先在
-                  <Link prefetch={false} href={href}>
+                  发送消息前，请在
+                  <Link prefetch={false} {...settingsLink}>
                     助手设置
                   </Link>
                   中保存个人 DeepSeek API Key。
@@ -148,7 +173,9 @@ export function AssistantComposer({
           )}
           {empty && (
             <AssistantSuggestions
+              key={suggestionMode}
               focused={Boolean(task)}
+              mode={suggestionMode}
               onChoose={(text) => insertPrompt(inputRef.current, text, onPrompt)}
             />
           )}

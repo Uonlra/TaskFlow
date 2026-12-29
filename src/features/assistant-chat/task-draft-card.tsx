@@ -1,7 +1,7 @@
 "use client";
 
 import { useAuiState, type ToolCallMessagePartProps } from "@assistant-ui/react";
-import { Check, CircleCheck, ClipboardList } from "lucide-react";
+import { Check, ChevronDown, CircleCheck, ClipboardList } from "lucide-react";
 import Link from "next/link";
 import { createContext, useContext, useRef, useState, type FormEvent } from "react";
 
@@ -40,22 +40,35 @@ export function TaskDraftCards({ result, isError }: ToolCallMessagePartProps) {
 
   return (
     <div className={styles.taskDrafts}>
-      {proposal.data.drafts.map((draft) => (
+      {proposal.data.drafts.map((draft, index, drafts) => (
         <TaskDraftCard
           key={draft.id + ":" + draftSession.session.draftVersion}
           draft={draft}
           draftSession={draftSession}
+          position={drafts.length > 1 ? `${index + 1} / ${drafts.length}` : undefined}
         />
       ))}
     </div>
   );
 }
 
-function TaskDraftCard({ draft, draftSession }: { draft: TaskDraft; draftSession: TaskDraftSession }) {
+function TaskDraftCard({
+  draft,
+  draftSession,
+  position,
+}: {
+  draft: TaskDraft;
+  draftSession: TaskDraftSession;
+  position?: string;
+}) {
   const { accountId, session, setStorageStatus } = draftSession;
   const [restored] = useState(() => session.readDraft(draft.id));
   const [threadId] = useState(() => session.threadId);
   const initialFields = session.readDraft(draft.id)?.fields ?? restored?.fields ?? draft;
+  const [expanded, setExpanded] = useState(true);
+  const [latePlan, setLatePlan] = useState(
+    Boolean(initialFields.plannedDate && initialFields.dueDate && initialFields.plannedDate > initialFields.dueDate),
+  );
   const [state, setState] = useState<DraftSaveState>(() => {
     if (restored?.state.status === "saving") {
       return { status: "failed", message: "上次保存结果待确认，请重试。" };
@@ -66,8 +79,11 @@ function TaskDraftCard({ draft, draftSession }: { draft: TaskDraft; draftSession
 
   function updateDraft(nextState: DraftSaveState, form: HTMLFormElement) {
     const fields = draftEditsSchema.safeParse(Object.fromEntries(new FormData(form)));
-    if (fields.success)
+    if (fields.success) {
+      const { plannedDate, dueDate } = fields.data;
+      setLatePlan(Boolean(plannedDate && dueDate && plannedDate > dueDate));
       setStorageStatus(session.saveDraft(draft.id, { fields: fields.data, state: nextState }, threadId));
+    }
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -147,13 +163,18 @@ function TaskDraftCard({ draft, draftSession }: { draft: TaskDraft; draftSession
       onSubmit={save}
       onChange={(event) => updateDraft(state, event.currentTarget)}
     >
-      <fieldset disabled={state.status === "saving"}>
-        <legend>
-          <span className={styles.draftHeading}>
-            <ClipboardList aria-hidden size={18} />
-            任务草稿
-          </span>
-        </legend>
+      <button
+        type="button"
+        className={styles.draftHeading}
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        <ClipboardList aria-hidden size={18} />
+        <span>{expanded ? "任务草稿" : initialFields.title || draft.title}</span>
+        {position && <small>{position}</small>}
+        <ChevronDown size={17} aria-hidden />
+      </button>
+      <fieldset disabled={state.status === "saving"} hidden={!expanded}>
         <label>
           标题
           <input name="title" defaultValue={initialFields.title} maxLength={taskDraftTitleLimit} required />
@@ -167,7 +188,7 @@ function TaskDraftCard({ draft, draftSession }: { draft: TaskDraft; draftSession
             rows={2}
           />
         </label>
-        <div className={styles.draftOptions}>
+        <div className={styles.draftSchedule}>
           <label>
             优先级
             <select name="priority" defaultValue={initialFields.priority}>
@@ -177,10 +198,19 @@ function TaskDraftCard({ draft, draftSession }: { draft: TaskDraft; draftSession
             </select>
           </label>
           <label>
+            计划日期
+            <input type="date" name="plannedDate" defaultValue={initialFields.plannedDate ?? ""} />
+          </label>
+          <label>
             截止日期
             <input type="date" name="dueDate" defaultValue={initialFields.dueDate} />
           </label>
         </div>
+        {latePlan && (
+          <p className={styles.scheduleWarning} role="status">
+            计划日期晚于截止日期，请核对时间安排。
+          </p>
+        )}
         <div className={styles.draftActions}>
           <button type="submit">
             <Check size={16} aria-hidden />

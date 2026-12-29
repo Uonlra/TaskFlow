@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 
 const user = { id: "assistant-test", name: "助手测试", email: "assistant@example.test", emailVerified: true };
 const task = {
@@ -13,6 +13,14 @@ const task = {
 };
 
 type TestCloud = { session: { revision: string; snapshot: Record<string, unknown> } | null; writes: number };
+
+function streamReply(route: Route, chunks: object[]) {
+  return route.fulfill({
+    contentType: "text/event-stream",
+    headers: { "x-vercel-ai-ui-message-stream": "v1" },
+    body: chunks.map((chunk) => "data: " + JSON.stringify(chunk) + "\n\n").join("") + "data: [DONE]\n\n",
+  });
+}
 
 async function mockAssistant(page: Page, configured = true, cloud: TestCloud = { session: null, writes: 0 }) {
   const prompts: Array<{
@@ -60,11 +68,7 @@ async function mockAssistant(page: Page, configured = true, cloud: TestCloud = {
         { type: "text-end", id: "text" },
         { type: "finish" },
       ];
-      return route.fulfill({
-        contentType: "text/event-stream",
-        headers: { "x-vercel-ai-ui-message-stream": "v1" },
-        body: chunks.map((chunk) => "data: " + JSON.stringify(chunk) + "\n\n").join("") + "data: [DONE]\n\n",
-      });
+      return streamReply(route, chunks);
     }
     return route.fulfill({ json: { tasks: [], total: 0, hasNext: false, conflicts: [] } });
   });
@@ -74,6 +78,433 @@ async function mockAssistant(page: Page, configured = true, cloud: TestCloud = {
 function message(page: Page) {
   return page.getByRole("textbox", { name: "消息", exact: true });
 }
+
+test("助手接口在真实代理后允许本站请求进入登录校验，拒绝跨站写入", async ({ request, baseURL }) => {
+  const origin = new URL(baseURL!).origin;
+  const send = (source: string) => request.post("/api/assistant-chat", { headers: { origin: source }, data: {} });
+  expect((await send(origin)).status()).toBe(401);
+  expect((await send("https://other.example")).status()).toBe(403);
+});
+
+test("在手机上筛选并跨页勾选待办，只共享确认的 ID，清除后不再附带任务", async ({ page }) => {
+  const prompts = await mockAssistant(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const items = Array.from({ length: 13 }, (_, index) => ({
+    id: `todo-${index}`,
+    title: `工作计划第 ${index + 1} 项`,
+    status: "todo",
+    priority: index === 0 ? "high" : "medium",
+    plannedDate: "2026-12-29",
+    dueDate: "2026-12-31",
+  }));
+  await page.route("**/api/assistant-chat/tasks?*", async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const scope = params.get("backlog");
+    if (!scope) return route.fallback();
+    const offset = Number(params.get("offset"));
+    if (scope === "today") expect(params.get("day")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const rows = items.filter(
+      (item) => (scope !== "high" || item.priority === "high") && item.title.includes(params.get("search") ?? ""),
+    );
+    return route.fulfill({
+      json: { tasks: rows.slice(offset, offset + 12), total: rows.length, hasMore: offset + 12 < rows.length },
+    });
+  });
+  await page.goto("/assistant");
+  const button = (name: string | RegExp) => page.getByRole("button", { name });
+  await button("关联任务").click();
+  await button("多项待办").click();
+  await button(/^今天$/).click();
+  await button("全选本页").click();
+  await expect(button("取消本页")).toBeVisible();
+  await button("取消本页").click();
+  await page.getByRole("checkbox", { name: /工作计划第 2 项/ }).check();
+  await button("下一页").click();
+  await page.getByRole("checkbox", { name: /工作计划第 13 项/ }).check();
+  await button("高优先级").click();
+  await button("全选本页").click();
+  await button(/^已选 3$/).click();
+  await expect(page.getByRole("checkbox")).toHaveCount(3);
+  await page.getByRole("checkbox", { name: /工作计划第 1 项/ }).click();
+  await expect(page.getByRole("checkbox")).toHaveCount(2);
+  expect(await page.getByRole("dialog").evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true);
+  await button("确认共享").click();
+  await expect(button(/将共享 · 待办 2 项/)).toBeVisible();
+  expect(prompts).toHaveLength(0);
+  await message(page).fill("安排一下这两项任务");
+  await message(page).press("Enter");
+  await expect(button("生成任务草稿")).toBeVisible();
+  expect(prompts[0]).toMatchObject({ includeTasks: true, taskIds: ["todo-1", "todo-12"] });
+  expect(JSON.stringify(prompts[0])).not.toContain("工作计划第");
+  await button("取消关联").click();
+  await message(page).fill("继续");
+  await message(page).press("Enter");
+  await expect.poll(() => prompts.length).toBe(2);
+  expect(prompts[1].includeTasks).toBe(false);
+  expect(prompts[1]).not.toHaveProperty("taskIds");
+  await waitForSavedState(page);
+});
+
+test("快捷选待办保留跨条件选择，最多 30 项，调整后仍需手动发送", async ({ page }) => {
+  const prompts = await mockAssistant(page);
+  const items = Array.from({ length: 31 }, (_, index) => ({
+    id: `item-${index}`,
+    title: `条目 ${index + 1}`,
+    status: "todo",
+    priority: "low",
+  }));
+  await page.route("**/api/assistant-chat/tasks?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const offset = Number(params.get("offset"));
+    const filtered = items.filter((item) => item.title.includes(params.get("search") ?? ""));
+    return route.fulfill({
+      json: {
+        tasks: filtered.slice(offset, offset + 12),
+        total: filtered.length,
+        hasMore: offset + 12 < filtered.length,
+      },
+    });
+  });
+  await page.goto("/assistant");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await message(page).fill("只安排上午");
+  await button("选待办").click();
+  for (let i = 0; i < 2; i++) {
+    await button("全选本页").click();
+    await button("下一页").click();
+  }
+  await expect(button("全选本页")).toBeDisabled();
+  const checkboxes = page.getByRole("checkbox");
+  for (let i = 0; i < 6; i++) await checkboxes.nth(i).check();
+  await expect(checkboxes.nth(6)).toBeDisabled();
+  await expect(button("已选 30")).toBeVisible();
+  await checkboxes.first().uncheck();
+  await page.getByRole("searchbox", { name: "搜索任务" }).fill("条目 31");
+  await expect(checkboxes).toHaveCount(1);
+  await checkboxes.first().check();
+  await button("确认共享").click();
+  await page.getByRole("button", { name: /检查风险/ }).click();
+  await expect(message(page)).toHaveValue(/排期风险.*\n只安排上午$/);
+  expect(prompts).toHaveLength(0);
+  await button("发送").click();
+  await expect.poll(() => prompts.length).toBe(1);
+  expect(prompts[0]).toMatchObject({ taskIds: items.filter((_, index) => index !== 24).map((row) => row.id) });
+  await waitForSavedState(page);
+});
+
+test("选择任务后直接对比两条分支，保留输入并隔离此前对话和待办", async ({ page }) => {
+  const prompts = await mockAssistant(page);
+  await page.goto("/assistant");
+  const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });
+  await message(page).fill("先前的问题");
+  await message(page).press("Enter");
+  await expect(button("生成任务草稿")).toBeVisible();
+  await message(page).fill("尚未提交的问题");
+  await button("关联任务").click();
+  await button(/准备设计评审/).click();
+  await button("对比分支").click();
+  await page.getByLabel("基准分支").selectOption("second");
+  await expect(page.getByRole("combobox", { name: "对比分支" })).toHaveValue("first");
+  await button("近 7 天").click();
+  const fromDate = await page.getByLabel("开始日期").inputValue();
+  const throughDate = await page.getByLabel("结束日期").inputValue();
+  expect(Date.parse(throughDate) - Date.parse(fromDate)).toBe(6 * 86400000);
+  await button("确认共享并生成对比").click();
+  await expect.poll(() => prompts.length).toBe(2);
+  expect(prompts[1]).toMatchObject({
+    includeTasks: false,
+    focusedEvolutionTaskId: task.id,
+    compareBranchId: "first",
+    evolutionFilters: { scope: { type: "branch", branchId: "second" }, fromDate, throughDate },
+  });
+  expect(prompts[1]).not.toHaveProperty("focusedTaskId");
+  expect(prompts[1].messages).toHaveLength(1);
+  await expect(message(page)).toHaveValue("尚未提交的问题");
+  await expect(button(/选择共享内容/)).toBeVisible();
+  await waitForSavedState(page);
+});
+
+test("小屏长回复从开头阅读，回到最新消息不遮挡正文或发送输入", async ({ page }) => {
+  await mockAssistant(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  let sends = 0;
+  await page.route("**/api/assistant-chat", (route) => {
+    sends++;
+    return streamReply(route, [
+      { type: "start", messageId: "long-reply-" + sends },
+      { type: "text-start", id: "text" },
+      {
+        type: "text-delta",
+        id: "text",
+        delta: [
+          sends === 1 ? "## 本月计划" : "## 后续计划",
+          ...Array.from({ length: 30 }, (_, i) => `第 ${i + 1} 天安排`),
+          sends === 1 ? "全部安排完毕" : "后续安排完毕",
+        ].join("\n\n"),
+      },
+      { type: "text-end", id: "text" },
+      { type: "finish" },
+    ]);
+  });
+  await page.goto("/assistant");
+  await message(page).fill("安排这个月的工作");
+  await message(page).press("Enter");
+  const latest = page.getByRole("button", { name: "回到最新消息" });
+  const end = page.getByText("全部安排完毕", { exact: true });
+  await expect(end).toBeAttached();
+  await waitForSavedState(page);
+  await expect(page.getByRole("heading", { name: "本月计划" })).toBeInViewport();
+  await expect(end).not.toBeInViewport();
+  await expect(latest).toBeInViewport();
+  const viewport = await page.getByLabel("对话消息", { exact: true }).boundingBox();
+  expect((await latest.boundingBox())!.y).toBeGreaterThanOrEqual(viewport!.y + viewport!.height);
+  await message(page).fill("这里还有一个问题");
+  await latest.click();
+  await expect(end).toBeInViewport();
+  await expect(latest).toBeHidden();
+  await expect(message(page)).toHaveValue("这里还有一个问题");
+  expect(sends).toBe(1);
+  await message(page).press("Enter");
+  const followUp = page.getByText("后续安排完毕", { exact: true });
+  await expect(followUp).toBeAttached();
+  await waitForSavedState(page);
+  await expect(page.getByRole("heading", { name: "后续计划" })).toBeInViewport();
+  await expect(followUp).not.toBeInViewport();
+  await page.reload();
+  await expect(followUp).toBeInViewport();
+  expect(sends).toBe(2);
+});
+
+test("回复被截断时可核对关联任务、复制代码、刷新后续写，保留未发输入", async ({ page, context }) => {
+  const prompts = await mockAssistant(page);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.route(
+    "**/api/assistant-chat",
+    (route) =>
+      streamReply(route, [
+        {
+          type: "start",
+          messageId: "cut-short",
+          messageMetadata: {
+            taskReferences: [
+              { id: task.id, title: task.title },
+              { id: "work-2", title: "整理反馈" },
+            ],
+          },
+        },
+        { type: "text-start", id: "t" },
+        {
+          type: "text-delta",
+          id: "t",
+          delta:
+            "## 执行顺序\n\n1. **先评审**[[task:1]]\n2. 整理反馈[[task:2]]\n\n```js\nconst value = 3;\n```\n\n接下来",
+        },
+        { type: "text-end", id: "t" },
+        { type: "finish", finishReason: "length", messageMetadata: { truncated: true } },
+      ]),
+    { times: 1 },
+  );
+  await page.goto("/assistant");
+  await message(page).fill("给我具体的安排");
+  await message(page).press("Enter");
+  await expect(page.getByRole("heading", { name: "执行顺序" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /打开任务：整理反馈/ })).toHaveText("2");
+  await page.getByText("本轮关联了 2 项任务").click();
+  await expect(page.locator("details a")).toHaveCount(2);
+  await page.getByRole("button", { name: "复制代码" }).click();
+  await expect(page.getByText("已复制")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("const value = 3;");
+  await message(page).fill("留着稍后发送");
+  await waitForSavedState(page);
+  await page.reload();
+  await page.getByRole("button", { name: "继续生成" }).click();
+  await expect.poll(() => prompts.length).toBe(1);
+  expect(prompts[0].messages.at(-1)?.parts[0].text).toContain("从上次中断的位置继续");
+  expect(prompts[0].messages[1].parts[0].text).toContain("接下来");
+  await expect(message(page)).toHaveValue("留着稍后发送");
+  await expect(page.getByRole("button", { name: "继续生成" })).toHaveCount(0);
+  await waitForSavedState(page);
+});
+
+test("选择过期时可重新勾选并手动重试，原问题只提交一次", async ({ page }) => {
+  const prompts = await mockAssistant(page);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.route(
+    "**/api/assistant-chat",
+    (route) =>
+      route.fulfill({
+        status: 409,
+        json: { code: "selection_changed", message: "ignored" },
+      }),
+    { times: 1 },
+  );
+  await page.goto("/assistant");
+  await button("关联任务").click();
+  await button("多项待办").click();
+  await button("全选本页").click();
+  await button("确认共享").click();
+  await message(page).fill("安排评审");
+  await message(page).press("Enter");
+  await button("重新选择待办").click();
+  await expect(page.getByRole("checkbox")).not.toBeChecked();
+  await page.getByRole("checkbox").check();
+  await button("确认共享").click();
+  expect(prompts).toHaveLength(0);
+  await button("重试发送").click();
+  await expect(button("生成任务草稿")).toBeVisible();
+  expect(prompts).toHaveLength(1);
+  expect(prompts[0]).toMatchObject({ taskIds: [task.id], messages: [{ role: "user", parts: [{ text: "安排评审" }] }] });
+  await waitForSavedState(page);
+});
+
+test("模型空回复给出恢复入口，支持编辑后重新发送", async ({ page }) => {
+  const prompts = await mockAssistant(page);
+  await page.route(
+    "**/api/assistant-chat",
+    (route) =>
+      streamReply(route, [
+        { type: "start", messageId: "blank" },
+        { type: "text-start", id: "t" },
+        { type: "text-delta", id: "t", delta: "   " },
+        { type: "text-end", id: "t" },
+        { type: "finish" },
+      ]),
+    { times: 1 },
+  );
+  await page.goto("/assistant");
+  await message(page).fill("这周呢");
+  await message(page).press("Enter");
+  await expect(page.getByText(/没有返回可显示的内容/)).toBeVisible();
+  await page.getByRole("button", { name: "编辑消息" }).click();
+  await page.getByRole("textbox", { name: "编辑失败的消息" }).fill("请安排这周的任务");
+  await page.getByRole("button", { name: "发送修改" }).click();
+  await expect(page.getByRole("button", { name: "生成任务草稿" })).toBeVisible();
+  expect(prompts[0].messages).toEqual([{ role: "user", parts: [{ type: "text", text: "请安排这周的任务" }] }]);
+  await waitForSavedState(page);
+});
+
+test("配置密钥后带着草稿返回原对话，不在网址或浏览器存储里保存密钥", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "taskflow-session", value: "mock-session", url: baseURL! }]);
+  const prompts = await mockAssistant(page, false);
+  let configured = false;
+  const fixture = "fixture-user-provided-key";
+  await page.route("**/api/assistant-chat/deepseek-key", (route) => {
+    expect(route.request().headers()["x-taskflow-account-id"]).toBe(user.id);
+    if (route.request().method() === "PUT") {
+      expect(route.request().postDataJSON()).toEqual({ apiKey: fixture });
+      configured = true;
+    }
+    return route.fulfill({ json: { configured } });
+  });
+  await page.goto("/assistant?task=work-1");
+  await message(page).fill("私有草稿，返回后继续");
+  await page.getByRole("link", { name: "配置密钥" }).click();
+  await expect(page.getByRole("link", { name: "返回原对话" })).toHaveAttribute("href", "/assistant?task=work-1");
+  const input = page.getByLabel("DeepSeek API Key", { exact: true });
+  await expect(input).toHaveAttribute("type", "password");
+  await input.fill(" " + fixture + " ");
+  await page.getByRole("button", { name: "显示输入的密钥" }).click();
+  await expect(input).toHaveAttribute("type", "text");
+  await page.getByRole("button", { name: "测试连接并保存" }).click();
+  await expect(page).toHaveURL("/assistant?task=work-1");
+  await expect(message(page)).toHaveValue("私有草稿，返回后继续");
+  await expect(page.getByRole("button", { name: "发送", exact: true })).toBeEnabled();
+  expect(prompts).toHaveLength(0);
+  expect(
+    await page.evaluate(
+      (value) =>
+        [location.href, JSON.stringify(localStorage), JSON.stringify(sessionStorage)].some((s) => s.includes(value)),
+      fixture,
+    ),
+  ).toBe(false);
+});
+
+test("更换密钥验证失败保留已保存状态，确认删除后其他标签页保留原输入并提示配置", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "taskflow-session", value: "mock-session", url: baseURL! }]);
+  const settings = await context.newPage();
+  const cloud: TestCloud = { session: null, writes: 0 };
+  const prompts = await mockAssistant(page, true, cloud);
+  await mockAssistant(settings, true, cloud);
+  let removed = 0;
+  for (const tab of [page, settings]) {
+    await tab.route("**/api/assistant-chat/deepseek-key", (route) => {
+      if (route.request().method() === "PUT")
+        return route.fulfill({ status: 422, json: { code: "key_invalid", message: "ignored" } });
+      if (route.request().method() === "DELETE") removed++;
+      return route.fulfill({ json: { configured: removed === 0 } });
+    });
+  }
+  await page.goto("/assistant");
+  await message(page).fill("别丢掉这段草稿");
+  await settings.goto("/settings?section=assistant");
+  await settings.getByLabel("新的 DeepSeek API Key").fill("invalid-fixture");
+  await settings.getByRole("button", { name: "测试连接并保存" }).click();
+  await expect(settings.getByRole("region", { name: "DeepSeek 密钥" }).getByRole("alert")).toContainText(
+    "无效或已撤销",
+  );
+  await expect(settings.getByText("API Key 已保存")).toBeVisible();
+  await settings.getByRole("button", { name: "删除 API Key" }).click();
+  await expect(settings.getByRole("alertdialog")).toBeVisible();
+  await settings.getByRole("button", { name: "取消", exact: true }).click();
+  expect(removed).toBe(0);
+  await settings.getByRole("button", { name: "删除 API Key" }).click();
+  await settings.getByRole("button", { name: "确认删除" }).click();
+  await expect(settings.getByText("已删除 API Key")).toBeVisible();
+  await expect(settings.getByLabel("DeepSeek API Key", { exact: true })).toHaveValue("");
+  await expect(page.getByRole("link", { name: "配置密钥" })).toBeVisible();
+  await expect(message(page)).toHaveValue("别丢掉这段草稿");
+  expect(removed).toBe(1);
+  expect(prompts).toHaveLength(0);
+  await settings.close();
+});
+
+test("另一设置页更换密钥后取消旧的删除确认，保留当前输入并同步删除状态", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "taskflow-session", value: "mock-session", url: baseURL! }]);
+  const other = await context.newPage();
+  let configured = true;
+  const changes: string[] = [];
+  for (const tab of [page, other]) {
+    await mockAssistant(tab);
+    await tab.route("**/api/assistant-chat/deepseek-key", (route) => {
+      const method = route.request().method();
+      if (method !== "GET") {
+        changes.push(method);
+        configured = method === "PUT";
+      }
+      return route.fulfill({ json: { configured } });
+    });
+    await tab.goto("/settings?section=assistant");
+    await expect(tab.getByText("API Key 已保存")).toBeVisible();
+  }
+  const pending = page.getByLabel("新的 DeepSeek API Key");
+  await pending.fill("draft-key-fixture");
+  await page.getByRole("button", { name: "删除 API Key" }).click();
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  await other.getByLabel("新的 DeepSeek API Key").fill("other-key-fixture");
+  await other.getByRole("button", { name: "测试连接并保存" }).click();
+  await expect(other.getByText("已验证并保存")).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toBeHidden();
+  await expect(page.getByText(/其他页面已更新密钥设置/)).toBeVisible();
+  await expect(pending).toHaveValue("draft-key-fixture");
+  await expect(pending).toHaveAttribute("type", "password");
+  expect(changes).toEqual(["PUT"]);
+  await page.route(
+    "**/api/assistant-chat/deepseek-key",
+    (route) => route.fulfill({ status: 503, json: { code: "key_storage_unavailable" } }),
+    { times: 1 },
+  );
+  await other.getByRole("button", { name: "删除 API Key" }).click();
+  await other.getByRole("button", { name: "确认删除" }).click();
+  await expect(other.getByText("已删除 API Key")).toBeVisible();
+  await expect(page.getByRole("button", { name: "重新读取设置" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "删除 API Key" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "测试连接并保存" })).toBeDisabled();
+  await page.getByRole("button", { name: "重新读取设置" }).click();
+  await expect(page.getByText("尚未配置 API Key")).toBeVisible();
+  await expect(page.getByLabel("DeepSeek API Key", { exact: true })).toHaveValue("draft-key-fixture");
+  await expect(page.getByRole("button", { name: "删除 API Key" })).toHaveCount(0);
+  expect(changes).toEqual(["PUT", "DELETE"]);
+});
 
 async function waitForSavedState(page: Page) {
   await page.waitForFunction((id) => {
@@ -253,6 +684,41 @@ test("另一页开启新对话时本页可查看新增历史，未发送输入�
   await expect(page.getByText(/已暂停同步/)).toHaveCount(0);
 });
 
+test("在设置页更新 Key 期间另一标签页换了对话，仍回到原对话且不会恢复先前的共享授权", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const cloud = draftCloud();
+  await context.addCookies([{ name: "taskflow-session", value: "mock-session", url: baseURL! }]);
+  const other = await context.newPage();
+  const prompts = await mockAssistant(page, true, cloud);
+  await mockAssistant(other, true, cloud);
+  await page.goto("/assistant");
+  await expect(page.getByTitle("阅读计划")).toBeVisible();
+  await message(page).fill("留在阅读计划里的输入");
+  await page.getByRole("button", { name: "关联任务" }).click();
+  await page.getByRole("button", { name: /准备设计评审/ }).click();
+  await page.getByRole("button", { name: "确认共享" }).click();
+  await page.getByRole("link", { name: "AI 助手设置" }).click();
+  await expect(page.getByLabel("新的 DeepSeek API Key")).toBeVisible();
+  await other.goto("/assistant");
+  await other.getByRole("button", { name: "新对话" }).click();
+  await message(other).fill("另一个话题");
+  await message(other).press("Enter");
+  await expect(other.getByText(/先确认时间/)).toBeVisible();
+  await waitForSavedState(other);
+  await page.getByLabel("新的 DeepSeek API Key").fill("fixture-replacement");
+  await page.getByRole("button", { name: "测试连接并保存" }).click();
+  await expect(page).toHaveURL("/assistant");
+  await expect(message(page)).toHaveValue("留在阅读计划里的输入");
+  await expect(page.getByTitle("阅读计划")).toBeVisible();
+  await expect(page.getByRole("button", { name: "取消关联" })).toHaveCount(0);
+  await expect(other.getByTitle("另一个话题")).toBeVisible();
+  expect(prompts).toHaveLength(0);
+  await other.close();
+});
+
 test("从日历返回助手后恢复最新草稿和本页未发文字", async ({ page, browser }) => {
   const cloud = draftCloud();
   const other = await browser.newPage();
@@ -416,6 +882,7 @@ test("首屏只列出最近对话，可从手机继续最新话题且保留当�
     .click();
   await expect(message(page)).toHaveValue("暂时留在这里");
   expect(prompts).toHaveLength(3);
+  await waitForSavedState(page);
 });
 
 test("停止尚未回复的请求时恢复输入，刷新后不重复显示", async ({ page }) => {

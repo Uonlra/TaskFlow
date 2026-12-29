@@ -137,7 +137,6 @@
 .retry,
 .textButton,
 .draftActions button,
-.scrollButton,
 .contextChip button {
   flex-shrink: 0;
   display: inline-flex;
@@ -231,8 +230,8 @@
 
 .landing .composer {
   padding: 21px 19px 16px;
-  border-color: color-mix(in srgb, var(--primary) 15%, var(--line));
-  border-radius: 15px;
+  border-color: color-mix(in srgb, var(--primary) 20%, var(--line));
+  border-radius: 18px;
   box-shadow:
     0 2px 5px rgb(31 48 87 / 4%),
     0 10px 32px rgb(49 85 162 / 6%);
@@ -312,8 +311,21 @@
   margin-left: 0;
 }
 .tool {
-  padding: 0 10px;
-  height: 34px;
+  padding: 0 11px;
+  height: 36px;
+  border-radius: 9px;
+}
+.tool svg {
+  color: var(--ink);
+}
+.composerActions .send {
+  border-radius: 11px;
+  width: 38px;
+  height: 38px;
+}
+.composerActions .send:disabled {
+  background: var(--tint);
+  color: var(--ink);
 }
 .model {
   margin-left: auto;
@@ -403,25 +415,8 @@
   margin-inline: auto;
   height: fit-content;
 }
-.thread:has(.landing) :is(.viewport, .scrollAnchor) {
+.thread:has(.landing) .viewport {
   display: none;
-}
-.scrollAnchor {
-  position: relative;
-  height: 0;
-  z-index: 1;
-}
-.scrollButton {
-  position: absolute;
-  bottom: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 35px;
-  padding: 0;
-  border-radius: 50%;
-  background: var(--paper);
-  border: 1px solid var(--line);
-  box-shadow: 0 2px 10px #223d7614;
 }
 .scrollButton:disabled {
   display: none;
@@ -479,22 +474,8 @@
 .markdown :is(p, li) {
   line-height: 1.88;
 }
-.markdown a:not(.taskLink) {
+.markdown a:not(.citation) {
   text-decoration: underline;
-}
-.markdown .taskLink {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 1px 8px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--primary) 8%, var(--paper));
-  font-size: 12px;
-  vertical-align: middle;
-  line-height: 1.85;
-}
-.markdown .taskLink:hover {
-  background: color-mix(in srgb, var(--primary) 15%, var(--paper));
 }
 .messageActions {
   flex-wrap: wrap;
@@ -588,13 +569,66 @@
   }
 }
 
-.taskLink {
-  display: inline-block;
-  margin-inline: 0.35em;
-  font-size: 0.875em;
-  font-weight: 600;
+.citation,
+.sharedTasks a span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: 600 11px/1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 6px;
+  margin-inline: 0.25em;
+  vertical-align: 0.1em;
+  background: var(--tint);
+  color: var(--ink);
+  text-decoration: none;
 }
-
+.markdown a.citation:hover {
+  color: white;
+  background: var(--primary);
+}
+.sharedTasks {
+  margin-top: 12px;
+  color: var(--dim);
+  font-size: 13px;
+}
+.sharedTasks summary {
+  width: fit-content;
+  cursor: pointer;
+  padding-block: 4px;
+}
+.sharedTasks > div {
+  max-height: min(260px, 34dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+  margin-top: 5px;
+  padding: 4px;
+}
+.sharedTasks a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  color: var(--muted-strong);
+  border-radius: 6px;
+}
+.sharedTasks a:hover {
+  color: var(--ink);
+  background: var(--surface-soft);
+}
+.sharedTasks strong {
+  flex: 1;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .markdown {
   min-width: 0;
   white-space: normal;
@@ -610,8 +644,8 @@
 }
 
 .markdown :is(h2, h3, h4, h5, h6) {
-  margin-top: 0.95rem;
-  margin-bottom: 0.35rem;
+  margin-top: 1.25rem;
+  margin-bottom: 0.45rem;
   font-size: 1em;
   line-height: 1.4;
 }
@@ -626,6 +660,16 @@
 
 .markdown :is(ul, ol) {
   padding-inline-start: 1.35rem;
+}
+.markdown li::marker {
+  color: var(--ink);
+  font-weight: 500;
+}
+.markdown hr {
+  border: 0;
+  height: 1px;
+  background: var(--line);
+  margin: 1.15rem 0;
 }
 
 .markdown li + li {
@@ -642,11 +686,38 @@
   text-underline-offset: 0.15em;
 }
 
-.markdown :is(pre, blockquote) {
-  padding: 0.5rem 0.75rem;
-  border-inline-start: 2px solid var(--border);
-  border-radius: 0.25rem;
+.markdown blockquote {
+  padding: 0.65rem 0.9rem;
+  border-inline-start: 3px solid color-mix(in srgb, var(--ink) 40%, var(--line));
+  border-radius: 0 7px 7px 0;
+  color: var(--muted-strong);
   background: var(--surface-soft);
+}
+.codeBlock {
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  overflow: hidden;
+}
+.codeBlock > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px 4px 14px;
+  background: var(--paper);
+  color: var(--dim);
+  font-size: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.codeBlock pre {
+  margin: 0;
+  padding: 12px 14px;
+  line-height: 1.65;
+  tab-size: 2;
+  overscroll-behavior-inline: contain;
+}
+.markdown :is(pre, .markdownTable):focus-visible {
+  outline-offset: -2px;
 }
 
 .markdown blockquote > :first-child {
@@ -730,25 +801,59 @@
   margin: 0;
   padding: 0;
 }
+.taskDraft fieldset[hidden] {
+  display: none;
+}
 .draftHeading,
 .draftStatus strong {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.draftHeading svg {
-  color: var(--ink);
-}
 .draftStatus strong svg {
   color: var(--success);
 }
-.taskDraft legend {
+.draftHeading {
   width: 100%;
   font-size: 15px;
   font-weight: 600;
+  text-align: start;
+}
+.draftHeading svg:first-child {
+  color: var(--ink);
+}
+.draftHeading span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-right: auto;
+}
+.draftHeading small,
+.draftHeading svg:last-child {
+  color: var(--dim);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.draftHeading[aria-expanded="true"] {
   padding: 0 0 12px;
   border-bottom: 1px solid var(--line);
-  margin-bottom: 11px;
+  margin-bottom: 14px;
+}
+.draftHeading[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.draftSchedule {
+  display: grid;
+  grid-template-columns: minmax(0, 0.7fr) repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.scheduleWarning {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--warning-soft);
+  color: var(--muted-strong);
+  font-size: 13px;
 }
 .taskDraft label,
 .filters label {
@@ -929,6 +1034,18 @@
   background: var(--tint);
   color: var(--ink);
 }
+.historyRow mark {
+  background: color-mix(in srgb, #f8b937 35%, transparent);
+  color: var(--foreground);
+  border-radius: 2px;
+}
+.historyRow .match {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  color: var(--muted-strong);
+}
 .result {
   gap: 11px;
   text-align: left;
@@ -955,6 +1072,11 @@
 }
 .result small {
   margin-top: 2px;
+}
+.result time {
+  display: inline-block;
+  white-space: nowrap;
+  margin-inline-start: 0.25em;
 }
 .rename {
   width: 100%;
@@ -999,8 +1121,96 @@
 }
 .taskPicker {
   min-width: 0;
-  border-top: 1px solid var(--line);
-  padding: 15px 2px 2px;
+  padding: 2px;
+}
+.contextTabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  background: var(--surface-soft);
+  padding: 4px;
+  border-radius: 10px;
+}
+.contextTabs button,
+.scopeOptions button {
+  color: var(--muted-strong);
+  font-size: 13px;
+  padding: 6px 9px;
+  min-height: 34px;
+  border-radius: 7px;
+}
+.contextTabs [aria-pressed="true"] {
+  font-weight: 600;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 1px 4px #101c4114;
+}
+.scopeOptions,
+.selectionBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.taskPicker .scopeOptions {
+  margin-bottom: 9px;
+}
+.scopeOptions [aria-pressed="true"],
+.taskPicker .result[data-selected="true"] {
+  color: var(--ink);
+  background: var(--tint);
+}
+.selectionBar {
+  gap: 8px;
+  color: var(--dim);
+  font-size: 12px;
+  margin-top: 5px;
+  min-height: 32px;
+  font-variant-numeric: tabular-nums;
+}
+.selectionBar span {
+  margin-inline-end: auto;
+}
+.selectionBar button {
+  min-height: 32px;
+  color: var(--ink);
+}
+.taskPicker label.result {
+  cursor: pointer;
+  margin-block: 2px;
+}
+.result input {
+  flex-shrink: 0;
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+}
+.result small b {
+  color: var(--danger-ink);
+  font-weight: 500;
+}
+.result:has(input:disabled) {
+  opacity: 0.6;
+  cursor: default;
+}
+.contextHint strong {
+  display: block;
+  color: var(--ink);
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  margin-bottom: 3px;
+}
+@media (hover: hover) {
+  .scopeOptions button:hover,
+  .taskPicker .result:hover {
+    background: color-mix(in srgb, var(--ink) 9%, var(--paper));
+  }
+  .selectionBar button:enabled:hover {
+    text-decoration: underline;
+  }
 }
 .taskPicker .results {
   max-height: min(32dvh, 300px);
@@ -1035,6 +1245,16 @@
   flex-shrink: 0;
 }
 @media (max-width: 540px) {
+  .scopeOptions {
+    gap: 2px;
+  }
+  .scopeOptions button {
+    font-size: 12px;
+    padding: 5px 7px;
+  }
+  .dialog {
+    max-height: min(92dvh, 760px);
+  }
   .dialogInner {
     padding: 16px;
     gap: 12px;
@@ -1042,7 +1262,8 @@
   .checkRow small {
     font-size: 12px;
   }
-  .draftOptions {
+  .draftOptions,
+  .draftSchedule {
     grid-template-columns: minmax(0, 1fr);
     gap: 9px;
   }
@@ -1192,16 +1413,35 @@
     padding: 0 12px;
     font-size: 13px;
   }
+  .composerActions .scrollButton {
+    width: 36px;
+    padding: 0;
+  }
+  .scrollButton span {
+    display: none;
+  }
   .footer {
     font-size: 11px;
+  }
+}
+@media (max-width: 440px) {
+  .model:has(+ .primary) {
+    display: none;
+  }
+  .composerActions .model + .primary {
+    margin-left: auto;
   }
 }
 @media (max-width: 360px) {
   .model {
     display: none;
   }
+  .composerActions .model + * {
+    margin-left: auto;
+  }
   .tool {
-    margin-right: auto;
+    padding-inline: 7px;
+    gap: 4px;
   }
 }
 @media (max-height: 820px) and (max-width: 740px) {

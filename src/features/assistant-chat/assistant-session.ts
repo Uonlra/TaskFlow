@@ -149,12 +149,17 @@ export function createAssistantSession(accountId: string, enabled: boolean, repo
     const version = local.version;
     update("syncing");
     try {
-      const remote = await readRemote(signal);
+      const cachedRevision = !preferCloud && !hasPendingChanges() ? local.readCloudState()?.baseRevision : undefined;
+      const remote = await readRemote(signal, cachedRevision);
       if (signal?.aborted || local.version !== version || clearing || cleared) return;
       const external = local.readExternal();
       if (external && !editedHere) {
         external.accept();
         update(external.value.cloud?.pending ? "syncing" : "synced");
+        return;
+      }
+      if (remote === undefined) {
+        update("synced");
         return;
       }
       const revision = remote?.revision ?? null;
@@ -258,6 +263,7 @@ export function createAssistantSession(accountId: string, enabled: boolean, repo
       return local.threadId;
     },
     readSnapshot: local.readSnapshot,
+    viewThread: local.viewThread,
     changeThread(action: ThreadAction) {
       return schedule(local.changeThread(action));
     },

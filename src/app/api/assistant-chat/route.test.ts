@@ -39,16 +39,21 @@ function sendMessage(
   evolutionFilters?: TaskEvolutionFilters,
   compareBranchId?: string,
 ) {
+  return postMessage(
+    { accountId, includeTasks, focusedTaskId, focusedEvolutionTaskId, evolutionFilters, compareBranchId },
+    previousParts,
+  );
+}
+
+function postMessage(fields: object, previousParts?: object[], signal?: AbortSignal) {
   return POST(
     new Request("http://localhost/api/assistant-chat", {
       method: "POST",
+      signal,
       body: JSON.stringify({
-        accountId,
-        includeTasks,
-        focusedTaskId,
-        focusedEvolutionTaskId,
-        evolutionFilters,
-        compareBranchId,
+        accountId: "account",
+        includeTasks: true,
+        ...fields,
         timeZone: "Asia/Shanghai",
         messages: [
           ...(previousParts ? [{ role: "assistant", parts: previousParts }] : []),
@@ -110,6 +115,15 @@ describe("assistant task context", () => {
     expect(mocks.getTask).not.toHaveBeenCalled();
     const { messageMetadata } = mocks.toUIMessageStream.mock.calls[0]![0];
     expect(messageMetadata({ part: { type: "start" } })).toBeUndefined();
+  });
+
+  it("marks truncated responses for continuation without exposing usage or provider metadata", async () => {
+    await sendMessage(false);
+    const { messageMetadata } = mocks.toUIMessageStream.mock.calls[0][0];
+    expect(messageMetadata({ part: { type: "finish", finishReason: "length", providerMetadata: "private" } })).toEqual({
+      truncated: true,
+    });
+    expect(messageMetadata({ part: { type: "finish", finishReason: "stop" } })).toBeUndefined();
   });
 
   it("compares same-name branches using only events in the requested local dates", async () => {
@@ -181,7 +195,7 @@ describe("assistant task context", () => {
     });
 
     expect((await sendMessage(false, "account", undefined, "source-task")).status).toBe(200);
-    expect(mocks.getTask).toHaveBeenCalledWith("session", "source-task");
+    expect(mocks.getTask).toHaveBeenCalledWith("session", "source-task", expect.any(Request));
     expect(mocks.listPlanningTasks).not.toHaveBeenCalled();
     const { instructions } = mocks.streamText.mock.calls[0]![0];
     expect(instructions).toContain(description);
@@ -212,6 +226,71 @@ describe("assistant task context", () => {
     });
   });
 
+  it("loads explicit tasks in one scoped read and discloses only the requested planning fields in selection order", async () => {
+    const first = { id: "a", title: "撰写周报", status: "todo", priority: "high", description: "私密内容" };
+    const second = { ...first, id: "b", title: "安排评审", plannedDate: "2026-12-28" };
+    mocks.listPlanningTasks.mockResolvedValue({
+      tasks: [first, { ...first, id: "c", title: "其他待办" }, second],
+      total: 18,
+    });
+    const response = await postMessage({ taskIds: ["b", "a"] });
+    expect(response.status).toBe(200);
+    expect(mocks.listPlanningTasks).toHaveBeenCalledOnce();
+    expect(mocks.listPlanningTasks).toHaveBeenCalledWith(
+      "session",
+      {
+        activeOnly: true,
+        offset: 0,
+        limit: 2,
+        ids: ["b", "a"],
+      },
+      expect.any(Request),
+    );
+    const { instructions } = mocks.streamText.mock.calls[0][0];
+    expect(instructions).toContain('"reference":"[[task:1]]","title":"安排评审"');
+    expect(instructions).toContain('"reference":"[[task:2]]","title":"撰写周报"');
+    expect(instructions).toContain('"plannedDate":"2026-12-28"');
+    expect(instructions).not.toMatch(/其他待办|私密内容|18 项/);
+  });
+
+  it("rejects disabled, empty, invalid, duplicate and oversized selections before reading data", async () => {
+    expect((await postMessage({ taskIds: ["a"], includeTasks: false })).status).toBe(400);
+    for (const ids of [[], ["a", "a"], ["../a"], Array.from({ length: 31 }, (_, index) => String(index))]) {
+      expect((await postMessage({ taskIds: ids })).status).toBe(400);
+    }
+    expect(mocks.readDeepSeekKey).not.toHaveBeenCalled();
+    expect(mocks.listPlanningTasks).not.toHaveBeenCalled();
+    expect(mocks.streamText).not.toHaveBeenCalled();
+  });
+
+  it("does not substitute other tasks or contact the model if the selection changed", async () => {
+    const first = { id: "a", title: "任务一", status: "todo" };
+    for (const tasks of [
+      [first],
+      [first, first],
+      [first, { ...first, id: "b", status: "done" }],
+      [first, { ...first, id: "c" }],
+    ]) {
+      mocks.listPlanningTasks.mockResolvedValueOnce({ tasks, total: 2 });
+      const response = await postMessage({ taskIds: ["a", "b"] });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ code: "selection_changed" });
+    }
+    expect(mocks.streamText).not.toHaveBeenCalled();
+  });
+
+  it("propagates stop to reads and skips model generation even if the task fetch returns late", async () => {
+    const abort = new AbortController();
+    mocks.listPlanningTasks.mockImplementationOnce(async (_session, _options, request: Request) => {
+      expect(request.signal.aborted).toBe(false);
+      abort.abort();
+      expect(request.signal.aborted).toBe(true);
+      return { tasks: [{ id: "a", title: "我的待办", status: "todo" }], total: 1 };
+    });
+    expect((await postMessage({ taskIds: ["a"] }, undefined, abort.signal)).status).toBe(408);
+    expect(mocks.streamText).not.toHaveBeenCalled();
+  });
+
   it("never calls the model for an invalid or inaccessible focused task", async () => {
     expect((await sendMessage(false, "account", undefined, "../another-task")).status).toBe(400);
     expect(mocks.getTask).not.toHaveBeenCalled();
@@ -229,7 +308,7 @@ describe("assistant task context", () => {
     });
 
     expect((await sendMessage(false, "account", undefined, undefined, "source-task")).status).toBe(200);
-    expect(mocks.getTask).toHaveBeenCalledExactlyOnceWith("session", "source-task");
+    expect(mocks.getTask).toHaveBeenCalledExactlyOnceWith("session", "source-task", expect.any(Request));
     expect(mocks.listPlanningTasks).not.toHaveBeenCalled();
     const { instructions } = mocks.streamText.mock.calls[0]![0];
     expect(instructions).toContain("继续比较检索效果");
@@ -350,7 +429,11 @@ describe("assistant task context", () => {
     });
 
     expect((await sendMessage(true)).status).toBe(200);
-    expect(mocks.listPlanningTasks).toHaveBeenCalledWith("session", { activeOnly: true, offset: 0, limit: 30 });
+    expect(mocks.listPlanningTasks).toHaveBeenCalledWith(
+      "session",
+      { activeOnly: true, offset: 0, limit: 30 },
+      expect.any(Request),
+    );
     const { instructions } = mocks.streamText.mock.calls[0]![0];
     expect(instructions).toContain("提交报告");
     expect(instructions).toContain("2026-12-09");

@@ -36,6 +36,13 @@ describe("proxy workspace access", () => {
     expect(response.headers.get("location")).toBe("http://localhost/login");
   });
 
+  it("本地访客进入助手设置时登录页保留原地址", () => {
+    const request = new NextRequest("http://127.0.0.1:3100/settings?section=assistant", {
+      headers: { host: "127.0.0.1:3100" },
+    });
+    expect(proxy(request).headers.get("location")).toBe("http://127.0.0.1:3100/login");
+  });
+
   it("未登录访问云端任务接口时返回 401", async () => {
     const response = proxy(new NextRequest("http://localhost/api/tasks"));
 
@@ -77,6 +84,39 @@ describe("proxy workspace access", () => {
     expect(response.headers.get("x-middleware-next")).toBe("1");
     expect(response.headers.get("access-control-allow-origin")).toBe("app://taskflow");
     expect(response.headers.get("access-control-allow-credentials")).toBe("true");
+  });
+
+  it.each(["127.0.0.1", "[::1]", "localhost"])("允许通过 %s 打开的助手发起同源写请求", (address) => {
+    const host = address + ":3100";
+    const origin = "http://" + host;
+    const request = new NextRequest(origin + "/api/assistant-chat/session", {
+      method: "PUT",
+      headers: { host, origin },
+    });
+    expect(proxy(request).headers.get("x-middleware-next")).toBe("1");
+  });
+
+  it.each([
+    "http://localhost:3100",
+    "http://[::1]:3100",
+    "http://127.0.0.1:3101",
+    "https://127.0.0.1:3100",
+    "http://127.0.0.1.example.org:3100",
+    "null",
+  ])("本地助手拒绝与实际来源不一致的写请求 %s", (origin) => {
+    const request = new NextRequest("http://127.0.0.1:3100/api/assistant-chat", {
+      method: "POST",
+      headers: { host: "127.0.0.1:3100", origin },
+    });
+    expect(proxy(request).status).toBe(403);
+  });
+
+  it("线上请求不使用本地地址替换站点来源", () => {
+    const request = new NextRequest("https://taskflow.example/api/assistant-chat", {
+      method: "POST",
+      headers: { host: "127.0.0.1", origin: "https://127.0.0.1" },
+    });
+    expect(proxy(request).status).toBe(403);
   });
 
   it("拒绝其他来源使用跨站 Cookie 提交写请求", async () => {

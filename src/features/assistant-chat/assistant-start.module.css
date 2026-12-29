@@ -22,8 +22,17 @@
   color: var(--ink);
 }
 .welcome .mark {
-  margin: 0 auto 16px;
+  margin: 0 auto 12px;
   stroke-width: 1.6;
+}
+.welcome .mark.illustration {
+  width: auto;
+  aspect-ratio: 224 / 80;
+  max-width: 100%;
+  filter: drop-shadow(0 5px 9px rgb(49 85 162 / 9%));
+}
+.illustration {
+  height: 80px;
 }
 
 .prompts {
@@ -244,8 +253,7 @@
     margin-top: 6px;
   }
   .welcome .mark {
-    width: 44px;
-    height: 44px;
+    height: 64px;
     margin-bottom: 12px;
   }
   .prompts {
@@ -394,10 +402,12 @@
     gap: 8px;
     font-size: 22px;
   }
-  .welcome .mark,
-  .welcome:has(~ .recent) .mark {
-    width: 26px;
-    height: 26px;
+  .welcome .mark.illustration,
+  .welcome:has(~ .recent) .mark.illustration {
+    width: 32px;
+    height: 32px;
+    aspect-ratio: 1;
+    flex-shrink: 0;
     margin: 0;
     stroke-width: 1.8;
   }

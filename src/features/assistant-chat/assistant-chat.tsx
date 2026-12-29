@@ -2,7 +2,7 @@
 
 import { AssistantChatTransport, useChatRuntime } from "@assistant-ui/ai-sdk";
 import { AssistantRuntimeProvider, ThreadPrimitive, useAuiState } from "@assistant-ui/react";
-import { ArrowDown, History, MessageSquarePlus } from "lucide-react";
+import { History, MessageSquarePlus } from "lucide-react";
 import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 
 import { useAuth } from "@/features/auth/providers/auth-provider";
@@ -25,7 +25,7 @@ import {
   UserMessage,
   type FailedMessage,
 } from "./assistant-messages";
-import { buildAssistantSettingsHref } from "./assistant-navigation";
+import { settingsLinkForThread, takeSettingsReturn, type AssistantSettingsLink } from "./assistant-navigation";
 import {
   createAssistantSession,
   type AssistantSession,
@@ -46,7 +46,8 @@ import { restoreGuestDraft } from "./guest-draft";
 import type { LocalSessionStatus } from "./local-session";
 import { originalThreadId, type AssistantSessionSnapshot } from "./session-snapshot";
 import { observeAssistantSession } from "./session-sync";
-import { TaskContextDialog, taskContextBody, type TaskContext } from "./task-context-dialog";
+import { describeContext, TaskContextDialog, taskContextBody, type TaskContext } from "./task-context-dialog";
+import { taskDraftToolName } from "./task-draft";
 import { TaskDraftSessionContext } from "./task-draft-card";
 import { buildTaskDiscussionHref, type FocusedAssistantTask } from "./task-focus";
 
@@ -101,6 +102,14 @@ function AssistantChatLoader(props: LoaderProps) {
     });
     void next.connect(preferCloud, controller.signal).then(() => {
       if (controller.signal.aborted) return;
+      const returnId = takeSettingsReturn(accountId, requestedTaskId);
+      if (
+        !resume &&
+        returnId &&
+        next.readSnapshot().history?.some((thread) => thread.id === returnId && thread.topicTaskId === requestedTaskId)
+      ) {
+        next.viewThread(returnId);
+      }
       let status = resume ? restoreGuestDraft(resume, accountId, next, requestedTaskId) : undefined;
       if (!status && requestedTaskId && next.readSnapshot().topicTaskId !== requestedTaskId) {
         status = next.changeThread({
@@ -185,7 +194,7 @@ function AssistantChatSession(
     try {
       const value = JSON.parse(stored);
       const code = readAssistantErrorCode(value?.code);
-      if (value?.id === id && code) return { id, code };
+      if (value?.id === id && code) return { id, code, shared: value.shared === true };
     } catch {
       // Old or unavailable storage can leave no recovery marker.
     }
@@ -194,7 +203,11 @@ function AssistantChatSession(
   const retrying = useRef(false);
 
   const composerInput = useRef<HTMLTextAreaElement>(null);
-  const [contextDialog, setContextDialog] = useState<{ initial: TaskContext; followUp?: boolean }>();
+  const [contextDialog, setContextDialog] = useState<{
+    initial: TaskContext;
+    followUp?: boolean;
+    chooseBacklog?: boolean;
+  }>();
   const [readingEvolution, setReadingEvolution] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [followUpError, setFollowUpError] = useState<string>();
@@ -230,6 +243,7 @@ function AssistantChatSession(
 
   const runtime = useChatRuntime({
     transport,
+    throttle: 45,
     messages: initialMessages,
     isSendDisabled: sendDisabled,
     onError: (error) => {
@@ -245,12 +259,25 @@ function AssistantChatSession(
         last?.role === "user" &&
         !runtime.thread.getState().messages.some(({ id }) => id === last.id) &&
         composer.getState().text === last.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
-      setStorageStatus(session.saveMessages(restored ? messages.slice(0, -1) : messages, threadId));
+      const hasReply =
+        last?.role === "assistant" &&
+        last.parts.some(
+          (part) =>
+            (part.type === "text" && part.text.trim()) ||
+            (part.type === `tool-${taskDraftToolName}` &&
+              (part.state === "output-available" || part.state === "output-error")),
+        );
+      const discardLast = restored || (last?.role === "assistant" && !hasReply);
+      setStorageStatus(session.saveMessages(discardLast ? messages.slice(0, -1) : messages, threadId));
       const interrupted = isDisconnect || finishReason === "interrupted";
       const id =
-        !isAbort && (isError || interrupted) ? messages.findLast(({ role }) => role === "user")?.id : undefined;
-      const code = requestError.current ?? (interrupted ? "connection_interrupted" : "message_failed");
-      const failure = id ? { id, code } : undefined;
+        !isAbort && (isError || interrupted || !hasReply)
+          ? messages.findLast(({ role }) => role === "user")?.id
+          : undefined;
+      const code: AssistantErrorCode =
+        requestError.current ??
+        (interrupted ? "connection_interrupted" : !hasReply && !isError ? "empty_reply" : "message_failed");
+      const failure = id ? { id, code, shared: Boolean(describeContext(context)) } : undefined;
       requestError.current = undefined;
       setFailedMessage(failure);
       composerStorage.write("failed-message", failure ? JSON.stringify(failure) : "");
@@ -275,7 +302,7 @@ function AssistantChatSession(
       if (
         text ||
         context.task ||
-        context.backlog ||
+        context.backlog?.length ||
         (focusedTask && session.readSnapshot().topicTaskId === focusedTask.id)
       ) {
         return incoming.history?.some(({ id }) => id === threadId) ? "keep-thread" : false;
@@ -315,7 +342,7 @@ function AssistantChatSession(
     )
       return;
     runtime.thread.append(
-      "请把上一条回复中的可执行建议整理成任务草稿。保留明确的优先级和截止日期，未明确的截止日期留空。",
+      "请把上一条回复中的可执行建议整理成任务草稿。保留明确的优先级、计划日期和截止日期，未明确的日期留空。",
     );
   }
 
@@ -388,18 +415,36 @@ function AssistantChatSession(
     }
   }
 
+  function reviewSharedContext() {
+    if (failedMessage?.code === "selection_changed") {
+      setContextDialog({ initial: { ...context, backlog: undefined }, chooseBacklog: true });
+    } else if (failedMessage?.code === "task_unavailable" || failedMessage?.code === "branch_missing") {
+      // Force a fresh task / branch list. Never reuse a missing scope on retry.
+      setContextDialog({ initial: { backlog: context.backlog } });
+    } else {
+      setContextDialog({ initial: context });
+    }
+  }
+
   const taskId = session.readSnapshot().topicTaskId;
+  const settingsLink = settingsLinkForThread(accountId, threadId, taskId);
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <ThreadPrimitive.Root className={styles.thread}>
         <ChatHeader
           {...props}
           preparing={preparing}
-          taskId={taskId}
+          settingsLink={settingsLink}
           onNew={() => changeThread({ type: "new" })}
           onHistory={() => setHistoryOpen(true)}
         />
-        <ThreadPrimitive.Viewport className={styles.viewport} data-lenis-prevent aria-label="对话消息">
+        <ThreadPrimitive.Viewport
+          className={styles.viewport}
+          turnAnchor="top"
+          scrollToBottomOnInitialize={initialMessages.length > 0}
+          data-lenis-prevent
+          aria-label="对话消息"
+        >
           <div className={styles.transcript}>
             <EvolutionFollowUpContext value={{ prepare: prepareFollowUp, loading: preparing }}>
               <TaskDraftSessionContext value={{ accountId, session, setStorageStatus, generateDrafts }}>
@@ -409,8 +454,10 @@ function AssistantChatSession(
                       ? {
                           ...failedMessage,
                           retry: () => void retryFailedMessage(),
+                          onReview: failedMessage.shared ? reviewSharedContext : undefined,
+                          lostSelection: failedMessage.shared && !describeContext(context),
                           next: taskId ? buildTaskDiscussionHref(taskId) : ROUTES.assistant,
-                          keySettingsHref: buildAssistantSettingsHref(taskId),
+                          settingsLink,
                         }
                       : undefined
                   }
@@ -422,11 +469,6 @@ function AssistantChatSession(
             {readingEvolution && <EvolutionSummaryPending />}
           </div>
         </ThreadPrimitive.Viewport>
-        <div className={styles.scrollAnchor}>
-          <ThreadPrimitive.ScrollToBottom className={styles.scrollButton} aria-label="回到最新消息">
-            <ArrowDown size={16} />
-          </ThreadPrimitive.ScrollToBottom>
-        </div>
         {preparing && (
           <p className={styles.notice} role="status">
             正在确认任务范围…
@@ -442,7 +484,7 @@ function AssistantChatSession(
         )}
         <AssistantComposer
           {...props}
-          returnTaskId={taskId}
+          settingsLink={settingsLink}
           context={context}
           inputRef={composerInput}
           disabled={sendDisabled}
@@ -451,6 +493,7 @@ function AssistantChatSession(
             composerStorage.write("draft", text);
           }}
           onContext={() => setContextDialog({ initial: context })}
+          onBacklog={() => setContextDialog({ initial: context, chooseBacklog: true })}
           onClear={() => updateContext({})}
         >
           <RecentConversations
@@ -490,7 +533,7 @@ function AssistantChatSession(
 
 function ChatHeader({
   session,
-  taskId,
+  settingsLink,
   cloudStatus,
   storageStatus,
   onReload,
@@ -498,7 +541,7 @@ function ChatHeader({
   onHistory,
   preparing,
 }: SessionProps & {
-  taskId?: string;
+  settingsLink: AssistantSettingsLink;
   onNew: () => void;
   onHistory: () => void;
   preparing: boolean;
@@ -533,7 +576,7 @@ function ChatHeader({
           <MessageSquarePlus size={17} />
           <span>新对话</span>
         </button>
-        <SettingsButton taskId={taskId} />
+        <SettingsButton settingsLink={settingsLink} />
       </AssistantHeading>
       {(cloudStatus === "offline" || cloudStatus === "conflict" || cloudStatus === "full") && (
         <div className={styles.notice} role="status">

@@ -32,6 +32,7 @@ export const messageSchema = z.object({
   metadata: z
     .object({
       taskReferences: z.array(assistantTaskReferenceSchema).optional(),
+      truncated: z.literal(true).optional(),
       evolutionSummary: evolutionSummaryCardSchema.optional(),
       branchComparison: branchComparisonSchema.optional(),
     })

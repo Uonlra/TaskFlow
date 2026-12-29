@@ -93,6 +93,36 @@ describe("助手任务查询", () => {
     });
   });
 
+  it("按用户勾选的 ID 一次读取，空选项不会退回到全部任务", async () => {
+    mocks.appwriteFetch.mockResolvedValue({ rows: [], total: 0 });
+    const options = { activeOnly: true, offset: 0, limit: 2 };
+    expect(await listPlanningTasks("secret", { ...options, ids: [] })).toEqual({ tasks: [], total: 0 });
+    await listPlanningTasks("secret", { ...options, ids: ["review", "plan"] });
+    expect(mocks.appwriteFetch).toHaveBeenCalledOnce();
+    expect(mocks.appwriteFetch.mock.calls[0][0].searchParams.queries).toContain(
+      '{"method":"equal","attribute":"$id","values":["review","plan"]}',
+    );
+  });
+
+  it("按任务日历中的计划或截止日期筛选今天，并支持逾期与优先级", async () => {
+    mocks.appwriteFetch.mockResolvedValue({ rows: [], total: 0 });
+    const options = { activeOnly: true, offset: 0, limit: 12 };
+    await listPlanningTasks("secret", { ...options, plannedOrDueOn: "2026-12-29" });
+    const today = mocks.appwriteFetch.mock.calls[0][0].searchParams.queries.map((query: string) => JSON.parse(query));
+    expect(today).toContainEqual({
+      method: "or",
+      values: ["plannedDate", "dueDate"].map((attribute) => ({
+        method: "equal",
+        attribute,
+        values: ["2026-12-29T00:00:00.000Z"],
+      })),
+    });
+    await listPlanningTasks("secret", { ...options, priority: "high", dueBefore: "2026-12-29" });
+    const { queries } = mocks.appwriteFetch.mock.calls[1][0].searchParams;
+    expect(queries).toContain('{"method":"lessThan","attribute":"dueDate","values":["2026-12-29T00:00:00.000Z"]}');
+    expect(queries).toContain('{"method":"equal","attribute":"priority","values":["high"]}');
+  });
+
   it("任务选择器按标题子串搜索并稳定分页", async () => {
     mocks.appwriteFetch.mockResolvedValue({ rows: [], total: 0 });
     await listPlanningTasks("secret", { activeOnly: false, search: "周报", offset: 12, limit: 12 });

@@ -12,7 +12,7 @@ import { parseTaskDateParam } from "@/features/tasks/utils/task-date-filters";
 
 const confirmationKeySchema = z.uuid();
 const confirmedDraftSchema = taskSchema
-  .omit({ plannedDate: true, evolution: true })
+  .omit({ evolution: true })
   .extend({
     title: z.string().trim().min(1, "请填写任务标题。"),
     dueDate: z.union([z.iso.date(), z.literal("")]).optional(),
@@ -53,7 +53,7 @@ async function createConfirmedDraft(
     existing.status !== input.status ||
     existing.dueDate !== (input.dueDate || undefined) ||
     existing.tags.length > 0 ||
-    existing.plannedDate ||
+    (existing.plannedDate || undefined) !== (input.plannedDate || undefined) ||
     existing.evolution
   ) {
     return NextResponse.json({ message: "这次确认对应的任务内容已不同，请查看任务详情。", taskId }, { status: 409 });
