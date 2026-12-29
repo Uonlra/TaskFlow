@@ -26,32 +26,44 @@ async function openOrbit(page: Page, path = "/dashboard") {
 }
 
 async function checkCards(orbit: Locator, count: number) {
-  await expect(orbit.locator("[data-orbit-index]")).toHaveCount(count);
-  const unobstructed = await orbit
-    .locator("[data-orbit-index], .dashboard-empty-orbit__create")
-    .evaluateAll((nodes) => {
-      const boxes = nodes.map((node) => node.getBoundingClientRect());
-      return nodes.every((node, i) => {
-        const b = boxes[i];
-        const top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
-        const upright = new DOMMatrixReadOnly(getComputedStyle(node).transform).a > 0;
+  const cards = orbit.locator("[data-orbit-index]");
+  const plane = orbit.getByRole("group", { name: "三维任务轨道" });
+  await expect(cards).toHaveCount(count);
+  await expect(plane).not.toHaveAttribute("data-moving", "");
+  await expect(orbit.locator("[data-orbit-index]:visible")).toHaveCount(Math.min(count, 3));
+  await expect(orbit.locator("[data-front]")).toHaveCount(1);
+  await expect
+    .poll(() =>
+      plane.evaluate((el) => {
+        const frame = el.getBoundingClientRect();
+        const cover = el.querySelector<HTMLElement>("[data-front]")!;
+        const face = cover.getBoundingClientRect();
+        const visible = Array.from(el.querySelectorAll<HTMLElement>("[data-orbit-index]:not([data-back])"));
+        const hit = (card: HTMLElement) => {
+          const rect = card.getBoundingClientRect();
+          // On phones the neighbouring covers intentionally extend past the edge.
+          const left = Math.max(rect.left, frame.left),
+            right = Math.min(rect.right, frame.right);
+          return (
+            right > left && card.contains(document.elementFromPoint((left + right) / 2, rect.top + rect.height / 2))
+          );
+        };
         return (
-          upright &&
-          node.contains(top) &&
-          b.left >= 0 &&
-          b.right <= innerWidth &&
-          boxes.every(
-            (other, j) =>
-              i === j ||
-              b.left >= other.right ||
-              b.right <= other.left ||
-              b.top >= other.bottom ||
-              b.bottom <= other.top,
-          )
+          face.left >= frame.left &&
+          face.right <= frame.right &&
+          face.top >= frame.top &&
+          face.bottom <= frame.bottom &&
+          visible.every((node) => {
+            if (!hit(node)) return false;
+            if (node === cover) return true;
+            const other = node.getBoundingClientRect();
+            return other.height < face.height && (other.right < face.left || other.left > face.right);
+          })
         );
-      });
-    });
-  expect(unobstructed).toBe(true);
+      }),
+    )
+    .toBe(true);
+  await expect(orbit.getByRole("button", { name: "创建任务" })).toBeInViewport();
 }
 
 test("总览图表下方可以旋转、缩放、复位和打开下一组任务", async ({ page }) => {
@@ -60,7 +72,8 @@ test("总览图表下方可以旋转、缩放、复位和打开下一组任务",
   const orbit = await openOrbit(page, "/dashboard?range=all");
   await expect(page.getByRole("heading", { name: "任务分布" })).toBeVisible();
   const plane = orbit.getByRole("group", { name: "三维任务轨道" });
-  const first = orbit.getByRole("button", { name: samples[0].title });
+  const first = orbit.locator('[data-orbit-index="0"]');
+  await expect(first).toHaveAccessibleName(samples[0].title);
   await checkCards(orbit, 8);
   const box = (await plane.boundingBox())!;
   const initial = (await first.boundingBox())!;
@@ -71,11 +84,9 @@ test("总览图表下方可以旋转、缩放、复位和打开下一组任务",
   await page.mouse.move(box.x + box.width * 0.65, box.y + box.height - 130, { steps: 6 });
   await page.mouse.up();
   await expect(plane).not.toHaveAttribute("data-moving", "");
-  // After half a turn the card has crossed the front arc. Its final
-  // horizontal position varies with release velocity.
-  const foreground = (await first.boundingBox())!;
-  expect(foreground.y).toBeGreaterThan(initial.y + 200);
-  expect(foreground.height).toBeGreaterThan(initial.height);
+  // Dragging browses without opening a preview. The nearest card snaps to the front.
+  await expect(first).not.toHaveAttribute("data-front");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await checkCards(orbit, 8);
   await page.keyboard.down("Shift");
   await page.mouse.wheel(0, -100);
@@ -83,9 +94,11 @@ test("总览图表下方可以旋转、缩放、复位和打开下一组任务",
   await expect(orbit.getByText("110%")).toBeVisible();
   await orbit.getByRole("button", { name: "重置视角" }).click();
   await expect(orbit.getByText("100%")).toBeVisible();
+  await expect(first).toBeVisible();
   await expect.poll(async () => (await first.boundingBox())!.x).toBeCloseTo(initial.x, 0);
   await first.hover();
-  await expect(orbit.locator(".orbit-tip:visible")).toContainText(samples[0].title);
+  await expect(orbit.locator(".orbit-tip:visible")).toContainText("速览");
+  await expect(first).toHaveAccessibleName(samples[0].title);
   await orbit.getByRole("button", { name: "下一组任务" }).click();
   const ninth = orbit.getByRole("button", { name: samples[8].title });
   await ninth.click();
@@ -120,7 +133,7 @@ test("悬停只抬起卡面，选中后转到前景再打开对应速览，关�
   await guest(page, samples);
   const orbit = await openOrbit(page);
   const plane = orbit.getByRole("group", { name: "三维任务轨道" });
-  const card = orbit.getByRole("button", { name: samples[0].title });
+  const card = orbit.getByRole("button", { name: samples[1].title });
   const face = card.locator(".orbit-card");
   await expect(orbit).toHaveAttribute("data-paused", "false");
   await plane.press("+");
@@ -142,7 +155,7 @@ test("悬停只抬起卡面，选中后转到前景再打开对应速览，关�
     };
   });
   expect(start).toEqual({ selected: "true", turning: true, dialog: false });
-  const preview = page.getByRole("dialog", { name: samples[0].title });
+  const preview = page.getByRole("dialog", { name: samples[1].title });
   await expect(preview).toContainText("检查计划内容");
   await expect(page.locator('[data-orbit-preview="animated"]')).toBeVisible();
   await expect(plane).not.toHaveAttribute("data-moving", "");
@@ -150,12 +163,16 @@ test("悬停只抬起卡面，选中后转到前景再打开对应速览，关�
   const front = (await card.boundingBox())!;
   const space = (await plane.boundingBox())!;
   expect(front.x + front.width / 2).toBeCloseTo(space.x + space.width / 2, 0);
-  expect(front.y).toBeGreaterThan(initial.y + 200);
+  expect(front.x).toBeLessThan(initial.x - 100);
+  await expect(card).toHaveAttribute("data-front");
   expect(front.height).toBeGreaterThan(initial.height);
   await expect
     .poll(async () => {
       const box = (await preview.boundingBox())!;
-      return Math.abs(box.x + box.width / 2 - space.x - space.width / 2) < 1 && box.y + box.height < front.y - 12;
+      return (
+        Math.abs(box.x + box.width / 2 - space.x - space.width / 2) < 1 &&
+        Math.abs(box.y + box.height / 2 - space.y - space.height / 2) < 10
+      );
     })
     .toBe(true);
   await page.keyboard.press("Escape");
@@ -168,7 +185,7 @@ test("悬停只抬起卡面，选中后转到前景再打开对应速览，关�
   await expect(card).toHaveAttribute("aria-pressed", "false");
 
   // Leave the pointer over a different task while navigating with Tab.
-  const other = orbit.locator('[data-orbit-index="4"]');
+  const other = orbit.locator('[data-orbit-index="2"]');
   await other.hover();
   await expect(other.locator(".orbit-tip")).toBeVisible();
   await plane.focus();
@@ -179,23 +196,24 @@ test("悬停只抬起卡面，选中后转到前景再打开对应速览，关�
   await expect(orbit.locator(".orbit-tip:visible")).toHaveCount(0);
 });
 
-test("仅露出后排时选中卡片会让前景进入视口，转动中改选只打开最后一项", async ({ page }) => {
+test("仅露出封面时选中卡片会让前景进入视口，转动中改选只打开最后一项", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await guest(page, samples);
   const orbit = await openOrbit(page, "/dashboard?range=all");
   const plane = orbit.getByRole("group", { name: "三维任务轨道" });
-  const first = orbit.locator('[data-orbit-index="0"]');
+  const first = orbit.locator('[data-orbit-index="7"]');
   const next = orbit.locator('[data-orbit-index="1"]');
   await expect(orbit).toHaveAttribute("data-paused", "false");
   await plane.evaluate((el) =>
     window.scrollBy({ top: el.getBoundingClientRect().top - innerHeight + 155, behavior: "instant" }),
   );
   await expect(first).toBeInViewport();
-  await expect(orbit.locator('[data-orbit-index="4"]')).not.toBeInViewport();
+  await expect(first.locator(".orbit-meta")).not.toBeInViewport();
+  await expect(orbit.locator('[data-orbit-index="4"]')).toBeHidden();
   await plane.evaluate(async (el) => {
     const cards = el.querySelectorAll<HTMLButtonElement>("[data-orbit-index]");
-    cards[0].click();
+    cards[7].click();
     await new Promise(requestAnimationFrame);
     cards[1].click();
   });
@@ -216,14 +234,14 @@ test("旋转时卡片在前后景间切换，缩放逐帧过渡，暂停后操�
   await expect(orbit).toHaveAttribute("data-paused", "false");
   const plane = orbit.getByRole("group", { name: "三维任务轨道" });
   const first = orbit.locator('[data-orbit-index="0"]');
-  const opposite = orbit.locator('[data-orbit-index="4"]');
+  const adjacent = orbit.locator('[data-orbit-index="1"]');
   const height = async (node: Locator) => (await node.boundingBox())!.height;
   const initial = await height(first);
-  expect(initial).toBeLessThan(await height(opposite));
+  expect(initial).toBeGreaterThan(await height(adjacent));
 
   const widths = await plane.evaluate(async (element) => {
-    const disc = element.querySelector(".orbit-field__disc")!;
-    const width = () => disc.getBoundingClientRect().width;
+    const card = element.querySelector("[data-front]")!;
+    const width = () => card.getBoundingClientRect().width;
     const history = [width()];
     element.dispatchEvent(new WheelEvent("wheel", { shiftKey: true, deltaY: -100, cancelable: true }));
     history.push(width());
@@ -239,9 +257,10 @@ test("旋转时卡片在前后景间切换，缩放逐帧过渡，暂停后操�
   expect(widths).toEqual([...widths].sort((a, b) => a - b));
   await expect(orbit.getByText("110%")).toBeVisible();
   await plane.focus();
-  for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
   await expect(plane).not.toHaveAttribute("data-moving", "");
-  expect(await height(first)).toBeGreaterThan(await height(opposite));
+  await expect(adjacent).toHaveAttribute("data-front");
+  expect(await height(first)).toBeLessThan(await height(adjacent));
   await checkCards(orbit, 8);
 
   await orbit.getByRole("button", { name: "暂停轨道动画" }).click();
@@ -251,6 +270,31 @@ test("旋转时卡片在前后景间切换，缩放逐帧过渡，暂停后操�
   await plane.press("-");
   expect(await height(first)).toBeLessThan(initial);
   await expect(orbit.getByText("90%")).toBeVisible();
+});
+
+test("双卡不会重复，缩放和切换后保持单个焦点，快速按回车打开目标任务", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await guest(page, samples.slice(0, 2));
+  const orbit = await openOrbit(page);
+  const plane = orbit.getByRole("group", { name: "三维任务轨道" });
+  const front = orbit.locator("[data-front]");
+  await checkCards(orbit, 2);
+  await expect(front).toHaveAccessibleName(samples[0].title);
+  await expect(front.locator(".orbit-description")).toHaveCSS("opacity", "1");
+  await expect(orbit.locator("[data-orbit-index='1'] .orbit-description")).toHaveCSS("opacity", "0");
+  await plane.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: samples[1].title });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(front).toHaveAccessibleName(samples[1].title);
+  await expect(front).toBeFocused();
+  await orbit.getByRole("button", { name: "上一项任务" }).click();
+  await expect(front).toHaveAccessibleName(samples[0].title);
+  await expect(orbit.locator("[aria-pressed=true]")).toHaveCount(0);
+  await orbit.getByRole("button", { name: "放大" }).click();
+  await checkCards(orbit, 2);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("新任务出现在第一组，离开视口后暂停动画，返回时保持用户选择", async ({ page }) => {
@@ -283,10 +327,11 @@ test("从卡片开始拖动不会误开速览，短距离点按仍然可用", as
   const before = (await card.boundingBox())!;
   await card.hover();
   await page.mouse.down();
-  await page.mouse.move(before.x + before.width / 2 + 154, before.y + before.height / 2 + 12, { steps: 8 });
+  await page.mouse.move(before.x + before.width / 2 + 214, before.y + before.height / 2 + 12, { steps: 8 });
   await page.mouse.up();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect.poll(async () => (await card.boundingBox())!.x).toBeGreaterThan(before.x + 50);
+  await expect(orbit.locator("[data-moving]")).toHaveCount(0);
   await card.hover();
   const after = (await card.boundingBox())!;
   await page.mouse.down();
@@ -317,10 +362,29 @@ test.describe("窄屏任务空间", () => {
     await expect(page.locator('[data-orbit-preview="static"]')).toBeVisible();
     await expect(task).toHaveAttribute("aria-pressed", "true");
     await expect(orbit.locator("[data-moving]")).toHaveCount(0);
-    expect(await task.evaluate((node) => getComputedStyle(node).getPropertyValue("--orbit-depth"))).toBe("1.00");
+    expect(await task.evaluate((node) => Number(getComputedStyle(node).getPropertyValue("--orbit-depth")))).toBe(1);
     await expect(page.getByRole("dialog")).toHaveCSS("animation-name", "none");
     await page.getByRole("button", { name: "关闭任务查看" }).tap();
     await expect(task).toBeVisible();
+  });
+
+  test("手机上仅前景显示正文，反向越过首张后仍可点按速览", async ({ page }) => {
+    await guest(page, samples.slice(0, 4));
+    const orbit = await openOrbit(page);
+    await orbit.getByRole("button", { name: "上一项任务" }).tap();
+    const front = orbit.locator("[data-front]");
+    await expect(front).toHaveAccessibleName(samples[3].title);
+    await expect(front.locator(".orbit-description")).toHaveCSS("opacity", "1");
+    const visible = await orbit.locator("[data-orbit-index]:visible").evaluateAll((cards) =>
+      cards.map((card) => {
+        const rect = card.getBoundingClientRect();
+        const copy = card.querySelector(".orbit-title")!.getBoundingClientRect();
+        return copy.top < rect.bottom && copy.bottom > rect.top;
+      }),
+    );
+    expect(visible.filter(Boolean)).toHaveLength(1);
+    await front.tap();
+    await expect(page.getByRole("dialog", { name: samples[3].title })).toBeVisible();
   });
 
   test("很长的任务标题仍能读完，正文和底部操作保留可见空间", async ({ page }) => {

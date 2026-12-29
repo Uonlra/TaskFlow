@@ -1,89 +1,76 @@
 import { describe, expect, it } from "vitest";
 
-import { initialOrbitView, orbitCapacity, orbitFrontRotation, orbitLayout } from "./orbit-layout";
+import { initialOrbitView, orbitCapacity, orbitFrontRotation, orbitIndex, orbitLayout } from "./orbit-layout";
 
-describe("orbitLayout", () => {
-  it.each([248, 286, 356, 619, 620, 839, 840, 1142, 1280])(
-    "在 %ipx 旋转时，节点始终可见且避开中心和相邻任务",
+describe("焦点画廊透视", () => {
+  it.each([248, 286, 356, 619, 620, 734, 839, 840, 1142, 1280])(
+    "在 %ipx 下任意任务都能转到前景，侧卡与前景始终有间隙",
     (width) => {
-      const size = { width, height: width < 620 ? 354 : 432 };
-      let minClearance = Infinity;
+      const size = { width, height: width < 620 ? 394 : 432 };
       for (let count = 1; count <= orbitCapacity(width); count++) {
-        for (const zoom of [80, 100, 120]) {
-          for (const tilt of [-1, 0, 1]) {
-            for (let rotation = 0; rotation < 360; rotation += 5) {
-              const layout = orbitLayout(size, count, { rotation, tilt, zoom });
-              const boxes = [{ x: 0, y: layout.hubY, width: layout.hubWidth, height: layout.hubHeight }];
-              for (const { x, y, maxWidth, scale } of layout.nodes) {
-                const height = layout.nodeHeight * scale;
-                minClearance = Math.min(
-                  minClearance,
-                  maxWidth,
-                  (width - maxWidth) / 2 - Math.abs(x),
-                  (size.height - height) / 2 - Math.abs(y),
-                );
-                for (const other of boxes) {
-                  const gapX = Math.abs(x - other.x) - (maxWidth + other.width) / 2;
-                  const gapY = Math.abs(y - other.y) - (height + other.height) / 2;
-                  minClearance = Math.min(minClearance, Math.max(gapX, gapY));
-                }
-                boxes.push({ x, y, width: maxWidth, height });
+        for (let index = 0; index < count; index++) {
+          for (const zoom of [80, 100, 120]) {
+            const rotation = orbitFrontRotation(count, index);
+            const { front, nodes, cardWidth, perspective } = orbitLayout(size, count, { rotation, tilt: 0, zoom });
+            const main = nodes[index];
+            expect(front).toBe(index);
+            expect(main.yaw).toBeCloseTo(0);
+            expect(main.depth).toBeCloseTo(1);
+            expect(main.scale).toBeCloseTo(zoom / 100);
+            if (count !== 2 || width < 620) expect(main.x).toBeCloseTo(0);
+            const half = (main.scale * cardWidth) / 2;
+            expect(Math.abs(main.x) + half).toBeLessThan(width / 2);
+            const visible = nodes.filter((n) => n.opacity > 0);
+            expect(visible).toHaveLength(Math.min(3, count));
+            for (const side of visible) {
+              if (side === main) continue;
+              expect(side.scale).toBeLessThan(main.scale);
+              expect(side.z).toBeLessThan(0);
+              const angle = (Math.abs(side.yaw) * Math.PI) / 180;
+              const radius = (side.scale * cardWidth) / 2;
+              const edge =
+                (Math.abs(side.x) - radius * Math.cos(angle)) / (1 - (side.z + radius * Math.sin(angle)) / perspective);
+              expect(edge - Math.sign(side.x) * main.x - half).toBeGreaterThan(6);
+              if (width >= 620) {
+                const far =
+                  (Math.abs(side.x) + radius * Math.cos(angle)) /
+                  (1 - (side.z - radius * Math.sin(angle)) / perspective);
+                expect(far).toBeLessThan(width / 2);
               }
             }
           }
         }
       }
-      expect(minClearance).toBeGreaterThanOrEqual(10 - 1e-6);
     },
   );
 
-  it.each([286, 619, 620, 839, 840, 1142])("在 %ipx 选中任意分组中的卡片都能对齐前景中心", (width) => {
-    const size = { width, height: width < 620 ? 354 : 432 };
-    for (let count = 1; count <= orbitCapacity(width); count++) {
-      for (let index = 0; index < count; index++) {
-        const rotation = orbitFrontRotation(width, count, index);
-        const { nodes, ry } = orbitLayout(size, count, { rotation, tilt: -0.7, zoom: 115 });
-        expect(nodes[index].x).toBeCloseTo(0, 6);
-        expect(nodes[index].y).toBeCloseTo(ry, 6);
-        expect(nodes[index].depth).toBeCloseTo(1, 6);
-        expect(nodes[index].scale).toBe(Math.max(...nodes.map((node) => node.scale)));
+  it("循环切换只让退到画面外的卡片换边，避免穿过前景", () => {
+    const size = { width: 1100, height: 428 };
+    for (const count of [3, 4, 5, 6, 7, 8]) {
+      const project = (rotation: number) => orbitLayout(size, count, { ...initialOrbitView, rotation, tilt: 0.6 });
+      const before = project(-720 + 0.01);
+      const after = project(-720 - 0.01);
+      expect(orbitIndex(count, 360 / count)).toBe(count - 1);
+      expect(orbitIndex(count, -360 / count)).toBe(1);
+      for (let i = 0; i < count; i++) {
+        const a = before.nodes[i],
+          b = after.nodes[i];
+        if (Math.max(a.opacity, b.opacity) > 0.001) expect(Math.abs(a.x - b.x)).toBeLessThan(1);
+        expect(Math.abs(a.opacity - b.opacity)).toBeLessThan(0.001);
       }
+      const halfway = project(-180 / count);
+      expect(halfway.nodes[0].x).toBeCloseTo(-halfway.nodes[1].x);
+      expect(halfway.nodes[0].scale).toBeCloseTo(halfway.nodes[1].scale);
     }
   });
 
-  it("旋转一周回到原点，半周切换前后景", () => {
-    const position = (rotation: number) =>
-      orbitLayout({ width: 1040, height: 432 }, 8, { ...initialOrbitView, rotation }).nodes[0];
-    expect(position(360)).toMatchObject({ x: position(0).x, y: position(0).y });
-    expect(position(180).depth).toBeGreaterThan(0);
-    expect(position(0).depth).toBeLessThan(0);
-    expect(position(180).scale).toBeGreaterThan(position(0).scale);
-  });
-
-  it("沿轨道连续移动，近景的移动速度大于远景", () => {
-    const point = (rotation: number) =>
-      orbitLayout({ width: 1040, height: 432 }, 1, { ...initialOrbitView, rotation }).nodes[0];
-    const near = Math.abs(point(180.05).x - point(180).x);
-    const far = Math.abs(point(0.05).x - point(0).x);
-    expect(far).toBeGreaterThan(0);
-    expect(near).toBeGreaterThan(far);
-    expect(near).toBeLessThan(1);
-  });
-
-  it.each([286, 620, 840, 1142])("在 %ipx 缩放时，台面与内外轨道遵循同一透视方向", (width) => {
-    const size = { width, height: width < 620 ? 354 : 432 };
-    const views = [80, 100, 120].map((zoom) => orbitLayout(size, orbitCapacity(width), { ...initialOrbitView, zoom }));
-    for (const [index, view] of views.entries()) {
-      expect(view.disc.offset).toBeLessThan(view.inner.offset);
-      expect(view.inner.offset).toBeLessThan(0);
-      expect(view.outer.offset).toBeGreaterThan(0);
-      expect(view.hubY).toBeCloseTo(view.lift + view.ry * view.disc.offset, 6);
-      if (!index) continue;
-      const previous = views[index - 1];
-      expect(view.rx).toBeGreaterThan(previous.rx);
-      expect(view.ry).toBeGreaterThan(previous.ry);
-      expect(view.nodes[0].scale).toBeGreaterThan(previous.nodes[0].scale);
-      expect(view.disc.width * view.rx).toBeGreaterThan(previous.disc.width * previous.rx);
-    }
+  it("空工作区不产生占位卡片，双卡布局镜像对称", () => {
+    const size = { width: 1040, height: 432 };
+    expect(orbitLayout(size, 0, initialOrbitView).nodes).toEqual([]);
+    const a = orbitLayout(size, 2, initialOrbitView);
+    const b = orbitLayout(size, 2, { ...initialOrbitView, rotation: -180 });
+    expect(a.nodes[0].x).toBeLessThan(0);
+    expect(a.nodes[0].x).toBeCloseTo(-b.nodes[1].x);
+    expect(a.nodes[1].x).toBeCloseTo(-b.nodes[0].x);
   });
 });

@@ -1,4 +1,4 @@
-import { initialOrbitView, maxOrbitZoom, minOrbitZoom, type OrbitView } from "./orbit-layout";
+import { initialOrbitView, maxOrbitZoom, minOrbitZoom, orbitFrontRotation, type OrbitView } from "./orbit-layout";
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const axes = ["rotation", "tilt", "zoom"] as const;
@@ -21,7 +21,7 @@ export function createOrbitMotion() {
 type Motion = ReturnType<typeof createOrbitMotion>;
 
 // Follow the pointer directly, also when interrupting a turn. Zoom can
-// finish independently while the user is dragging the ring.
+// finish independently while the user is dragging the gallery.
 export function placeOrbit(motion: Motion, { rotation, tilt }: Turn) {
   motion.path = null;
   motion.gliding = false;
@@ -33,7 +33,12 @@ export function placeOrbit(motion: Motion, { rotation, tilt }: Turn) {
 export function steerOrbit(motion: Motion, delta: Partial<OrbitView>) {
   const { target } = motion;
   if (delta.rotation || delta.tilt) {
-    if (motion.gliding || motion.path) placeOrbit(motion, motion.view);
+    if (motion.gliding || motion.path) {
+      // Looking up or down mid-turn must not strand the gallery between slots.
+      const destination = target.rotation;
+      placeOrbit(motion, motion.view);
+      if (!delta.rotation) target.rotation = destination;
+    }
     target.rotation += delta.rotation ?? 0;
     target.tilt = clamp(target.tilt + (delta.tilt ?? 0), -1, 1);
   }
@@ -58,7 +63,7 @@ function turnTo(motion: Motion, rotation: number, tilt: number, baseMs: number) 
 }
 
 export function focusOrbit(motion: Motion, rotation: number) {
-  turnTo(motion, rotation, motion.view.tilt, 170);
+  turnTo(motion, rotation, motion.view.tilt, 255);
 }
 
 export function resetOrbit(motion: Motion) {
@@ -82,17 +87,20 @@ export function trackTurn(speed: Turn, change: Turn, elapsedMs: number) {
   speed.tilt += (change.tilt / dt - speed.tilt) * weight;
 }
 
-export function releaseOrbit(motion: Motion, speed: Turn, idleMs: number) {
+// Resolve a flick in card widths, not degrees. A short, fast gesture can
+// reach the adjacent card but cannot accidentally skip two tasks.
+export function releaseOrbit(motion: Motion, speed: Turn, idleMs: number, count: number) {
   const { target, view } = motion;
-  // A brief flick coasts less than half a slot on the eight-task ring.
-  // Holding still before release is an intentional stop.
   const coast = clamp(1 - Math.max(0, idleMs - 18) / 75, 0, 1);
-  const turn = 21 * Math.tanh(speed.rotation / (21 * glideRate)) * coast;
+  const step = 360 / Math.max(1, count);
+  const throwSlots = 0.4 * Math.tanh(speed.rotation / (step * 3)) * coast;
+  const next = Math.round(-view.rotation / step - throwSlots);
+  const slot = count <= 2 ? clamp(next, 0, count - 1) : next;
   const tilt = 0.12 * Math.tanh(speed.tilt / (0.12 * glideRate)) * coast;
-  target.rotation = view.rotation + (Math.abs(turn) > 0.5 ? turn : 0);
+  target.rotation = orbitFrontRotation(count, slot);
   target.tilt = clamp(view.tilt + (Math.abs(tilt) > 0.01 ? tilt : 0), -1, 1);
   motion.gliding = true;
-  motion.speed.rotation = (target.rotation - view.rotation) * glideRate;
+  motion.speed.rotation = speed.rotation * coast;
   motion.speed.tilt = (target.tilt - view.tilt) * glideRate;
 }
 
